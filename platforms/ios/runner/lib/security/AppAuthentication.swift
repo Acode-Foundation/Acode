@@ -4,24 +4,21 @@ import WebKit
 
 struct AppAuthentication {
     static let origin = "https://acode.app"
-    static let hosts = ["acode.app", "dev.acode.app"]
-    // Services that share the acode.app sign-in without being sign-in hosts, mapped to their account host.
-    // Academy is a trusted production-only consumer of the production account token.
-    // Do not substitute a development account when the editor uses a dev API.
-    static let accountServices = ["academy.acode.app": "acode.app"]
-    static let apiHosts = hosts + accountServices.keys
+    static let signInHosts = ["acode.app", "dev.acode.app"]
     let secrets: SecretStore
 
     init(namespace: String = "acode_auth_secure") { secrets = SecretStore(namespace: namespace) }
 
-    static func accepts(_ url: URL) -> Bool { accepts(url, hosts: hosts) }
+    static func accepts(_ url: URL) -> Bool { accepts(url, allowSubdomains: false) }
 
-    static func acceptsAPI(_ url: URL) -> Bool { accepts(url, hosts: apiHosts) }
+    static func acceptsAPI(_ url: URL) -> Bool { accepts(url, allowSubdomains: true) }
 
-    // Account services may only set cookies for themselves, never for the shared parent domain.
+    // Only sign-in hosts may set parent-domain cookies; other services may set only their own.
     static func acceptsCookie(for domain: String, from host: String) -> Bool {
-        guard apiHosts.contains(domain) else { return false }
-        return host == domain || (hosts.contains(host) && host.hasSuffix("." + domain))
+        let domain = domain.lowercased()
+        let host = host.lowercased()
+        guard isAPIHost(domain), isAPIHost(host) else { return false }
+        return host == domain || (signInHosts.contains(host) && host.hasSuffix("." + domain))
     }
 
     func begin(baseURL: String, version: Int) throws -> URL {
@@ -58,8 +55,8 @@ struct AppAuthentication {
 
     func token(for url: URL) throws -> String {
         guard Self.acceptsAPI(url) else { throw SecretFailure("Unsupported sign-in URL") }
-        let account = Self.accountServices[url.host!].flatMap { URL(string: "https://" + $0) } ?? url
-        return try secrets.get(Self.tokenKey(for: account))
+        // Legacy dev tokens are not adopted: their issuer may differ from acode.app.
+        return try secrets.get("auth_token")
     }
 
     static func accountURL(baseURL: String) throws -> URL {
@@ -70,10 +67,11 @@ struct AppAuthentication {
     }
 
     func save(_ token: String, for url: URL = URL(string: Self.origin)!) throws {
+        guard Self.accepts(url) else { throw SecretFailure("Unsupported sign-in URL") }
         guard !token.isEmpty, token.utf8.allSatisfy({ $0 == 0x21 || (0x23...0x2b).contains($0) || (0x2d...0x3a).contains($0) || (0x3c...0x5b).contains($0) || (0x5d...0x7e).contains($0) }) else {
             throw SecretFailure("Invalid sign-in token")
         }
-        try secrets.set(Self.tokenKey(for: url), value: token)
+        try secrets.set("auth_token", value: token)
     }
 
     func cancel() throws { try secrets.remove("pending_login") }
@@ -81,13 +79,13 @@ struct AppAuthentication {
 
     @MainActor
     func synchronizeCookies(_ store: WKHTTPCookieStore) async throws {
-        for cookie in HTTPCookieStorage.shared.cookies ?? [] where cookie.name == "token" && Self.hosts.contains(cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) {
+        for cookie in HTTPCookieStorage.shared.cookies ?? [] where cookie.name == "token" && Self.signInHosts.contains(cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) {
             HTTPCookieStorage.shared.deleteCookie(cookie)
         }
-        for cookie in await store.allCookies() where cookie.name == "token" && Self.hosts.contains(cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) {
+        for cookie in await store.allCookies() where cookie.name == "token" && Self.signInHosts.contains(cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) {
             await store.deleteCookie(cookie)
         }
-        for host in Self.hosts {
+        for host in Self.signInHosts {
             let token = try token(for: URL(string: "https://" + host)!)
             if !token.isEmpty, let cookie = HTTPCookie(properties: [.name: "token", .value: token, .domain: host, .path: "/", .secure: "TRUE", .expires: Date.distantFuture, HTTPCookiePropertyKey("HttpOnly"): "TRUE", HTTPCookiePropertyKey("SameSite"): "None"]) {
                 await store.setCookie(cookie)
@@ -96,9 +94,9 @@ struct AppAuthentication {
         }
     }
 
-    static func baseURL(_ value: String) throws -> URL { try origin(value, hosts: hosts) }
+    static func baseURL(_ value: String) throws -> URL { try origin(value, allowSubdomains: false) }
 
-    static func apiOrigin(_ value: String) throws -> URL { try origin(value, hosts: apiHosts) }
+    static func apiOrigin(_ value: String) throws -> URL { try origin(value, allowSubdomains: true) }
 
     static func exchangeFailure(_ response: HTTPURLResponse) -> SecretFailure {
         if response.statusCode == 429 {
@@ -112,19 +110,23 @@ struct AppAuthentication {
         return SecretFailure("The sign-in service is unavailable. Please try again later.")
     }
 
-    private static func accepts(_ url: URL, hosts: [String]) -> Bool {
-        url.scheme == "https" && hosts.contains(url.host ?? "") && (url.port == nil || url.port == 443) && url.user == nil && url.password == nil
+    private static func accepts(_ url: URL, allowSubdomains: Bool) -> Bool {
+        let host = url.host?.lowercased() ?? ""
+        let allowed = allowSubdomains ? isAPIHost(host) : signInHosts.contains(host)
+        return url.scheme == "https" && allowed && (url.port == nil || url.port == 443) && url.user == nil && url.password == nil
     }
 
-    private static func origin(_ value: String, hosts: [String]) throws -> URL {
-        guard let url = URL(string: value), accepts(url, hosts: hosts), ["", "/"].contains(url.path), url.query == nil, url.fragment == nil else {
+    private static func origin(_ value: String, allowSubdomains: Bool) throws -> URL {
+        guard let url = URL(string: value), accepts(url, allowSubdomains: allowSubdomains), ["", "/"].contains(url.path), url.query == nil, url.fragment == nil else {
             throw SecretFailure("Unsupported sign-in URL")
         }
-        return URL(string: "https://" + url.host!)!
+        return URL(string: "https://" + url.host!.lowercased())!
     }
 
-    private static func tokenKey(for url: URL) throws -> String {
-        guard accepts(url) else { throw SecretFailure("Unsupported sign-in URL") }
-        return url.host == "acode.app" ? "auth_token" : "auth_token_dev"
+    // Adding an Acode subdomain grants it the account token on HTTPS API calls.
+    // Keep this boundary aligned with src/lib/acodeApi.js.
+    private static func isAPIHost(_ host: String) -> Bool {
+        let host = host.lowercased()
+        return !host.hasPrefix(".") && !host.contains("..") && (host == "acode.app" || host.hasSuffix(".acode.app"))
     }
 }

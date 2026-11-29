@@ -44,6 +44,7 @@ import keyboardHandler, { keydownState } from "handlers/keyboard";
 import quickToolsInit from "handlers/quickToolsInit";
 import windowResize from "handlers/windowResize";
 import acode from "lib/acode";
+import parseAcodeAPIURL from "lib/acodeApi";
 import actionStack from "lib/actionStack";
 import adRewards from "lib/adRewards";
 import ajax from "lib/ajax";
@@ -99,7 +100,7 @@ ajax.response = (xhr) => {
 };
 
 ajax.configure = (xhr, url) => {
-	if (url.includes("acode.app/api")) {
+	if (parseAcodeAPIURL(url, window.location.href)) {
 		xhr.withCredentials = true;
 	}
 };

@@ -96,7 +96,7 @@ final class AppAPIHandler {
         request.httpShouldHandleCookies = credentials && !trusted
         request.setValue(nil, forHTTPHeaderField: "Cookie")
         if credentials, trusted {
-            // A parent-domain cookie must not override the token for the selected environment.
+            // A stored cookie must not override the Keychain account token.
             var cookies = (HTTPCookieStorage.shared.cookies(for: url) ?? []).filter { $0.name != "token" }
             let token = try auth.token(for: url)
             if !token.isEmpty, let cookie = HTTPCookie(properties: [.name: "token", .value: token, .domain: url.host!, .path: "/", .secure: "TRUE"]) { cookies.append(cookie) }

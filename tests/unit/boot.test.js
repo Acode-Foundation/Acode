@@ -29,13 +29,17 @@ test.each([
 		return { ok: response };
 	});
 	const sockets = [];
-	await vm.runInNewContext(source, {
+	let finishNative;
+	const nativeReady = new Promise((resolve) => {
+		finishNative = resolve;
+	});
+	const boot = vm.runInNewContext(source, {
 		__DEV_MODE__: dev,
 		__DEV_HOST__: "192.168.1.2",
 		__DEV_PORT__: "4000",
 		__DEV_PROTO__: "https",
 		location,
-		window: { location, nativeReady: Promise.resolve() },
+		window: { location, nativeReady },
 		fetch,
 		AbortController,
 		console: { error: vi.fn() },
@@ -56,6 +60,10 @@ test.each([
 			}
 		},
 	});
+	await new Promise((resolve) => setImmediate(resolve));
+	expect(loaded).toEqual([`${assetOrigin}/build/native.js`]);
+	finishNative();
+	await boot;
 	await new Promise((resolve) => setImmediate(resolve));
 	expect(location.replace).not.toHaveBeenCalled();
 	expect(location.origin).toBe("https://localhost");

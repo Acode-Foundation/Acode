@@ -2,6 +2,7 @@
 
 ## v1.13.7
 
+- iOS sign-in now shares one account across Acode subdomain APIs. Existing production sessions stay signed in; users with only a legacy development session need to sign in again.
 - Sponsorship supports iOS StoreKit purchases and recovers unfinished purchases on iOS and Android after restart, requesting missing sponsor details without another charge.
 - iOS terminal: npm shows fetch and install-script activity by default while retaining security audits. Local server links open in an isolated in-app preview, with visible errors if the preview cannot open.
 - System theme: dialog dimming now follows the current light or dark appearance.
