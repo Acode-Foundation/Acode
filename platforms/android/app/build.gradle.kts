@@ -61,7 +61,7 @@ android {
                     storePassword = config["storePassword"] as? String
                     keyAlias = config["alias"] as? String
                     keyPassword = config["password"] as? String
-                    (config["keystoreType"] as? String)?.let { storeType = it }
+                    (config["keystoreType"] as? String)?.takeIf { it.isNotBlank() }?.let { storeType = it }
                 }
             }
         }
