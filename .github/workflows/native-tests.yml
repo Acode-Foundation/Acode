@@ -186,4 +186,5 @@ jobs:
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.ipad }}' \
             -derivedDataPath .ios-build -clonedSourcePackagesDirPath .ios-build/SourcePackages \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
+            -retry-tests-on-failure -test-iterations 3 \
             "${checks[@]}" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test-without-building

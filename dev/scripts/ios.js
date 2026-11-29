@@ -97,6 +97,10 @@ function build(options) {
 					"NO",
 					"-collect-test-diagnostics",
 					"never",
+					// Hosted simulators time out on different WebView tests each run.
+					...(process.env.CI
+						? ["-retry-tests-on-failure", "-test-iterations", "3"]
+						: []),
 					...(options.skipTests || []),
 				]
 			: []),
