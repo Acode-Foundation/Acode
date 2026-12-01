@@ -11,7 +11,7 @@ import actionStack from "lib/actionStack";
 import auth from "lib/auth";
 import config from "lib/config";
 import installPlugin from "lib/installPlugin";
-import loadPlugin from "lib/loadPlugin";
+import { loadPluginWithTimeout } from "lib/loadPlugins";
 import settings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
 import Plugin from "pages/plugin";
@@ -809,7 +809,7 @@ export default function PluginsInclude(updates) {
 		} else {
 			delete disabledMap[id];
 			settings.update({ pluginsDisabled: disabledMap }, false);
-			await loadPlugin(id);
+			await loadPluginWithTimeout(id);
 			window.toast(strings["plugin_enabled"] || "Plugin enabled");
 		}
 
