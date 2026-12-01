@@ -1,3 +1,15 @@
+export function pluginLoadError(pluginId) {
+	return new Error(`Plugin '${pluginId}' failed to load.`);
+}
+
+export function waitForPlugin(waiters, pluginId, state) {
+	if (state.isLoaded(pluginId)) return Promise.resolve(true);
+	if (state.isInitialPluginLoadComplete() && !state.isPluginLoading(pluginId)) {
+		return Promise.reject(pluginLoadError(pluginId));
+	}
+	return waiters.waitFor(pluginId);
+}
+
 export default class PluginWaiters {
 	#waiters = new Map();
 
@@ -36,7 +48,12 @@ export default class PluginWaiters {
 		for (const [pluginId, deferred] of this.#waiters) {
 			if (filter && !filter(pluginId)) continue;
 			this.#waiters.delete(pluginId);
-			const error = getError(pluginId);
+			let error;
+			try {
+				error = getError(pluginId);
+			} catch (cause) {
+				error = cause instanceof Error ? cause : new Error(String(cause));
+			}
 			deferred.reject(error);
 		}
 	}
