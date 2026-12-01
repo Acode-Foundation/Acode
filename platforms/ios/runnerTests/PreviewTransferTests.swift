@@ -50,33 +50,22 @@ final class PreviewTransferTests: BridgeTestCase {
         addTeardownBlock { @MainActor in
             await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
         }
-        let browser = try await presentBrowser(server.origin + "/uncached-page", dataStore: store)
-        let first = try await browser.webView.callAsyncJavaScript("""
-            document.cookie='previewSession=keep; path=/';
-            localStorage.setItem('previewDraft', 'keep');
-            const read=()=>fetch('/cached-preview').then(response=>response.text());
-            return [await read(), await read()];
-            """, arguments: [:], in: nil, contentWorld: .page) as? [String]
-        let cached = try XCTUnwrap(first)
-        XCTAssertEqual(cached.count, 2)
-        XCTAssertEqual(cached.first, cached.last)
-        // Older WebKit can write pending responses back after clearing the cache (webkit.org/b/329097).
-        // The isolated store and uncached page ensure this record belongs to /cached-preview.
-        var persisted = false
-        for _ in 0..<100 {
-            if !(await store.dataRecords(ofTypes: [WKWebsiteDataTypeDiskCache])).isEmpty { persisted = true; break }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        XCTAssertTrue(persisted, "The fixture resource must reach the disk cache before testing eviction")
-        let refreshedPage = expectation(description: "Cache-disabled navigation finished")
-        browser.onPageFinished = { refreshedPage.fulfill() }
+        let url = server.origin + "/cached-script-page"
+        let browser = try await presentBrowser(url, dataStore: store)
+        _ = try await browser.webView.evaluateJavaScript("document.cookie='previewSession=keep; path=/'; localStorage.setItem('previewDraft', 'keep')")
+        let cached = try await scriptVersion(browser)
+        try await finishNavigation(browser) { browser.load(try XCTUnwrap(URL(string: url))) }
+        let reused = try await scriptVersion(browser)
+        XCTAssertEqual(reused, cached, "Navigating again must reuse the cached script")
+        try await finishNavigation(browser) { browser.refresh() }
+        let revalidated = try await scriptVersion(browser)
+        XCTAssertEqual(revalidated, cached, "A normal refresh must revalidate the cached script")
+        // iOS 18 WebKit can keep serving a just-cached response after removeData, so assert the
+        // origin reload that bypasses every cache layer rather than eviction timing.
         browser.disableCache = true
-        browser.refresh()
-        await fulfillment(of: [refreshedPage], timeout: 5)
-        browser.onPageFinished = nil
-        let refreshed = try await browser.webView.callAsyncJavaScript("return await fetch('/cached-preview').then(response=>response.text())", arguments: [:], in: nil, contentWorld: .page) as? String
-        XCTAssertNotNil(refreshed)
-        XCTAssertNotEqual(refreshed, cached.first)
+        try await finishNavigation(browser) { browser.refresh() }
+        let refreshed = try await scriptVersion(browser)
+        XCTAssertNotEqual(refreshed, cached, "Cache-disabled refresh must fetch the script from the server")
         let preserved = try await browser.webView.evaluateJavaScript("document.cookie.includes('previewSession=keep') && localStorage.getItem('previewDraft') === 'keep'") as? Bool
         XCTAssertEqual(preserved, true, "Disabling cache must preserve the preview's session and stored data")
         await close(browser)
@@ -99,6 +88,19 @@ final class PreviewTransferTests: BridgeTestCase {
         await fulfillment(of: [loaded], timeout: 5)
         browser.onPageFinished = nil
         return browser
+    }
+
+    private func finishNavigation(_ browser: PreviewViewController, _ navigate: () throws -> Void) async throws {
+        let finished = expectation(description: "Preview navigation finished")
+        browser.onPageFinished = { finished.fulfill() }
+        defer { browser.onPageFinished = nil }
+        try navigate()
+        await fulfillment(of: [finished], timeout: 5)
+    }
+
+    private func scriptVersion(_ browser: PreviewViewController) async throws -> String {
+        let version = try await browser.webView.evaluateJavaScript("window.fixtureScriptVersion") as? String
+        return try XCTUnwrap(version)
     }
 
     private func close(_ browser: PreviewViewController) async {
