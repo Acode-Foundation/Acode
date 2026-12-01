@@ -795,7 +795,7 @@ public class SDcard extends Service {
               } else {
                 callback.error("Unable to delete file " + filename);
               }
-            } catch (FileNotFoundException e) {
+            } catch (FileNotFoundException | RuntimeException e) {
               callback.error(e.toString());
             }
           }
