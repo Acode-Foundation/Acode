@@ -409,6 +409,8 @@ export default class EditorFile {
 	 * @type {EditorState}
 	 */
 	#rawSession = null;
+	/** The mode's language loader `currentLanguageExtension` came from. */
+	#modeLoader = null;
 	/**
 	 * Encoding of the text e.g. 'gbk'
 	 * @type {string}
@@ -1505,6 +1507,34 @@ export default class EditorFile {
 	}
 
 	/**
+	 * Start loading the file's language before the editor needs it (a file
+	 * restored at startup, while its text loads). The editor takes the result
+	 * synchronously if it's in by then (`__cmPreloadedLanguage`), so the text
+	 * is drawn with colors from its first frame.
+	 */
+	preloadLanguage() {
+		const loader = this.currentLanguageExtension;
+		const mode = this.currentMode;
+		if (typeof loader !== "function") return;
+		try {
+			const result = loader();
+			if (typeof result?.then !== "function") return;
+			result.then(
+				(ext) => {
+					if (
+						this.currentLanguageExtension === loader &&
+						this.currentMode === mode
+					)
+						this.__cmPreloadedLanguage = { loader, mode, ext: ext || [] };
+				},
+				() => {},
+			);
+		} catch (_) {
+			// The editor reports language errors when it applies the file.
+		}
+	}
+
+	/**
 	 * Sets syntax highlighting of the file.
 	 * @param {string} [mode]
 	 * @param {{ recommend?: boolean }} [options]
@@ -1529,11 +1559,19 @@ export default class EditorFile {
 		}
 		mode = modeInfo?.name || String(mode || "text").toLowerCase();
 
-		// Store mode info for later use when creating editor view
+		// Store mode info for later use when creating editor view. setMode runs
+		// again for every file once plugins load (one may claim the mode); when
+		// the mode and its loader didn't change, the loaded language is kept, or
+		// the editor would draw the file without it until it loads again.
+		const loader = modeInfo?.getExtension() || null;
+		const unchanged = mode === this.currentMode && loader === this.#modeLoader;
 		this.currentMode = mode;
-		this.currentLanguageExtension = modeInfo?.getExtension() || null;
-		this.__cmCachedLanguageExtension = null;
-		this.__cmCachedLanguageSignature = null;
+		if (!unchanged) {
+			this.#modeLoader = loader;
+			this.currentLanguageExtension = loader;
+			this.__cmCachedLanguageExtension = null;
+			this.__cmCachedLanguageSignature = null;
+		}
 		if (options.recommend !== false) {
 			maybeRecommendLanguageModeExtension(this, modeInfo);
 		}

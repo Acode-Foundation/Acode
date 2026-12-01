@@ -17,6 +17,10 @@ export default async function restoreFiles(files) {
 			emitUpdate: false,
 		};
 		const restoredFile = new EditorFile(file.filename, options);
+		// Start loading the shown file's language with its text, rather than
+		// once the text is in: on a slow phone the file was drawn without
+		// colors until it arrived.
+		if (render) restoredFile.preloadLanguage();
 		const load = Promise.resolve(restoredFile.load?.());
 
 		if (file.uri && !/^(?:file|content):/i.test(file.uri)) {

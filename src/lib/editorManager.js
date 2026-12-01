@@ -2932,6 +2932,21 @@ async function EditorManager($header, $body) {
 		);
 	}
 
+	/**
+	 * The language extension a file last had, for its mode. While a new one
+	 * loads (after the mode was set again, or settings in the language
+	 * signature changed), a recreated state keeps it instead of none, so the
+	 * text isn't drawn without colors until the new one arrives.
+	 */
+	function rememberLanguage(file, ext) {
+		file.__cmLastLanguage = { mode: file.currentMode, ext: ext || [] };
+	}
+
+	function lastLanguage(file) {
+		const last = file.__cmLastLanguage;
+		return last && last.mode === file.currentMode ? last.ext : [];
+	}
+
 	function markLanguageReady(file, languageSignature, ready) {
 		file.__cmLanguageSignature = languageSignature;
 		file.__cmLanguageReady = ready;
@@ -2951,6 +2966,7 @@ async function EditorManager($header, $body) {
 			file.session = targetEditor.state;
 			file.__cmCachedLanguageExtension = ext || [];
 			file.__cmCachedLanguageSignature = languageSignature;
+			rememberLanguage(file, ext);
 			markLanguageReady(file, languageSignature, true);
 		} catch (error) {
 			warnRecoverable("Failed to apply language extensions.", error, warnKey);
@@ -2973,8 +2989,13 @@ async function EditorManager($header, $body) {
 		}
 
 		let result;
+		const preloaded = file.__cmPreloadedLanguage;
+		file.__cmPreloadedLanguage = null;
 		try {
-			result = langExtFn();
+			result =
+				preloaded?.loader === langExtFn && preloaded.mode === file.currentMode
+					? preloaded.ext
+					: langExtFn();
 		} catch (_) {
 			markLanguageReady(file, languageSignature, true);
 			return [];
@@ -2990,6 +3011,7 @@ async function EditorManager($header, $body) {
 					}
 					file.__cmCachedLanguageExtension = ext || [];
 					file.__cmCachedLanguageSignature = languageSignature;
+					rememberLanguage(file, ext);
 					const pane = getFileLspPane(file);
 					if (!pane?.editor || pane.activeFile?.id !== fileId) {
 						return;
@@ -3006,12 +3028,13 @@ async function EditorManager($header, $body) {
 				.catch(() => {
 					markLanguageReady(file, languageSignature, true);
 				});
-			return [];
+			return lastLanguage(file);
 		}
 
 		markLanguageReady(file, languageSignature, true);
 		file.__cmCachedLanguageExtension = result || [];
 		file.__cmCachedLanguageSignature = languageSignature;
+		rememberLanguage(file, result);
 		return result || [];
 	}
 
