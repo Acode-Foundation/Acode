@@ -19,6 +19,7 @@ import { openTabContextMenuOnRelease } from "handlers/tabContextMenu";
 import tag from "html-tag-js";
 import quickToolsAdapters from "lib/quickToolsAdapter";
 import { applyHighlightStyles } from "utils/codeHighlight";
+import { detectEol, normalizeEol } from "utils/eol";
 import haptic from "utils/haptic";
 import helpers from "utils/helpers";
 import loadMimeTypes from "utils/mimeTypes";
@@ -349,6 +350,8 @@ function maybeRecommendLanguageModeExtension(file, modeInfo) {
  * @property {object} [pane] target editor pane
  * @property {boolean} [isPanePlaceholder] temporary empty tab for an empty pane
  * @property {boolean} [persistInSession] restore the tab in a future app session
+ * @property {'unix'|'windows'} [eol] current end-of-line style
+ * @property {'unix'|'windows'} [savedEol] end-of-line style last saved or loaded from disk
  * @property {boolean} [highlightStyles] adopt static CodeMirror highlight CSS into the custom tab shadow root
  */
 
@@ -416,6 +419,8 @@ export default class EditorFile {
 	 * @type {string}
 	 */
 	encoding = appSettings.value.defaultFileEncoding;
+	#eol = "unix";
+	#savedEol = "unix";
 	/**
 	 * Weather file is readonly
 	 * @type {boolean}
@@ -698,6 +703,8 @@ export default class EditorFile {
 			options?.diskMtime ?? options?.savedMtime,
 		);
 		this.hasDiskConflict = !!options?.hasDiskConflict;
+		this.#eol = normalizeEol(options?.eol ?? detectEol(options?.text));
+		this.#savedEol = normalizeEol(options?.savedEol ?? this.#eol);
 		this.#hasVersionMetadata =
 			options?.docVersion !== undefined ||
 			options?.savedVersion !== undefined ||
@@ -951,30 +958,26 @@ export default class EditorFile {
 	 * End of line
 	 */
 	get eol() {
-		const { doc } = this.session;
-		for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber++) {
-			if (doc.line(lineNumber).text.includes("\r")) return "windows";
-		}
-		return "unix";
+		return this.#eol;
+	}
+
+	get savedEol() {
+		return this.#savedEol;
 	}
 
 	/**
 	 * End of line
-	 * @param {'windows'|'unit'} value
+	 * @param {'windows'|'unix'} value
 	 */
 	set eol(value) {
 		if (this.type !== "editor") return;
+		value = normalizeEol(value);
 		if (this.eol === value) return;
-		let text = getDocText(this.session.doc);
 
-		if (value === "windows") {
-			text = text.replace(/\n(?<!\r\n)/g, "\r\n");
-		} else {
-			text = text.replace(/\r/g, "");
-		}
-
-		// Update the document in the session
-		this.session.setValue(text);
+		this.#eol = value;
+		this.refreshUnsavedState();
+		editorManager.onupdate("file-changed");
+		editorManager.emit("update", "file-changed");
 	}
 
 	/**
@@ -1007,6 +1010,7 @@ export default class EditorFile {
 			this.savedVersion = this.docVersion;
 			this.hasDiskConflict = false;
 			this.#savedDoc = this.#rawSession?.doc || this.#savedDoc;
+			this.#savedEol = this.#eol;
 		}
 		this.#isUnsaved = value;
 
@@ -1085,16 +1089,19 @@ export default class EditorFile {
 	hasUnsavedChanges() {
 		if (this.type !== "editor") return false;
 		const currentDoc = this.#rawSession?.doc;
+		const eolChanged = this.#eol !== this.#savedEol;
 		if (currentDoc && this.#savedDoc) {
 			return (
 				this.hasDiskConflict ||
 				this.deletedFile ||
+				eolChanged ||
 				!currentDoc.eq(this.#savedDoc)
 			);
 		}
 		return (
 			this.hasDiskConflict ||
 			this.deletedFile ||
+			eolChanged ||
 			this.docVersion !== this.savedVersion
 		);
 	}
@@ -1104,8 +1111,12 @@ export default class EditorFile {
 		return this.#isUnsaved;
 	}
 
-	markLoaded({ mtime, isUnsaved = false, savedDoc = null } = {}) {
+	markLoaded({ mtime, isUnsaved = false, savedDoc = null, eol } = {}) {
 		const normalizedMtime = helpers.normalizeMtime(mtime);
+		if (eol !== undefined) {
+			this.#eol = normalizeEol(eol);
+			this.#savedEol = this.#eol;
+		}
 		this.docVersion = isUnsaved ? 1 : 0;
 		this.savedVersion = isUnsaved ? 0 : this.docVersion;
 		this.cacheVersion = -1;
@@ -1143,6 +1154,7 @@ export default class EditorFile {
 		this.hasDiskConflict = false;
 		this.#hasVersionMetadata = true;
 		this.#savedDoc = savedDoc || this.#rawSession?.doc || null;
+		this.#savedEol = this.#eol;
 		this.isUnsaved = this.hasUnsavedChanges();
 	}
 
@@ -1909,6 +1921,7 @@ export default class EditorFile {
 			if (!this.#tab) return;
 			let file = null;
 			let loadedMtime = this.savedMtime;
+			let loadedEol = null;
 			let savedDoc = null;
 
 			if (!cacheExists && isTransportFile) {
@@ -1945,6 +1958,7 @@ export default class EditorFile {
 					if (!this.#tab) return;
 					loadedMtime = helpers.getStatMtime(stat);
 					const diskValue = await file.readFile(this.encoding);
+					loadedEol = detectEol(diskValue);
 					savedDoc = EditorState.create({ doc: diskValue }).doc;
 					value = diskValue;
 				} else {
@@ -1968,7 +1982,12 @@ export default class EditorFile {
 				// Recovery data is the document, not a newly verified disk snapshot.
 				this.#savedDoc = isUnsaved ? null : this.#rawSession.doc;
 			} else {
-				this.markLoaded({ mtime: loadedMtime, isUnsaved, savedDoc });
+				this.markLoaded({
+					mtime: loadedMtime,
+					isUnsaved,
+					savedDoc,
+					eol: loadedEol ?? detectEol(value),
+				});
 			}
 			this.#loadOptions = null;
 			this.markChanged = true;

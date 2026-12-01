@@ -14,6 +14,7 @@ import {
 	createEditorReadOnlyExtension,
 } from "cm/editorReadOnly";
 import tag from "html-tag-js";
+import { detectEol, getEolSeparator, normalizeEol } from "utils/eol";
 import { readRemoteFilePreview } from "utils/remoteFilePreview";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
@@ -139,6 +140,7 @@ function setup() {
 			"pages/fileBrowser": {},
 			"utils/helpers": helpers,
 			"utils/Url": url,
+			"utils/eol": { detectEol, getEolSeparator, normalizeEol },
 			"./config": {},
 			"./editorFile": {},
 			"./openFolder": {},
@@ -186,6 +188,7 @@ function setup() {
 			"html-tag-js": tag,
 			"utils/Url": url,
 			"utils/remoteFilePreview": { readRemoteFilePreview },
+			"utils/eol": { detectEol, getEolSeparator, normalizeEol },
 			"utils/helpers": helpers,
 			"./config": { DEFAULT_FILE_SESSION: "default" },
 			"./loadPlugins": { isInitialPluginLoadComplete: () => false },
@@ -211,6 +214,7 @@ function setup() {
 	);
 	return {
 		AUTO_SAVE,
+		EditorFile,
 		confirm,
 		error,
 		stat,
@@ -584,6 +588,7 @@ it("continues resume checks past unavailable, failing, and read-only HTTP provid
 			"@codemirror/state": { Text },
 			"dialogs/alert": vi.fn(),
 			"dialogs/confirm": f.confirm,
+			"utils/eol": { detectEol },
 			"utils/helpers": { getStatMtime: () => null },
 		},
 		{ editorManager: f.manager, strings: {}, console: { warn } },
@@ -682,4 +687,66 @@ it.each([
 	} finally {
 		editor.destroy();
 	}
+});
+
+it("detects CRLF before CodeMirror normalization and toggles EOL as file state", async () => {
+	const f = setup();
+	f.cache.set("file:///lazy-crlf.txt", "lazy\r\ntext\r\n");
+	const direct = new f.EditorFile("direct-crlf.txt", {
+		id: "direct-crlf",
+		uri: "file:///direct-crlf.txt",
+		text: "one\r\ntwo\r\n",
+		isUnsaved: false,
+		render: false,
+	});
+	const lazy = new f.EditorFile("lazy-crlf.txt", {
+		id: "lazy-crlf",
+		uri: "file:///lazy-crlf.txt",
+		render: false,
+	});
+
+	expect(direct.eol).toBe("windows");
+	expect(direct.savedEol).toBe("windows");
+	expect(direct.session.doc.toString()).toBe("one\ntwo\n");
+	await lazy.load();
+	expect(lazy.eol).toBe("windows");
+	expect(lazy.savedEol).toBe("windows");
+
+	direct.eol = "unix";
+	expect(direct.eol).toBe("unix");
+	expect(direct.session.doc.toString()).toBe("one\ntwo\n");
+	expect(direct.isUnsaved).toBe(true);
+	expect(f.manager.onupdate).toHaveBeenCalledWith("file-changed");
+	expect(f.manager.emit).toHaveBeenCalledWith("update", "file-changed");
+
+	direct.eol = "windows";
+	expect(direct.isUnsaved).toBe(false);
+});
+
+it("saves the selected EOL instead of always writing LF", async () => {
+	const f = setup();
+	const uri = "file:///eol-save.txt";
+	f.cache.set(uri, "one\r\ntwo\r\n");
+	const file = new f.EditorFile("eol-save.txt", {
+		id: "eol-save",
+		uri,
+		text: "one\r\ntwo\r\n",
+		isUnsaved: false,
+		render: false,
+	});
+
+	await file.save();
+	expect(f.cache.get(uri)).toBe("one\r\ntwo\r\n");
+	expect(file.isUnsaved).toBe(false);
+
+	file.eol = "unix";
+	expect(file.isUnsaved).toBe(true);
+	await file.save();
+	expect(f.cache.get(uri)).toBe("one\ntwo\n");
+	expect(file.isUnsaved).toBe(false);
+
+	file.eol = "windows";
+	await file.save();
+	expect(f.cache.get(uri)).toBe("one\r\ntwo\r\n");
+	expect(file.isUnsaved).toBe(false);
 });
