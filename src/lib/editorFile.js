@@ -351,7 +351,8 @@ function maybeRecommendLanguageModeExtension(file, modeInfo) {
  * @property {boolean} [isPanePlaceholder] temporary empty tab for an empty pane
  * @property {boolean} [persistInSession] restore the tab in a future app session
  * @property {'unix'|'windows'} [eol] current end-of-line style
- * @property {'unix'|'windows'} [savedEol] end-of-line style last saved or loaded from disk
+ * @property {'unix'|'windows'|null} [savedEol] end-of-line style last saved or loaded from disk
+ * @property {boolean} [eolOverridden] whether the current end-of-line style was explicitly selected
  * @property {boolean} [highlightStyles] adopt static CodeMirror highlight CSS into the custom tab shadow root
  */
 
@@ -421,6 +422,7 @@ export default class EditorFile {
 	encoding = appSettings.value.defaultFileEncoding;
 	#eol = "unix";
 	#savedEol = "unix";
+	#eolOverridden = false;
 	/**
 	 * Weather file is readonly
 	 * @type {boolean}
@@ -704,7 +706,19 @@ export default class EditorFile {
 		);
 		this.hasDiskConflict = !!options?.hasDiskConflict;
 		this.#eol = normalizeEol(options?.eol ?? detectEol(options?.text));
-		this.#savedEol = normalizeEol(options?.savedEol ?? this.#eol);
+		if (options?.savedEol !== undefined) {
+			this.#savedEol =
+				options.savedEol === null ? null : normalizeEol(options.savedEol);
+		} else if (
+			options?.eol !== undefined ||
+			options?.text !== undefined ||
+			!options?.uri
+		) {
+			this.#savedEol = this.#eol;
+		} else {
+			this.#savedEol = null;
+		}
+		this.#eolOverridden = !!options?.eolOverridden;
 		this.#hasVersionMetadata =
 			options?.docVersion !== undefined ||
 			options?.savedVersion !== undefined ||
@@ -965,6 +979,17 @@ export default class EditorFile {
 		return this.#savedEol;
 	}
 
+	adoptEol(value) {
+		value = normalizeEol(value);
+		this.#savedEol = value;
+		if (!this.#eolOverridden) this.#eol = value;
+		this.refreshUnsavedState();
+	}
+
+	get eolOverridden() {
+		return this.#eolOverridden;
+	}
+
 	/**
 	 * End of line
 	 * @param {'windows'|'unix'} value
@@ -972,12 +997,17 @@ export default class EditorFile {
 	set eol(value) {
 		if (this.type !== "editor") return;
 		value = normalizeEol(value);
-		if (this.eol === value) return;
+		if (this.eol === value) {
+			if (this.#savedEol === null) this.#eolOverridden = true;
+			return;
+		}
 
+		this.#eolOverridden = true;
 		this.#eol = value;
 		this.refreshUnsavedState();
 		editorManager.onupdate("file-changed");
 		editorManager.emit("update", "file-changed");
+		editorManager.scheduleAutosave?.(this);
 	}
 
 	/**
@@ -1089,7 +1119,7 @@ export default class EditorFile {
 	hasUnsavedChanges() {
 		if (this.type !== "editor") return false;
 		const currentDoc = this.#rawSession?.doc;
-		const eolChanged = this.#eol !== this.#savedEol;
+		const eolChanged = this.#savedEol !== null && this.#eol !== this.#savedEol;
 		if (currentDoc && this.#savedDoc) {
 			return (
 				this.hasDiskConflict ||
@@ -1117,6 +1147,7 @@ export default class EditorFile {
 			this.#eol = normalizeEol(eol);
 			this.#savedEol = this.#eol;
 		}
+		if (this.#savedEol === null) this.#savedEol = this.#eol;
 		this.docVersion = isUnsaved ? 1 : 0;
 		this.savedVersion = isUnsaved ? 0 : this.docVersion;
 		this.cacheVersion = -1;
@@ -1144,7 +1175,7 @@ export default class EditorFile {
 		if (!this.#isUnsaved) this.isUnsaved = true;
 	}
 
-	markSaved({ mtime, savedDoc, savedVersion } = {}) {
+	markSaved({ mtime, savedDoc, savedVersion, eol } = {}) {
 		const normalizedMtime = helpers.normalizeMtime(mtime);
 		this.savedVersion = Number.isFinite(savedVersion)
 			? savedVersion
@@ -1154,7 +1185,7 @@ export default class EditorFile {
 		this.hasDiskConflict = false;
 		this.#hasVersionMetadata = true;
 		this.#savedDoc = savedDoc || this.#rawSession?.doc || null;
-		this.#savedEol = this.#eol;
+		this.#savedEol = normalizeEol(eol ?? this.#eol);
 		this.isUnsaved = this.hasUnsavedChanges();
 	}
 

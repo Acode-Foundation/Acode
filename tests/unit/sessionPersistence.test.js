@@ -148,6 +148,7 @@ describe("file session persistence", () => {
 	it("persists current and saved EOL state", () => {
 		const file = createOpenFile("file:///eol.js", {});
 		file.eol = "windows";
+		file.eolOverridden = true;
 		file.isUnsaved = true;
 		globalThis.editorManager.files.push(file);
 
@@ -156,6 +157,7 @@ describe("file session persistence", () => {
 		const savedFile = JSON.parse(localStorage.files)[0];
 		expect(savedFile.eol).toBe("windows");
 		expect(savedFile.savedEol).toBe("unix");
+		expect(savedFile.eolOverridden).toBe(true);
 	});
 
 	it("keeps the restored cursor while a remote tab is still loading", () => {
@@ -206,6 +208,7 @@ function createOpenFile(uri, options) {
 		encoding: "UTF-8",
 		eol: "unix",
 		savedEol: "unix",
+		eolOverridden: false,
 		persistInSession: options.persistInSession,
 	};
 }

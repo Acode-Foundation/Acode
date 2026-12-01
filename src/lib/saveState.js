@@ -108,6 +108,7 @@ export default function saveState() {
 			encoding: file.encoding,
 			eol: file.eol,
 			savedEol: file.savedEol,
+			eolOverridden: file.eolOverridden,
 			render: activeFile?.id === file.id,
 			folds: file.restoredFolds ?? getAllFolds(file.session),
 		};

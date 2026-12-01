@@ -158,7 +158,9 @@ async function saveFile(
 				if (!isCurrent()) return false;
 				unchanged = helpers.getStatMtime(stat) === file.savedMtime;
 			}
-			if (unchanged && file.savedEol) {
+			if (unchanged && file.savedEol === null) {
+				file.adoptEol(detectEol(diskText));
+			} else if (unchanged && file.savedEol) {
 				unchanged = detectEol(diskText) === file.savedEol;
 			}
 			if (!unchanged) {
@@ -188,8 +190,9 @@ async function saveFile(
 
 		const savedDoc = file.session?.doc || null;
 		const savedVersion = file.docVersion;
+		const savedEol = file.eol;
 		const data = savedDoc
-			? savedDoc.sliceString(0, savedDoc.length, getEolSeparator(file.eol))
+			? savedDoc.sliceString(0, savedDoc.length, getEolSeparator(savedEol))
 			: "";
 		if (!isCurrent()) return false;
 
@@ -201,6 +204,7 @@ async function saveFile(
 			mtime: helpers.getStatMtime(stat),
 			savedDoc,
 			savedVersion,
+			eol: savedEol,
 		});
 		saved = true;
 

@@ -131,7 +131,7 @@ export default async function checkFiles() {
 				} catch (error) {
 					// ignore
 				}
-			} else if (mtime != null && file.hasVersionMetadata) {
+			} else if (file.hasVersionMetadata) {
 				file.markLoaded({ mtime, eol: diskEol });
 			}
 		}

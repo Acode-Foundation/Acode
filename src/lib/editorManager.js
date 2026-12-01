@@ -200,6 +200,23 @@ async function EditorManager($header, $body) {
 		docSyncTimers.delete(file);
 	}
 
+	function scheduleAutosave(file) {
+		const { autosave } = appSettings.value;
+		if (!file?.uri || !file.isUnsaved || !autosave) return;
+		const timers = getDocSyncTimers(file);
+		if (timers.autosaveTimeout) clearTimeout(timers.autosaveTimeout);
+		timers.autosaveTimeout = setTimeout(() => {
+			timers.autosaveTimeout = null;
+			file.save(AUTO_SAVE)?.catch?.((error) => {
+				warnRecoverable(
+					`Failed to autosave ${file.filename || file.uri}`,
+					error,
+					`autosave-${file.id}`,
+				);
+			});
+		}, autosave);
+	}
+
 	function isCoarsePointerDevice() {
 		if (typeof window !== "undefined") {
 			try {
@@ -3429,6 +3446,7 @@ async function EditorManager($header, $body) {
 		isCodeMirror: true,
 		addFile,
 		readOnlyCompartment,
+		scheduleAutosave,
 		getFile,
 		getFilePane,
 		getPaneFiles,
@@ -3977,19 +3995,7 @@ async function EditorManager($header, $body) {
 				manager.emit("update", "file-changed");
 				toggleProblemButton();
 
-				const { autosave } = appSettings.value;
-				if (file.uri && file.isUnsaved && autosave) {
-					timers.autosaveTimeout = setTimeout(() => {
-						timers.autosaveTimeout = null;
-						file.save(AUTO_SAVE)?.catch?.((error) => {
-							warnRecoverable(
-								`Failed to autosave ${file.filename || file.uri}`,
-								error,
-								`autosave-${file.id}`,
-							);
-						});
-					}, autosave);
-				}
+				scheduleAutosave(file);
 
 				file.markChanged = true;
 			}, TIMEOUT_VALUE);
