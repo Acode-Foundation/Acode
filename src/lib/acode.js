@@ -60,9 +60,9 @@ import fonts from "lib/fonts";
 import fullscreen from "lib/fullscreen";
 import {
 	BROKEN_PLUGINS,
-	LOADED_PLUGINS,
 	isInitialPluginLoadComplete,
 	isPluginLoading,
+	LOADED_PLUGINS,
 	onPluginLoadCallback,
 	onPluginLoadFailedCallback,
 	onPluginsLoadCompleteCallback,
@@ -70,7 +70,10 @@ import {
 import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import orientation from "lib/orientation";
-import PluginWaiters from "lib/pluginWaiters";
+import PluginWaiters, {
+	pluginLoadError,
+	waitForPlugin as waitForPluginResult,
+} from "lib/pluginWaiters";
 import projects from "lib/projects";
 import selectionMenu from "lib/selectionMenu";
 import appSettings from "lib/settings";
@@ -710,25 +713,19 @@ class Acode {
 	}
 
 	[onPluginLoadFailedCallback](pluginId, error) {
-		this.#pluginWatchers.reject(
-			pluginId,
-			error || new Error(`Plugin '${pluginId}' failed to load.`),
-		);
+		this.#pluginWatchers.reject(pluginId, error || pluginLoadError(pluginId));
 	}
 
 	[onPluginsLoadCompleteCallback](filter) {
-		this.#pluginWatchers.rejectAll(
-			(pluginId) => new Error(`Plugin '${pluginId}' failed to load.`),
-			filter,
-		);
+		this.#pluginWatchers.rejectAll(pluginLoadError, filter);
 	}
 
 	waitForPlugin(pluginId) {
-		if (LOADED_PLUGINS.has(pluginId)) return Promise.resolve(true);
-		if (isInitialPluginLoadComplete() && !isPluginLoading(pluginId)) {
-			return Promise.reject(new Error(`Plugin '${pluginId}' failed to load.`));
-		}
-		return this.#pluginWatchers.waitFor(pluginId);
+		return waitForPluginResult(this.#pluginWatchers, pluginId, {
+			isLoaded: (id) => LOADED_PLUGINS.has(id),
+			isInitialPluginLoadComplete,
+			isPluginLoading,
+		});
 	}
 
 	get exitAppMessage() {
