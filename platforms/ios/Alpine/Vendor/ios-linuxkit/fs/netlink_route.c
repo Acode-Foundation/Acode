@@ -90,7 +90,8 @@ allocation_failed:
 
 static bool attribute(struct route_message *message, uint16_t type, const void *data, size_t length) {
     size_t size = (4 + length + 3) & ~(size_t) 3;
-    if (size > sizeof(*message) - message->header.length)
+    if (message->header.length > sizeof(*message) ||
+        size > sizeof(*message) - message->header.length)
         return false;
     uint16_t header[] = {(uint16_t) (4 + length), type};
     uint8_t *destination = (uint8_t *) message + message->header.length;

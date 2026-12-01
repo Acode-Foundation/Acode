@@ -19,6 +19,11 @@ export default function setup(available = true, isIOS = true) {
 	};
 	const prompt = vi.fn(async () => ({ name: "Sponsor" }));
 	const recover = vi.fn(async () => new Set());
+	const actionStack = loadSourceModule("src/lib/actionStack.js", {
+		"dialogs/confirm": vi.fn(),
+		"lib/platform": { appExit: false },
+		"lib/settings": { value: {} },
+	}).default;
 	const iap = {
 		USER_CANCELED: 1,
 		addPurchaseUpdatedListener: vi.fn(() => vi.fn()),
@@ -64,7 +69,7 @@ export default function setup(available = true, isIOS = true) {
 			};
 			return page;
 		},
-		"lib/actionStack": { push: vi.fn(), remove: vi.fn(), pop: vi.fn() },
+		"lib/actionStack": actionStack,
 		"lib/config": {
 			SKU_LIST: ["crystal", "gold"],
 			API_BASE: "https://example.test/api",
@@ -116,6 +121,7 @@ export default function setup(available = true, isIOS = true) {
 	return {
 		Sponsor,
 		Sponsors,
+		actionStack,
 		helpers,
 		loader,
 		prompt,

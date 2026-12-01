@@ -52,7 +52,7 @@ export default function Sponsor(onclose) {
 	render()
 		.catch((error) => {
 			if (cancel) return;
-			actionStack.pop();
+			$page.hide();
 			helpers.error(billingError(error));
 		})
 		.finally(hideLoader);

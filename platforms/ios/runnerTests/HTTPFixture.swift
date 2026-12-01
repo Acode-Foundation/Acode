@@ -121,7 +121,10 @@ final class HTTPFixture: @unchecked Sendable {
         case "/cached-preview":
             headers = "Content-Type: text/html; charset=utf-8\r\nCache-Control: max-age=3600\r\n"
             data = Data("<!doctype html><title>Cached fixture \(UUID().uuidString)</title>".utf8)
-        case "/page": headers = "Content-Type: text/html; charset=utf-8\r\n"; data = Data("<!doctype html><title>HTTP fixture</title><p>Page ✓</p>".utf8)
+        case "/page", "/uncached-page":
+            headers = "Content-Type: text/html; charset=utf-8\r\n"
+            if path == "/uncached-page" { headers += "Cache-Control: no-store\r\n" }
+            data = Data("<!doctype html><title>HTTP fixture</title><p>Page ✓</p>".utf8)
         case "/echo": data = body
         case "/redirect": status = "302 Found"; headers += "Location: /bytes\r\n"; data = Data()
         case "/external-redirect": status = "302 Found"; headers += "Location: http://localhost:1/\r\n"; data = Data()

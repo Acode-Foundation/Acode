@@ -35,12 +35,12 @@ final class PreviewViewController: UIViewController {
     private var contentBottom: NSLayoutConstraint?
     private var contentFollowsKeyboard = true
 
-    init(url: URL, theme: [String: Any], console: Bool, ephemeral: Bool = false) {
+    init(url: URL, theme: [String: Any], console: Bool, ephemeral: Bool = false, dataStore: WKWebsiteDataStore? = nil) {
         initialURL = url
         self.theme = theme
         consoleOnly = console
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = ephemeral ? .nonPersistent() : WKWebsiteDataStore(forIdentifier: UUID(uuidString: "A0C0DE00-0000-4000-8000-000000000001")!)
+        configuration.websiteDataStore = dataStore ?? (ephemeral ? .nonPersistent() : WKWebsiteDataStore(forIdentifier: UUID(uuidString: "A0C0DE00-0000-4000-8000-000000000001")!))
         configuration.allowsInlineMediaPlayback = true
         configuration.preferences.isElementFullscreenEnabled = true
         webView = WKWebView(frame: .zero, configuration: configuration)
@@ -116,7 +116,6 @@ final class PreviewViewController: UIViewController {
     func prepareNavigation(_ action: @escaping @MainActor @Sendable () -> Void) {
         guard !isClosed else { return }
         if disableCache {
-            // iOS 18 can retain cached responses when the cutoff is .distantPast.
             webView.configuration.websiteDataStore.removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache], modifiedSince: Date(timeIntervalSince1970: 0)) { [weak self] in
                 guard let self, !self.isClosed else { return }
                 action()

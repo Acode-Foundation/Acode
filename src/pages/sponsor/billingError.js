@@ -13,6 +13,7 @@ const messageKeys = {
 };
 
 export default function billingError(error) {
+	if (error == null) return new Error(strings["store request failed"]);
 	if (typeof error !== "number") return error;
 	const key = messageKeys[error];
 	return new Error(

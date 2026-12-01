@@ -270,19 +270,46 @@ it.each(
 	expect(document.querySelector(".purchase-btn")).toBeNull();
 });
 
-it("explains numeric catalog failures", async () => {
+it.each([
+	[3, "purchase restrictions"],
+	[undefined, "store could not complete"],
+	[null, "store could not complete"],
+])("explains catalog failures even when the store supplies no error: %s", async (error, message) => {
 	const fixture = setup();
 	fixture.iap.getProducts.mockImplementation((ids, success, failure) =>
-		failure(3),
+		failure(error),
 	);
 	fixture.Sponsor();
 	await vi.waitFor(() =>
 		expect(fixture.helpers.error).toHaveBeenCalledWith(
 			expect.objectContaining({
-				message: expect.stringContaining("purchase restrictions"),
+				message: expect.stringContaining(message),
 			}),
 		),
 	);
+});
+
+it("closes only the sponsor page when its catalog fails beneath a recovery prompt", async () => {
+	const fixture = setup();
+	let rejectProducts;
+	fixture.iap.getProducts.mockImplementation((ids, success, failure) => {
+		rejectProducts = failure;
+	});
+	fixture.Sponsor();
+	const page = document.querySelector("section");
+	const recoveryPrompt = document.createElement("div");
+	document.body.append(recoveryPrompt);
+	fixture.actionStack.push({
+		id: "recovery_prompt",
+		action: () => recoveryPrompt.remove(),
+	});
+	rejectProducts(3);
+	await vi.waitFor(() => expect(fixture.helpers.error).toHaveBeenCalledOnce());
+	expect(page.isConnected).toBe(false);
+	expect(recoveryPrompt.isConnected).toBe(true);
+	expect(fixture.actionStack.has("sponsor_page")).toBe(false);
+	await fixture.actionStack.pop();
+	expect(recoveryPrompt.isConnected).toBe(false);
 });
 
 function openDetails(fixture) {

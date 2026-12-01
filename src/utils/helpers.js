@@ -177,7 +177,7 @@ export default {
 	 * @returns {PromiseLike<void>}
 	 */
 	error(err, ...args) {
-		if (err.code === 0) {
+		if (err?.code === 0) {
 			toast(err);
 			return;
 		}
