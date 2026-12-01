@@ -918,7 +918,7 @@
 	"use native index hint": "Buscar más rápido en carpetas locales usando el índice de archivo nativo.",
 	"faqs load failed": "No se pudo cargar las FAQs. Por favor, intenta de nuevo más tarde.",
 	"faqs empty": "Aún no hay FAQs disponibles.",
-	"retry": "Reintentar,
+	"retry": "Reintentar",
   "store timeout": "Se agotó el tiempo de espera de la solicitud a la tienda. Inténtalo de nuevo.",
   "store not supported": "Las compras dentro de la aplicación no son compatibles con este dispositivo.",
   "store disconnected": "La tienda no está disponible o no se puede abrir la ventana de compra en este momento. Regresa a la aplicación e inténtalo de nuevo.",
