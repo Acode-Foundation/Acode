@@ -290,11 +290,17 @@ export default {
 		for (let file of files) {
 			if (!file.uri) continue;
 			const fileUrl = Url.parse(file.uri).url;
-			if (!Url.isSameOrDescendant(fileUrl, base)) continue;
 			if (!newUrl) {
-				file.uri = null;
+				// A SAF storage root is a bare tree URI; its documents are `<tree>::<docId>`.
+				if (
+					Url.isSameOrDescendant(fileUrl, base) ||
+					fileUrl.startsWith(`${base}::`)
+				) {
+					file.uri = null;
+				}
 				continue;
 			}
+			if (!Url.isSameOrDescendant(fileUrl, base)) continue;
 			// Keep the file's path relative to the renamed/moved folder.
 			const relative = fileUrl.slice(base.length + 1);
 			file.uri = relative ? Url.join(newUrl, relative) : newUrl;

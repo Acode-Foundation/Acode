@@ -86,3 +86,14 @@ test("renaming an open file points its tab at the new name", () => {
 		"file:///sdcard/proj/old.json",
 	]);
 });
+
+test("removing a SAF storage detaches the tabs opened from it", () => {
+	const tree =
+		"content://com.android.externalstorage.documents/tree/primary%3ATesthtml";
+	const files = openTabs(
+		`${tree}::primary:Testhtml/Styles/index.html`,
+		`${tree}2::primary:Testhtml2/index.html`,
+	);
+	helpers.updateUriOfAllActiveFiles(tree, null);
+	expect(uris(files)).toEqual([null, `${tree}2::primary:Testhtml2/index.html`]);
+});
