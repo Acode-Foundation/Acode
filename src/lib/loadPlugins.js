@@ -119,15 +119,13 @@ export default async function loadPlugins(loadOnlyTheme = false) {
 
 		await Promise.allSettled(loadPromises);
 
-		if (!loadOnlyTheme) {
-			acode[onPluginsLoadCompleteCallback]?.(
-				(pluginId) => !IN_FLIGHT_PLUGINS.has(pluginId),
-			);
-		}
 		return results.filter(Boolean).length;
 	} finally {
 		if (!loadOnlyTheme) {
 			initialPluginLoadComplete = true;
+			acode[onPluginsLoadCompleteCallback]?.(
+				(pluginId) => !IN_FLIGHT_PLUGINS.has(pluginId),
+			);
 		}
 	}
 }
@@ -177,7 +175,7 @@ export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 
 async function markPluginLoaded(pluginId, justInstalled = false) {
 	LOADED_PLUGINS.add(pluginId);
-	acode[onPluginLoadCallback](pluginId);
+	acode[onPluginLoadCallback]?.(pluginId);
 
 	// clear broken mark if present
 	if (BROKEN_PLUGINS.has(pluginId)) {
