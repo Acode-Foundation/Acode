@@ -1,4 +1,5 @@
 import sidebarApps from "sidebarApps";
+import { clickExtendsSelection } from "@acode.app/canvas-view";
 import { indentUnit, language as languageFacet } from "@codemirror/language";
 import { search } from "@codemirror/search";
 import {
@@ -879,33 +880,38 @@ async function EditorManager($header, $body) {
 		});
 	}
 
-	const shiftClickSelectionExtension = EditorView.domEventHandlers({
-		mousedown(event, view) {
-			if (!event.shiftKey || isShiftClickSelectionEnabled()) return false;
-			if ((event.button ?? 0) !== 0) return false;
+	const shiftClickSelectionExtension = [
+		clickExtendsSelection.of(isShiftSelectionActive),
+		EditorView.domEventHandlers({
+			mousedown(event, view) {
+				if (!event.shiftKey || isShiftClickSelectionEnabled()) return false;
+				if ((event.button ?? 0) !== 0) return false;
 
-			const pos = view.posAtCoords(
-				{ x: event.clientX, y: event.clientY },
-				false,
-			);
-			if (pos == null) return false;
+				const pos = view.posAtCoords(
+					{ x: event.clientX, y: event.clientY },
+					false,
+				);
+				if (pos == null) return false;
 
-			view.dispatch({
-				selection: EditorSelection.cursor(pos),
-				userEvent: "select.pointer",
-			});
-			focusEditorIfEditable(view);
-			event.preventDefault();
-			return true;
-		},
-		click(event) {
-			if (!touchSelectionController?.consumePendingShiftSelectionClick(event)) {
-				return false;
-			}
-			event.preventDefault();
-			return true;
-		},
-	});
+				view.dispatch({
+					selection: EditorSelection.cursor(pos),
+					userEvent: "select.pointer",
+				});
+				focusEditorIfEditable(view);
+				event.preventDefault();
+				return true;
+			},
+			click(event) {
+				if (
+					!touchSelectionController?.consumePendingShiftSelectionClick(event)
+				) {
+					return false;
+				}
+				event.preventDefault();
+				return true;
+			},
+		}),
+	];
 	const multiCursorSelectionExtension = EditorView.clickAddsSelectionRange.of(
 		isMultiCursorSelectionActive,
 	);
