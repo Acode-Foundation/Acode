@@ -108,7 +108,11 @@ it("owns purchase errors without replacing legacy listeners and ignores late err
 	expect(fixture.helpers.error).not.toHaveBeenCalled();
 	expect(document.body.classList.contains("loading")).toBe(false);
 	onError(6);
-	expect(fixture.helpers.error).toHaveBeenCalledWith(6);
+	expect(fixture.helpers.error).toHaveBeenCalledWith(
+		expect.objectContaining({
+			message: expect.stringContaining("store could not complete"),
+		}),
+	);
 	document.querySelector("section").hide();
 	fixture.loader.showTitleLoader();
 	fixture.loader.removeTitleLoader.mockClear();
@@ -192,8 +196,8 @@ it("explains recovery, stores the supplied profile and does not start another pu
 	const fixture = setup();
 	await fixture.details("gold", "gold", true);
 	expect(fixture.prompt.mock.calls[0][0]).toBe("Gold");
-	expect(fixture.prompt.mock.calls[0][2]).toContain("already paid");
-	expect(fixture.prompt.mock.calls[0][2]).toContain("not be charged again");
+	expect(fixture.prompt.mock.calls[0][3]).toContain("already paid");
+	expect(fixture.prompt.mock.calls[0][3]).toContain("not be charged again");
 	expect(JSON.parse(localStorage.getItem("sponsor_gold"))).toEqual({
 		name: "Sponsor",
 	});
@@ -218,6 +222,67 @@ it.each([
 	await vi.waitFor(() => expect(fixture.helpers.error).toHaveBeenCalledOnce());
 	expect(fixture.prompt).not.toHaveBeenCalled();
 	expect(fixture.iap.purchase).not.toHaveBeenCalled();
+});
+
+it("skips incomplete products and sorts tiers independently of localized prices or missing micros", async () => {
+	const fixture = setup();
+	fixture.iap.getProducts.mockImplementation((ids, success) =>
+		success([
+			{},
+			null,
+			{ productId: "gold", title: "Gold" },
+			{
+				productId: "crystal",
+				title: "Crystal",
+				price: "1,99 €",
+				priceAmountMicros: 1990000,
+			},
+			{ productId: "gold", title: "Gold", price: "10,99 €" },
+			{ productId: "unknown", title: "Unknown", price: "$1" },
+			{ productId: "gold", title: "", price: "$10" },
+		]),
+	);
+	fixture.Sponsor();
+	await vi.waitFor(() =>
+		expect(document.querySelectorAll(".tier")).toHaveLength(2),
+	);
+	expect(
+		[...document.querySelectorAll(".tier")].map((tier) => tier.className),
+	).toEqual(["tier gold", "tier crystal"]);
+	expect(fixture.helpers.error).not.toHaveBeenCalled();
+});
+
+it.each(
+	[[], [{}], null, [{ productId: "gold", title: "Gold", price: " " }]].map(
+		(products) => [products],
+	),
+)("reports unavailable products for an unusable catalog: %j", async (products) => {
+	const fixture = setup();
+	fixture.iap.getProducts.mockImplementation((ids, success) =>
+		success(products),
+	);
+	fixture.Sponsor();
+	await vi.waitFor(() =>
+		expect(fixture.helpers.error).toHaveBeenCalledWith(
+			expect.objectContaining({ message: "product not available" }),
+		),
+	);
+	expect(document.querySelector(".purchase-btn")).toBeNull();
+});
+
+it("explains numeric catalog failures", async () => {
+	const fixture = setup();
+	fixture.iap.getProducts.mockImplementation((ids, success, failure) =>
+		failure(3),
+	);
+	fixture.Sponsor();
+	await vi.waitFor(() =>
+		expect(fixture.helpers.error).toHaveBeenCalledWith(
+			expect.objectContaining({
+				message: expect.stringContaining("purchase restrictions"),
+			}),
+		),
+	);
 });
 
 function openDetails(fixture) {

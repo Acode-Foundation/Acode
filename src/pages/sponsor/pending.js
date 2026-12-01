@@ -72,6 +72,35 @@ function remove(purchase) {
 
 function write(records) {
 	if (records.length)
-		localStorage.setItem(storageKey(), JSON.stringify(records));
+		localStorage.setItem(
+			storageKey(),
+			JSON.stringify(
+				records.map((record) => ({
+					...record,
+					purchase: recoveryReceipt(record.purchase),
+				})),
+			),
+		);
 	else localStorage.removeItem(storageKey());
+}
+
+function recoveryReceipt(purchase) {
+	// Keep only recovery fields, including one copy of the signed receipt.
+	// This journal shares the app's JS storage trust boundary with plugins.
+	const {
+		productIds,
+		purchaseState,
+		purchaseToken,
+		store,
+		environment,
+		transactionId,
+	} = purchase;
+	return {
+		productIds,
+		purchaseState,
+		purchaseToken,
+		store,
+		environment,
+		transactionId,
+	};
 }

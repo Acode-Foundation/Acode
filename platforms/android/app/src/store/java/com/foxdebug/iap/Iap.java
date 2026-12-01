@@ -39,12 +39,23 @@ public class Iap extends Service {
   private WeakReference<Context> contextRef;
   private WeakReference<Activity> activityRef;
   private Callback purchaseUpdated;
+  private final PurchaseFlow purchaseFlow = new PurchaseFlow();
 
   public void initialize(BridgeContext bridgeContext) {
     super.initialize(bridgeContext);
     contextRef = new WeakReference<>(host.getContext());
     activityRef = new WeakReference<>(host.getActivity());
     billingClient = getBillingClient();
+  }
+
+  @Override
+  public void onPause(boolean multitasking) {
+    purchaseFlow.onPause();
+  }
+
+  @Override
+  public void onResume(boolean multitasking) {
+    purchaseFlow.onResume();
   }
 
   @Override
@@ -113,12 +124,20 @@ public class Iap extends Service {
             BillingResult billingResult,
             List<Purchase> purchases
           ) {
+            List<String> updatedProducts = null;
             try {
               int responseCode = billingResult.getResponseCode();
+              if (responseCode == BillingResponseCode.OK && (purchases == null || purchases.isEmpty())) {
+                responseCode = BillingResponseCode.ERROR;
+              }
               if (responseCode == BillingResponseCode.OK) {
+                updatedProducts = new ArrayList<>();
                 JSONArray result = new JSONArray();
-                for (Purchase purchase : purchases) {
-                  result.put(purchaseToJson(purchase));
+                if (purchases != null) {
+                  for (Purchase purchase : purchases) {
+                    updatedProducts.addAll(purchase.getProducts());
+                    result.put(purchaseToJson(purchase));
+                  }
                 }
                 sendPurchasePluginResult(
                   new Payload(Payload.Status.OK, result)
@@ -129,9 +148,13 @@ public class Iap extends Service {
                 );
               }
             } catch (JSONException e) {
+              updatedProducts = null;
               sendPurchasePluginResult(
                 new Payload(Payload.Status.ERROR, e.getMessage())
               );
+            } finally {
+              // Queue the outcome before allowing another flow to own JS errors.
+              purchaseFlow.finishUpdate(updatedProducts);
             }
           }
         }
@@ -258,11 +281,17 @@ public class Iap extends Service {
   }
 
   private void purchase(String productIdOrJson, Callback callbackContext) {
+    if (productIdOrJson == null || productIdOrJson.trim().isEmpty()) {
+      callbackContext.error("Product ID cannot be null or empty");
+      return;
+    }
+    Activity activity = activityRef.get();
+    final PurchaseFlow.Attempt attempt = purchaseFlow.begin(productIdOrJson, activity != null && activity.hasWindowFocus());
+    if (attempt == null) {
+      callbackContext.error(BillingResponseCode.DEVELOPER_ERROR);
+      return;
+    }
     try {
-      if (productIdOrJson == null || productIdOrJson.trim().isEmpty()) {
-        callbackContext.error("Product ID cannot be null or empty");
-        return;
-      }
       
       final String productId = productIdOrJson;
       
@@ -284,37 +313,50 @@ public class Iap extends Service {
             BillingResult billingResult,
             QueryProductDetailsResult queryProductDetailsResult
           ) {
-            if (billingResult.getResponseCode() == BillingResponseCode.OK) {
-              List<ProductDetails> productDetailsList = queryProductDetailsResult.getProductDetailsList();
-              if (!productDetailsList.isEmpty()) {
-                ProductDetails productDetails = productDetailsList.get(0);
-                BillingResult result = billingClient.launchBillingFlow(
-                  activityRef.get(),
-                  BillingFlowParams.newBuilder().setProductDetailsParamsList(
-                    Arrays.asList(
-                      BillingFlowParams.ProductDetailsParams.newBuilder()
-                        .setProductDetails(productDetails)
-                        .build()
-                    )
-                  ).build()
-                );
-                int responseCode = result.getResponseCode();
-                if (responseCode == BillingResponseCode.OK) {
-                  callbackContext.success();
+            boolean launched = false;
+            try {
+              if (billingResult.getResponseCode() == BillingResponseCode.OK) {
+                List<ProductDetails> productDetailsList = queryProductDetailsResult.getProductDetailsList();
+                if (!productDetailsList.isEmpty()) {
+                  ProductDetails productDetails = productDetailsList.get(0);
+                  if (!purchaseFlow.launch(attempt)) {
+                    callbackContext.error(BillingResponseCode.ERROR);
+                    return;
+                  }
+                  BillingResult result = billingClient.launchBillingFlow(
+                    activityRef.get(),
+                    BillingFlowParams.newBuilder().setProductDetailsParamsList(
+                      Arrays.asList(
+                        BillingFlowParams.ProductDetailsParams.newBuilder()
+                          .setProductDetails(productDetails)
+                          .build()
+                      )
+                    ).build()
+                  );
+                  int responseCode = result.getResponseCode();
+                  if (responseCode == BillingResponseCode.OK) {
+                    launched = true;
+                    callbackContext.success();
+                  } else {
+                    callbackContext.error(responseCode);
+                  }
                 } else {
-                  callbackContext.error(responseCode);
+                  callbackContext.error("No product details found for: " + productId);
                 }
               } else {
-                callbackContext.error("No product details found for: " + productId);
+                callbackContext.error(billingResult.getResponseCode());
               }
-            } else {
-              callbackContext.error(billingResult.getResponseCode());
+            } catch (Exception e) {
+              callbackContext.error("Purchase error: " + e.getMessage());
+            } finally {
+              if (!launched) purchaseFlow.finish(attempt);
             }
           }
         }
       );
     } catch (Exception e) {
       callbackContext.error("Purchase error: " + e.getMessage());
+      purchaseFlow.finish(attempt);
     }
   }
 
@@ -325,6 +367,7 @@ public class Iap extends Service {
       return;
     }
 
+    final PurchaseFlow.Attempt recoveryAttempt = purchaseFlow.recoveryAttempt();
     QueryPurchasesParams params = QueryPurchasesParams.newBuilder()
       .setProductType(BillingClient.ProductType.INAPP)
       .build();
@@ -341,6 +384,11 @@ public class Iap extends Service {
               JSONArray purchases = new JSONArray();
               for (Purchase purchase : purchasesList) {
                 purchases.put(purchaseToJson(purchase));
+              }
+              Activity activity = activityRef.get();
+              // Reconcile a lost outcome only after returning from the store UI.
+              if (recoveryAttempt != null) {
+                purchaseFlow.finishRecovery(recoveryAttempt, activity != null && activity.hasWindowFocus());
               }
               callbackContext.success(purchases);
             } else {

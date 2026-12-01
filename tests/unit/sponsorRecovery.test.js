@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
+import enStrings from "../../src/lang/en-us.json";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 import setupSponsorPurchases from "../helpers/sponsorPurchases";
 
@@ -203,6 +204,38 @@ it.each([
 	expect(f.iap.consume).toHaveBeenCalledTimes(succeeds ? 2 : 1);
 });
 
+it.each([
+	"timeout",
+	"error",
+])("shows registered status after store finalization %s and retries without re-registering", async (mode) => {
+	vi.useFakeTimers();
+	try {
+		const f = setup();
+		const listener = vi.fn();
+		f.service.subscribeSponsorPurchases(listener);
+		f.iap.consume.mockImplementationOnce((token, success, failure) => {
+			if (mode === "error") failure(6);
+		});
+		const recovery = f.service.default();
+		await vi.advanceTimersByTimeAsync(5000);
+		await recovery;
+		expect(f.error).not.toHaveBeenCalled();
+		expect(f.dialog).toHaveBeenCalledWith(
+			"Info",
+			expect.stringContaining("Your sponsorship is registered"),
+		);
+		expect(listener).toHaveBeenCalledWith("pending");
+		expect(f.pending.list()).toHaveLength(1);
+		await f.service.recoverSponsorPurchases();
+		expect(f.fetch).toHaveBeenCalledOnce();
+		expect(f.iap.consume).toHaveBeenCalledTimes(2);
+		expect(f.pending.list()).toEqual([]);
+		expect(listener).toHaveBeenCalledWith("success");
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 function setup(packageName = "app.acode", available = true) {
 	const fixture = setupSponsorPurchases(packageName);
 	const document = new EventTarget();
@@ -227,7 +260,7 @@ function setup(packageName = "app.acode", available = true) {
 			window,
 			setTimeout,
 			clearTimeout,
-			strings: { info: "Info" },
+			strings: { ...enStrings, info: "Info" },
 			console: { warn: vi.fn(), error: vi.fn() },
 			...(available ? { iap: fixture.iap } : {}),
 		},

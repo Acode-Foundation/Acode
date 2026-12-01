@@ -25,6 +25,13 @@ it.each([
 	await vi.waitFor(() =>
 		expect(document.querySelector(".prompt.multi")).not.toBeNull(),
 	);
+	const notice = document.querySelector(".prompt.multi .message > p");
+	expect(notice.textContent).toContain("already paid");
+	expect(notice.textContent).toContain("not be charged again");
+	expect(notice).toBe(
+		document.querySelector(".prompt.multi .message").firstElementChild,
+	);
+	expect(document.querySelector(".prompt.multi .help")).toBeNull();
 	if (dismissal === "back") await f.actionStack.pop();
 	else if (dismissal === "clear") f.actionStack.clearFromMark();
 	else document.querySelector(".prompt.multi button[type=button]").click();
@@ -167,4 +174,68 @@ it.each([
 	expect(form.classList.contains("hide")).toBe(true);
 	expect(f.actionStack.length).toBe(0);
 	expect(f.system.setInputType).toHaveBeenLastCalledWith("CODE");
+});
+
+it.each([
+	["click", "text"],
+	["submit", "text"],
+	["click", "textarea"],
+	["submit", "textarea"],
+])("validates and returns required %s multi-prompt %s fields", async (method, type) => {
+	const f = setup();
+	let settled = false;
+	const result = f.prompt("Name", [{ id: "name", type, required: true }]);
+	void result.then(() => {
+		settled = true;
+	});
+	const form = document.querySelector(".prompt.multi");
+	const submit = () =>
+		method === "click"
+			? form.querySelector("button[type=submit]").click()
+			: form.dispatchEvent(
+					new Event("submit", { bubbles: true, cancelable: true }),
+				);
+	submit();
+	await Promise.resolve();
+	expect(settled).toBe(false);
+	expect(form.querySelector(".error-msg").textContent).toBe("Required");
+	expect(form.classList.contains("hide")).toBe(false);
+	expect(f.actionStack.length).toBe(1);
+	form.querySelector("#name").value = "Sponsor";
+	submit();
+	expect(await result).toEqual({ name: "Sponsor" });
+	expect(form.classList.contains("hide")).toBe(true);
+	expect(f.actionStack.length).toBe(0);
+	expect(f.system.setInputType).toHaveBeenLastCalledWith("CODE");
+});
+
+it.each([
+	"submit",
+	"cancel",
+	"back",
+	"clear",
+])("clears a sensitive textarea after %s", async (method) => {
+	const f = setup();
+	f.actionStack.setMark();
+	const focus = vi
+		.spyOn(HTMLTextAreaElement.prototype, "focus")
+		.mockImplementation(() => {});
+	const result = f
+		.prompt("Private note", [
+			{ id: "note", type: "textarea", sensitive: true, autofocus: true },
+		])
+		.catch(() => undefined);
+	const field = document.querySelector("textarea");
+	expect(focus).toHaveBeenCalledOnce();
+	field.value = "Private\ntext";
+	if (method === "submit")
+		document.querySelector("button[type=submit]").click();
+	else if (method === "cancel")
+		document.querySelector("button[type=button]").click();
+	else if (method === "back") await f.actionStack.pop();
+	else f.actionStack.clearFromMark();
+	expect(await result).toEqual(
+		method === "submit" ? { note: "Private\ntext" } : undefined,
+	);
+	expect(field.value).toBe("");
 });

@@ -117,7 +117,12 @@ function getReceiver() {
 				emit("success");
 			},
 			(error) => {
-				helpers.error(error);
+				if (error?.sponsorshipRegistered) {
+					dialog(strings.info, error.message);
+					emit("pending");
+					return;
+				}
+				helpers.error(error ?? new Error(strings["sponsor recovery failed"]));
 				emit("error");
 			},
 			() => emit("settled"),

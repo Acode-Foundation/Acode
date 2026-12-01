@@ -8,6 +8,9 @@ beforeEach(async () => {
 	vi.resetModules();
 	iap = (await import("native/iap")).default;
 	exec.mockReset();
+	exec.mockImplementation((success, failure, service, action) => {
+		if (action === "purchase") success();
+	});
 	vi.stubGlobal("Bridge", { platformId: "ios", exec });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -147,16 +150,77 @@ test("registration failure does not become a purchase error and the released sub
 test("purchase updates release scoped error ownership while unrelated updates do not", () => {
 	const scoped = vi.fn();
 	const legacy = vi.fn();
-	const blocked = vi.fn();
 	iap.setPurchaseUpdatedListener(vi.fn(), legacy);
 	const [receive, onError] = exec.mock.calls[0];
 	iap.purchase("gold", vi.fn(), vi.fn(), scoped);
 	receive([{ productIds: ["unrelated"], purchaseState: 1 }]);
-	iap.purchase("acode_pro_new", vi.fn(), blocked);
-	expect(blocked).toHaveBeenCalledWith(iap.DEVELOPER_ERROR);
+	onError(1);
+	expect(scoped).toHaveBeenCalledWith(1);
+	expect(legacy).not.toHaveBeenCalled();
+	scoped.mockClear();
+	iap.purchase("gold", undefined, vi.fn(), scoped);
 	receive([{ productIds: ["gold"], purchaseState: 2 }]);
-	iap.purchase("acode_pro_new", vi.fn(), vi.fn());
 	onError(1);
 	expect(scoped).not.toHaveBeenCalled();
+	expect(legacy).toHaveBeenCalledWith(1);
+});
+
+test.each([
+	"ios",
+	"android",
+])("a lost update cannot block the next native-approved %s purchase", (platformId) => {
+	vi.stubGlobal("Bridge", { platformId, exec });
+	const stale = vi.fn();
+	const current = vi.fn();
+	const failure = vi.fn();
+	iap.addPurchaseUpdatedListener(vi.fn());
+	const onError = exec.mock.calls[0][1];
+	iap.purchase("gold", undefined, failure, stale);
+	// The native flow settled, but its update never reached JavaScript.
+	iap.purchase("crystal", undefined, failure, current);
+	expect(exec.mock.calls.filter((call) => call[3] === "purchase")).toHaveLength(
+		2,
+	);
+	onError(1);
+	expect(stale).not.toHaveBeenCalled();
+	expect(current).toHaveBeenCalledWith(1);
+	expect(failure).not.toHaveBeenCalled();
+});
+
+test.each([
+	false,
+	true,
+])("a rejected launch preserves the active purchase's error handler (throws: %s)", (throws) => {
+	const active = vi.fn();
+	const rejected = vi.fn();
+	const failure = vi.fn();
+	iap.addPurchaseUpdatedListener(vi.fn());
+	const onError = exec.mock.calls[0][1];
+	iap.purchase("gold", undefined, vi.fn(), active);
+	exec.mockImplementationOnce((success, fail) => {
+		if (throws) throw new Error("Bridge unavailable");
+		fail(5);
+	});
+	iap.purchase("crystal", undefined, failure, rejected);
+	expect(failure).toHaveBeenCalledOnce();
+	onError(1);
+	expect(active).toHaveBeenCalledWith(1);
+	expect(rejected).not.toHaveBeenCalled();
+});
+
+test("a new purchase reconnects a released listener and discards its stale owner", () => {
+	const stale = vi.fn();
+	const legacy = vi.fn();
+	iap.setPurchaseUpdatedListener(vi.fn(), legacy);
+	const release = exec.mock.calls[0][5];
+	iap.purchase("gold", undefined, vi.fn(), stale);
+	release();
+	iap.purchase("acode_pro_new", undefined, vi.fn());
+	const registrations = exec.mock.calls.filter(
+		(call) => call[3] === "setPurchaseUpdatedListener",
+	);
+	expect(registrations).toHaveLength(2);
+	registrations[1][1](1);
+	expect(stale).not.toHaveBeenCalled();
 	expect(legacy).toHaveBeenCalledWith(1);
 });

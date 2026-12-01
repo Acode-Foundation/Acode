@@ -116,7 +116,8 @@ final class PreviewViewController: UIViewController {
     func prepareNavigation(_ action: @escaping @MainActor @Sendable () -> Void) {
         guard !isClosed else { return }
         if disableCache {
-            webView.configuration.websiteDataStore.removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache], modifiedSince: .distantPast) { [weak self] in
+            // iOS 18 can retain cached responses when the cutoff is .distantPast.
+            webView.configuration.websiteDataStore.removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache], modifiedSince: Date(timeIntervalSince1970: 0)) { [weak self] in
                 guard let self, !self.isClosed else { return }
                 action()
             }

@@ -918,5 +918,19 @@
 	"files saved count": "Files saved: {count}",
 	"files not saved count": "Files not saved: {count}",
 	"use native index": "Use native index",
-	"use native index hint": "Search local folders faster using the native file index."
+	"use native index hint": "Search local folders faster using the native file index.",
+	"store timeout": "The store request timed out. Please try again.",
+	"store not supported": "In-app purchases are not supported on this device.",
+	"store disconnected": "The store is unavailable or cannot open the purchase sheet right now. Return to the app and try again.",
+	"store temporarily unavailable": "The store is temporarily unavailable. Please try again later.",
+	"store purchases unavailable": "Purchases are unavailable. Check your store account and purchase restrictions.",
+	"sponsor tier unavailable": "This sponsorship tier is currently unavailable in the store.",
+	"store purchase not started": "The store could not start this purchase. Close any open purchase sheet and try again.",
+	"store request failed": "The store could not complete the request. Please try again.",
+	"sponsor already owned": "You already own this purchase. Reopen Sponsorship to finish registration without another charge.",
+	"store purchase not found": "The store could not find this purchase. Please try again.",
+	"store network error": "The store could not connect. Check your internet connection and try again.",
+	"store error code": "The store request failed (code {code}). Please try again.",
+	"sponsor confirmation pending": "Your sponsorship is registered. Store confirmation is still pending. Acode will retry when you return to the app or reopen Sponsorship. You will not be charged again.",
+	"sponsor recovery failed": "Unable to recover sponsorship. Please try again."
 }

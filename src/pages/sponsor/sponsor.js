@@ -5,6 +5,7 @@ import loader from "dialogs/loader";
 import actionStack from "lib/actionStack";
 import config from "lib/config";
 import helpers from "utils/helpers";
+import billingError from "./billingError";
 import sponsorDetails from "./details";
 import startSponsorRecovery, {
 	recoverSponsorPurchases,
@@ -52,7 +53,7 @@ export default function Sponsor(onclose) {
 		.catch((error) => {
 			if (cancel) return;
 			actionStack.pop();
-			helpers.error(error);
+			helpers.error(billingError(error));
 		})
 		.finally(hideLoader);
 
@@ -70,13 +71,21 @@ export default function Sponsor(onclose) {
 		});
 
 		if (cancel) return;
+		products = (Array.isArray(products) ? products : []).filter(
+			(product) =>
+				config.SKU_LIST.includes(product?.productId) &&
+				typeof product.title === "string" &&
+				product.title.trim() &&
+				typeof product.price === "string" &&
+				product.price.trim(),
+		);
 		if (!products.length) throw new Error(strings["product not available"]);
 
-		products = products.sort((a, b) => {
-			const aPrice = Number.parseFloat(a.price.replace(/[^0-9.]/g, ""));
-			const bPrice = Number.parseFloat(b.price.replace(/[^0-9.]/g, ""));
-			return (b.priceAmountMicros ?? bPrice) - (a.priceAmountMicros ?? aPrice);
-		});
+		products.sort(
+			(a, b) =>
+				config.SKU_LIST.indexOf(b.productId) -
+				config.SKU_LIST.indexOf(a.productId),
+		);
 
 		$page.body = (
 			<div id="sponsor-page" className="main">
@@ -141,7 +150,7 @@ export default function Sponsor(onclose) {
 
 	function onPurchaseError(error) {
 		if (cancel) return;
-		if (error !== iap.USER_CANCELED) helpers.error(error);
+		if (error !== iap.USER_CANCELED) helpers.error(billingError(error));
 		hideLoader();
 	}
 

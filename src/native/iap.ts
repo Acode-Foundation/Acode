@@ -60,27 +60,28 @@ const api = {
 	/** Launch a purchase; onUpdateError owns store outcomes instead of the legacy listener. */
 	purchase(
 		productId: string,
-		onSuccess: (responseCode: number) => void,
+		onSuccess: ((responseCode: number) => void) | undefined,
 		onFail: NativeCallback,
 		onUpdateError?: NativeCallback,
 	) {
-		if (purchaseErrorOwner) {
-			onFail?.(api.DEVELOPER_ERROR);
-			return;
-		}
-		// Only the flow that launches this purchase owns its asynchronous errors.
+		if (purchaseObservers.size || purchaseListener) listen();
 		const owner = onUpdateError
 			? { productId, handler: onUpdateError }
 			: undefined;
-		purchaseErrorOwner = owner;
-		const fail = (error: unknown) => {
-			if (purchaseErrorOwner === owner) purchaseErrorOwner = undefined;
-			onFail?.(error);
-		};
 		try {
-			exec(onSuccess, fail, "purchase", [productId]);
+			exec(
+				(responseCode: number) => {
+					// The native store decides whether another flow can launch. A failed
+					// launch must not steal errors from a purchase already in progress.
+					purchaseErrorOwner = owner;
+					onSuccess?.(responseCode);
+				},
+				onFail,
+				"purchase",
+				[productId],
+			);
 		} catch (error) {
-			fail(error);
+			onFail?.(error);
 		}
 	},
 	getPurchases(
@@ -161,6 +162,7 @@ function listen() {
 			[],
 			() => {
 				listening = false;
+				purchaseErrorOwner = undefined;
 			},
 		);
 	} catch (error) {

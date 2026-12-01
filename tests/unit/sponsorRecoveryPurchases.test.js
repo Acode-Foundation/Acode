@@ -201,6 +201,12 @@ it("retains a server-confirmed purchase if the finish callback is lost, then rec
 		await vi.advanceTimersByTimeAsync(5000);
 		await stalled;
 		expect(f.pending.list()[0].registered).toBe("https://example.test/api");
+		expect(f.error).toHaveBeenCalledWith(
+			expect.objectContaining({
+				sponsorshipRegistered: true,
+				message: expect.stringContaining("Your sponsorship is registered"),
+			}),
+		);
 		f.iap.consume.mockImplementationOnce((token, resolve, reject) => reject(8));
 		await f.createReceiver()([]);
 		expect(f.fetch).toHaveBeenCalledOnce();
@@ -208,6 +214,55 @@ it("retains a server-confirmed purchase if the finish callback is lost, then rec
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+it("persists only recovery receipt fields and still registers after restart", async () => {
+	const f = setupSponsorPurchases();
+	const apple = {
+		...purchase,
+		store: "appstore",
+		transactionId: "42",
+		environment: "Sandbox",
+		signedTransactionInfo: purchase.purchaseToken,
+		signature: "signature",
+		originalTransactionId: "42",
+		purchaseTime: 123,
+	};
+	f.fetch.mockRejectedValueOnce(new Error("Offline"));
+	await f.receive([apple]);
+	expect(f.pending.list()[0].purchase).toEqual({
+		...purchase,
+		store: "appstore",
+		transactionId: "42",
+		environment: "Sandbox",
+	});
+	expect(apple.signedTransactionInfo).toBe(purchase.purchaseToken);
+	await f.createReceiver()([]);
+	expect(JSON.parse(f.fetch.mock.calls[1][1].body).purchaseToken).toBe(
+		purchase.purchaseToken,
+	);
+	expect(f.iap.consume).toHaveBeenCalledWith(
+		purchase.purchaseToken,
+		expect.any(Function),
+		expect.any(Function),
+	);
+	expect(f.pending.list()).toEqual([]);
+});
+
+it("prunes duplicate receipt fields from an older journal without losing registration or details", () => {
+	const f = setupSponsorPurchases();
+	const record = {
+		purchase: {
+			...purchase,
+			signedTransactionInfo: purchase.purchaseToken,
+			signature: "signature",
+		},
+		details: { name: "Sponsor", email: "sponsor@example.test" },
+		registered: "https://example.test/api",
+	};
+	localStorage.setItem("sponsor_pending_app.acode", JSON.stringify([record]));
+	f.pending.remember([], new Set());
+	expect(f.pending.list()).toEqual([{ ...record, purchase }]);
 });
 
 it("aborts stalled registration without finishing the purchase, and retries later", async () => {

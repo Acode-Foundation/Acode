@@ -37,7 +37,7 @@ export default function setup() {
 		"src/dialogs/multiPrompt.js",
 		{
 			autosize: vi.fn(),
-			"components/checkbox": (text, checked, name, id, type) =>
+			"components/checkbox": ({ checked, name, id, type }) =>
 				tag("input", { checked, name, id, type }),
 			"components/inputhints": vi.fn(),
 			"lib/actionStack": actionStack,

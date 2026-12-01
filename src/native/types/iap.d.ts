@@ -22,8 +22,8 @@ interface Iap {
 	): void;
 	purchase(
 		skuId: string,
-		onSuccess: (responseCode: number) => void,
-		onError: (err: string) => void,
+		onSuccess: ((responseCode: number) => void) | undefined,
+		onError: (err: unknown) => void,
 		onUpdateError?: (error: unknown) => void,
 	): void;
 	getPurchases(

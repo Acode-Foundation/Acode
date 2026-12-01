@@ -76,6 +76,7 @@ export default async function sponsorDetails(
 				value: true,
 			},
 		],
+		undefined,
 		recovering
 			? "Your purchase is already paid. Add your sponsor details to finish registration; you will not be charged again."
 			: undefined,

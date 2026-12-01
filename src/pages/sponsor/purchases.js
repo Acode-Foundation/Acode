@@ -132,20 +132,29 @@ async function register({ purchase, details }) {
 function finish(purchase) {
 	return new Promise((resolve, reject) => {
 		const timer = setTimeout(
-			() => reject(new Error("Finishing purchase timed out")),
+			() => fail(new Error("Finishing purchase timed out")),
 			5000,
 		);
 		const settle = (code) => {
 			clearTimeout(timer);
 			// A restart can happen after consume succeeds but before local cleanup.
 			if (code === iap.OK || code === iap.ITEM_NOT_OWNED) resolve();
-			else reject(new Error(`Unable to finish purchase: ${code}`));
+			else fail(new Error(`Unable to finish purchase: ${code}`));
 		};
 		try {
 			iap.consume(purchase.purchaseToken, settle, settle);
 		} catch (error) {
+			fail(error);
+		}
+
+		function fail(cause) {
 			clearTimeout(timer);
-			reject(error);
+			reject(
+				Object.assign(new Error(strings["sponsor confirmation pending"]), {
+					sponsorshipRegistered: true,
+					cause,
+				}),
+			);
 		}
 	});
 }

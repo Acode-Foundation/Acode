@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import tag from "html-tag-js";
 import Ref from "html-tag-js/ref";
 import { vi } from "vitest";
+import enStrings from "../../src/lang/en-us.json";
 import { loadSourceModule } from "./loadSourceModule";
 
 createRequire(import.meta.url)("html-tag-js/polyfill");
@@ -44,7 +45,7 @@ export default function setup(available = true, isIOS = true) {
 		FileReader,
 		AbortController,
 		strings: {
-			sponsor: "Sponsor",
+			...enStrings,
 			"product not available": "product not available",
 		},
 		fetch: vi.fn(async () => ({ ok: true, json: async () => [] })),
@@ -64,7 +65,10 @@ export default function setup(available = true, isIOS = true) {
 			return page;
 		},
 		"lib/actionStack": { push: vi.fn(), remove: vi.fn(), pop: vi.fn() },
-		"lib/config": { SKU_LIST: ["gold"], API_BASE: "https://example.test/api" },
+		"lib/config": {
+			SKU_LIST: ["crystal", "gold"],
+			API_BASE: "https://example.test/api",
+		},
 		"utils/helpers": helpers,
 	};
 	const details = loadSourceModule(
@@ -82,6 +86,11 @@ export default function setup(available = true, isIOS = true) {
 			...shared,
 			"components/logo": () => document.createElement("span"),
 			"dialogs/loader": loader,
+			"./billingError": loadSourceModule(
+				"src/pages/sponsor/billingError.js",
+				{},
+				globals,
+			),
 			"./details": details,
 			"./recovery": {
 				__esModule: true,

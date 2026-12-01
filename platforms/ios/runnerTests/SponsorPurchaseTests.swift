@@ -121,11 +121,9 @@ final class SponsorPurchaseTests: BridgeTestCase {
         try await wait(webView, "!!document.querySelector('.prompt.multi:not(.hide) input')")
         let page = try await webView.evaluateJavaScript("!!document.querySelector('#sponsor-page')") as? Bool
         XCTAssertEqual(page, false)
-        _ = try await webView.evaluateJavaScript("document.querySelector('.prompt.multi:not(.hide) .help').click()")
-        let message = try await webView.evaluateJavaScript("document.querySelector('.prompt.alert:not(.hide)').textContent") as? String
+        let message = try await webView.evaluateJavaScript("document.querySelector('.prompt.multi:not(.hide) .message > p').textContent") as? String
         XCTAssertTrue(message?.contains("not be charged again") == true)
         _ = try await webView.evaluateJavaScript("""
-            document.querySelector('.prompt.alert:not(.hide) button').click();
             const input=document.querySelector('.prompt.multi:not(.hide) input');
             input.value='Recovered Sponsor';input.dispatchEvent(new Event('input',{bubbles:true}));
             document.querySelector('.prompt.multi:not(.hide) button[type="submit"]').click();

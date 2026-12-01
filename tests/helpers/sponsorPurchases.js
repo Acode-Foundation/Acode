@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import enStrings from "../../src/lang/en-us.json";
 import { loadSourceModule } from "./loadSourceModule";
 
 export default function setupSponsorPurchases(packageName = "app.acode") {
@@ -43,6 +44,7 @@ export default function setupSponsorPurchases(packageName = "app.acode") {
 		setTimeout,
 		clearTimeout,
 		BuildInfo: { packageName },
+		strings: enStrings,
 	};
 	const pending = loadSourceModule(
 		"src/pages/sponsor/pending.js",
