@@ -72,4 +72,20 @@ describe("PluginWaiters", () => {
 
 		await expect(pending).rejects.toThrow("Syntax error");
 	});
+
+	it("settles every plugin even when an error factory throws", async () => {
+		const waiters = new PluginWaiters();
+		const first = waiters.waitFor("first");
+		const second = waiters.waitFor("second");
+		const pending = Promise.allSettled([first, second]);
+
+		waiters.rejectAll(() => {
+			throw new Error("error factory failed");
+		});
+
+		expect((await pending).map((result) => result.status)).toEqual([
+			"rejected",
+			"rejected",
+		]);
+	});
 });
