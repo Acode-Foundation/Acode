@@ -1,0 +1,110 @@
+[
+  {
+    "origin": "https://acode.app",
+    "accepted": true
+  },
+  {
+    "origin": "https://dev.acode.app",
+    "accepted": true
+  },
+  {
+    "origin": "https://academy.acode.app",
+    "accepted": true
+  },
+  {
+    "origin": "https://service.acode.app",
+    "accepted": true
+  },
+  {
+    "origin": "https://nested.service.acode.app",
+    "accepted": true
+  },
+  {
+    "origin": "https://SERVICE.ACODE.APP",
+    "accepted": true
+  },
+  {
+    "origin": "https://service.acode.app:443",
+    "accepted": true
+  },
+  {
+    "origin": "https://example.com",
+    "accepted": false
+  },
+  {
+    "origin": "https://evilacode.app",
+    "accepted": false
+  },
+  {
+    "origin": "https://.acode.app",
+    "accepted": false
+  },
+  {
+    "origin": "https://.service.acode.app",
+    "accepted": false
+  },
+  {
+    "origin": "https://service..acode.app",
+    "accepted": false
+  },
+  {
+    "origin": "https://service.acode.app.",
+    "accepted": false
+  },
+  {
+    "origin": "http://service.acode.app",
+    "accepted": false
+  },
+  {
+    "origin": "https://service.acode.app:8443",
+    "accepted": false
+  },
+  {
+    "origin": "https://user:password@service.acode.app",
+    "accepted": false
+  },
+  {
+    "origin": "https://acode.app.evil.test",
+    "accepted": false
+  },
+  {
+    "origin": "http://acode.app",
+    "accepted": false
+  },
+  {
+    "origin": "https://acode.app:8443",
+    "accepted": false
+  },
+  {
+    "origin": "https://dev.acode.app.evil.test",
+    "accepted": false
+  },
+  {
+    "origin": "http://dev.acode.app",
+    "accepted": false
+  },
+  {
+    "origin": "https://dev.acode.app:8443",
+    "accepted": false
+  },
+  {
+    "origin": "https://academy.acode.app.evil.test",
+    "accepted": false
+  },
+  {
+    "origin": "https://service%2eacode.app",
+    "accepted": true
+  },
+  {
+    "origin": "https://acode%2Eapp",
+    "accepted": true
+  },
+  {
+    "origin": "https://acode.app%2Eevil.test",
+    "accepted": false
+  },
+  {
+    "origin": "https://evil%2Etest%2Eacode.app",
+    "accepted": true
+  }
+]

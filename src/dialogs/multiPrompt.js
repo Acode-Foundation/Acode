@@ -3,8 +3,10 @@ import Checkbox from "components/checkbox";
 import inputhints from "components/inputhints";
 import actionStack from "lib/actionStack";
 import restoreTheme from "lib/restoreTheme";
-import appSettings from "lib/settings";
 import alert from "./alert";
+import restorePromptInput from "./restorePromptInput";
+
+let nextPromptId = 0;
 
 /**
  * @typedef {object} Input
@@ -30,96 +32,57 @@ import alert from "./alert";
  * @param {string} message Message
  * @param {Array<Input|Array<Input>>} inputs Inputs
  * @param {String} help Help text
+ * @param {string} [description] Text shown above the inputs
  * @returns {Promise<Strings>}
  */
-export default function multiPrompt(message, inputs, help) {
+export default function multiPrompt(message, inputs, help, description) {
+	const actionId = `multi-prompt-${++nextPromptId}`;
 	return new Promise((resolve, reject) => {
-		const $title = tag("div", {
-			className: "title",
-			child: tag("span", {
-				textContent: message,
-			}),
-			style: {
-				justifyContent: "space-between",
-			},
-		});
-		const $body = tag("div", {
-			className: "message scroll",
-			style: {
-				fontSize: "1rem",
-			},
-		});
-		const okBtn = tag("button", {
-			type: "submit",
-			textContent: strings.ok,
-			onclick: function (e) {
-				e.preventDefault();
-				e.stopPropagation();
-				const inputAr = [...$body.getAll("input")];
-
-				for (let $input of inputAr) {
-					if ($input.isRequired && !$input.value) {
-						$errorMessage.textContent = strings.required.capitalize();
-						const $sibling = $input.nextElementSibling;
-						const $parent = $input.parentElement;
-						if ($sibling) $parent.insertBefore($errorMessage, $sibling);
-						else $parent.append($errorMessage);
-						return;
-					}
-				}
-				const values = getValue();
-				hide();
-				resolve(values);
-			},
-		});
-		const cancelBtn = tag("button", {
-			textContent: strings.cancel,
-			type: "button",
-			onclick: function () {
-				reject();
-				hide();
-			},
-		});
+		const $title = (
+			<div className="title" style={{ justifyContent: "space-between" }}>
+				<span textContent={message} />
+			</div>
+		);
+		const $body = (
+			<div className="message scroll" style={{ fontSize: "1rem" }} />
+		);
+		if (description) $body.append(<p textContent={description} />);
+		const okBtn = (
+			<button type="submit" onclick={submit}>
+				{strings.ok}
+			</button>
+		);
 		const $errorMessage = (
 			<span className="error-msg" style={{ display: "block" }} />
 		);
 		const $mask = <span className="mask" />;
-		const $promptDiv = tag("form", {
-			action: "#",
-			className: "prompt multi",
-			onsubmit: (e) => {
-				e.preventDefault();
-				if (!okBtn.disabled) {
-					const values = getValue();
-					hide();
-					resolve(values);
-				}
-			},
-			children: [
-				$title,
-				$body,
-				tag("div", {
-					className: "button-container",
-					children: [cancelBtn, okBtn],
-				}),
-			],
-		});
+		const $promptDiv = (
+			<form action="#" className="prompt multi" onsubmit={submit}>
+				{$title}
+				{$body}
+				<div className="button-container">
+					<button
+						type="button"
+						onclick={() => {
+							actionStack.remove(actionId);
+							cancel();
+						}}
+					>
+						{strings.cancel}
+					</button>
+					{okBtn}
+				</div>
+			</form>
+		);
 
 		if (/^https?:/.test(help)) {
-			$title.append(
-				tag("a", {
-					href: help,
-					className: "icon help",
-				}),
-			);
+			$title.append(<a href={help} className="icon help" />);
 		} else if (typeof help === "string") {
 			$title.append(
-				tag("span", {
-					className: "icon help",
-					onclick: () => {
-						alert(strings.info, help);
-					},
-				}),
+				<span
+					className="icon help"
+					onclick={() => alert(strings.info, help)}
+				/>,
 			);
 		}
 
@@ -129,19 +92,48 @@ export default function multiPrompt(message, inputs, help) {
 		});
 
 		actionStack.push({
-			id: "prompt",
-			action: hidePrompt,
+			id: actionId,
+			action: cancel,
+			onClear: cancel,
 		});
 
 		restoreTheme(true);
 		system.setInputType("NORMAL");
 		document.body.append($promptDiv, $mask);
-		const $focusEl = [...$body.getAll("input[autofocus]")].pop();
+		const $focusEl = [
+			...$body.getAll("input[autofocus], textarea[autofocus]"),
+		].pop();
 		if ($focusEl) $focusEl.focus();
 
+		function submit(event) {
+			event.preventDefault();
+			event.stopPropagation();
+			if (okBtn.disabled || $promptDiv.classList.contains("hide")) return;
+			for (const $input of $body.getAll("input, textarea")) {
+				if ($input.isRequired && !$input.value) {
+					$errorMessage.textContent = strings.required;
+					const $sibling = $input.nextElementSibling;
+					const $parent = $input.parentElement;
+					if ($sibling) $parent.insertBefore($errorMessage, $sibling);
+					else $parent.append($errorMessage);
+					return;
+				}
+			}
+			const values = getValue();
+			hide();
+			resolve(values);
+		}
+
+		function cancel() {
+			reject();
+			hidePrompt();
+		}
+
 		function hidePrompt() {
+			if ($promptDiv.classList.contains("hide")) return;
 			clearSensitiveInputs();
 			$promptDiv.classList.add("hide");
+			restorePromptInput();
 			restoreTheme();
 			setTimeout(() => {
 				if ($promptDiv.isConnected) $promptDiv.remove();
@@ -150,14 +142,13 @@ export default function multiPrompt(message, inputs, help) {
 		}
 
 		function hide() {
-			actionStack.remove("prompt");
-			system.setInputType(appSettings.value.keyboardMode);
+			actionStack.remove(actionId);
 			hidePrompt();
 		}
 
 		function getValue() {
 			const values = {};
-			const inputAr = [...$body.getAll("input")];
+			const inputAr = [...$body.getAll("input, textarea")];
 			inputAr.map(($input) => {
 				if ($input.type === "checkbox" || $input.type === "radio")
 					values[$input.id] = $input.checked;
@@ -168,7 +159,9 @@ export default function multiPrompt(message, inputs, help) {
 			return values;
 		}
 
-		function clearSensitiveInputs(inputs = [...$body.getAll("input")]) {
+		function clearSensitiveInputs(
+			inputs = [...$body.getAll("input, textarea")],
+		) {
 			for (const $input of inputs) {
 				if ($input.type === "password" || $input.isSensitive) {
 					$input.value = "";
@@ -181,13 +174,8 @@ export default function multiPrompt(message, inputs, help) {
 		 * @param {Array<Input>} inputs Array of inputs
 		 */
 		function createGroup(inputs) {
-			const $text = tag("span", {
-				className: "hero",
-			});
-			const $group = tag("div", {
-				className: "input-group",
-				child: $text,
-			});
+			const $text = <span className="hero" />;
+			const $group = <div className="input-group">{$text}</div>;
 
 			inputs.map((input) => {
 				let $input;
@@ -229,27 +217,41 @@ export default function multiPrompt(message, inputs, help) {
 			} = input;
 
 			const inputType = type === "textarea" ? "textarea" : "input";
-			let _type = type === "filename" ? "text" : type || "text";
+			const fieldType = type === "filename" ? "text" : type || "text";
 
 			let $input;
 
-			if (_type === "checkbox" || _type === "radio") {
-				$input = Checkbox(placeholder, value, name, id, type);
+			if (fieldType === "checkbox" || fieldType === "radio") {
+				$input = (
+					<Checkbox
+						text={placeholder}
+						checked={value}
+						name={name}
+						id={id}
+						type={type}
+					/>
+				);
 
 				if (!group) {
 					$input.style.marginTop = "1rem";
 				}
 			} else {
-				$input = tag(inputType, {
+				const props = {
 					id,
 					placeholder,
-					value: value,
+					value,
 					className: "input",
 					isRequired: required,
 					readOnly,
 					autofocus,
 					hidden,
-				});
+				};
+				$input =
+					inputType === "textarea" ? (
+						<textarea {...props} />
+					) : (
+						<input {...props} />
+					);
 
 				if (value) {
 					setTimeout(() => {
@@ -262,10 +264,10 @@ export default function multiPrompt(message, inputs, help) {
 
 				if (inputType === "textarea") {
 					$input.rows = 1;
-					$input.inputMode = _type;
+					$input.inputMode = fieldType;
 					autosize($input);
 				} else {
-					$input.type = _type;
+					$input.type = fieldType;
 				}
 
 				$input.oninput = function () {

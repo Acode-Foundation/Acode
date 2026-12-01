@@ -4,6 +4,40 @@ import WebKit
 
 @MainActor
 final class PlatformUITests: BridgeTestCase {
+    func testMultiPromptTextareaValidationValuesAndDismissal() async throws {
+        let webView = try await editorWebView()
+        let result = try await webView.callAsyncJavaScript(#"""
+            const stack=acode.require('actionStack');
+            const initialDepth=stack.length;
+            const results=[];
+            for(const method of ['click','submit','cancel','back','clear']) {
+                stack.setMark();
+                let settled=false;
+                const pending=acode.multiPrompt('Textarea regression', [{id:'note',type:'textarea',required:true,sensitive:true,autofocus:true}]).then(value=>{settled=true;return value},()=>{settled=true;return null});
+                const form=document.querySelector('.prompt.multi:not(.hide)');
+                const field=form.querySelector('textarea');
+                if(document.activeElement!==field)throw Error('Textarea did not receive focus');
+                const submit=()=>method==='click'?form.querySelector('button[type=submit]').click():form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+                submit();
+                await Promise.resolve();
+                if(settled||!form.querySelector('.error-msg')?.textContent||form.classList.contains('hide'))throw Error('Required textarea accepted empty input');
+                field.value='Private\ntext';
+                if(method==='click'||method==='submit')submit();
+                else if(method==='cancel')form.querySelector('button[type=button]').click();
+                else if(method==='back')await stack.pop();
+                else stack.clearFromMark();
+                const value=await Promise.race([pending,new Promise((resolve,reject)=>setTimeout(()=>reject(Error('Unsettled '+method)),2000))]);
+                if((method==='click'||method==='submit')&&value?.note!=='Private\ntext')throw Error('Textarea value was lost');
+                if(field.value!==''||stack.length!==initialDepth)throw Error('Dialog cleanup failed: '+method);
+                results.push(method);
+                stack.clearFromMark();
+                await new Promise(resolve=>setTimeout(resolve,350));
+            }
+            return results;
+            """#, arguments: [:], in: nil, contentWorld: .page) as? [String]
+        XCTAssertEqual(result, ["click", "submit", "cancel", "back", "clear"])
+    }
+
     func testCoveredEditorReturnsWithItsDocumentAndScrollPosition() async throws {
         let webView = try await editorWebView()
         let result = try await webView.callAsyncJavaScript("""
