@@ -101,8 +101,21 @@ export default async function checkFiles() {
 
 			if (file.isUnsaved) return;
 
+			const docVersion = file.docVersion;
+			const eol = file.eol;
+			const savedEol = file.savedEol;
+			const uri = file.uri;
 			const text = await fs.readFile(file.encoding);
-			if (!file.tab) return;
+			if (
+				!file.tab ||
+				file.isUnsaved ||
+				file.uri !== uri ||
+				file.docVersion !== docVersion ||
+				file.eol !== eol ||
+				file.savedEol !== savedEol
+			) {
+				return;
+			}
 			const diskEol = detectEol(text);
 			const diskDoc = Text.of(String(text ?? "").split(/\r\n?|\n/));
 			const currentDoc = file.session?.doc;

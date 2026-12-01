@@ -852,3 +852,67 @@ it("preserves an explicit EOL choice while recovering legacy metadata", async ()
 	expect(file.eol).toBe("windows");
 	expect(file.savedEol).toBe("windows");
 });
+
+it("marks an explicit EOL choice unsaved while legacy metadata is unknown", async () => {
+	const f = setup();
+	const uri = "file:///legacy-dirty-eol.txt";
+	f.cache.set(uri, "one\r\ntwo\r\n");
+	f.cache.set("file:///cache/legacy-dirty-eol", "one\ntwo\n");
+	await f.restoreFiles([
+		{
+			id: "legacy-dirty-eol",
+			uri,
+			filename: "legacy-dirty-eol.txt",
+			isUnsaved: false,
+		},
+	]);
+	const [file] = f.manager.files;
+	await file.load();
+
+	expect(file.savedEol).toBe(null);
+	expect(file.isUnsaved).toBe(false);
+	file.eol = "windows";
+	expect(file.isUnsaved).toBe(true);
+});
+
+it("does not adopt a disk EOL after the user changes it during a file check", async () => {
+	const f = setup();
+	const uri = "file:///check-eol-race.txt";
+	f.cache.set(uri, "one\ntwo\n");
+	const file = new f.EditorFile("check-eol-race.txt", {
+		id: "check-eol-race",
+		uri,
+		text: "one\ntwo\n",
+		isUnsaved: false,
+		render: false,
+	});
+	f.manager.activeFile = file;
+	const { default: checkFiles } = loadSourceModule(
+		"src/lib/checkFiles.js",
+		{
+			fileSystem: f.fs,
+			"@codemirror/state": { Text },
+			"dialogs/alert": vi.fn(),
+			"dialogs/confirm": f.confirm,
+			"utils/eol": { detectEol },
+			"utils/helpers": { getStatMtime: () => null },
+		},
+		{ editorManager: f.manager, strings: {}, console: { warn: vi.fn() } },
+	);
+	let finishRead;
+	f.read.mockImplementationOnce(async (target) => {
+		await new Promise((resolve) => {
+			finishRead = resolve;
+		});
+		return f.cache.get(target);
+	});
+
+	const checking = checkFiles();
+	await vi.waitFor(() => expect(finishRead).toBeTypeOf("function"));
+	file.eol = "windows";
+	finishRead();
+	await checking;
+
+	expect(file.eol).toBe("windows");
+	expect(file.isUnsaved).toBe(true);
+});

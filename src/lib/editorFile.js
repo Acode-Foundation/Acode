@@ -1119,7 +1119,10 @@ export default class EditorFile {
 	hasUnsavedChanges() {
 		if (this.type !== "editor") return false;
 		const currentDoc = this.#rawSession?.doc;
-		const eolChanged = this.#savedEol !== null && this.#eol !== this.#savedEol;
+		const eolChanged =
+			this.#savedEol === null
+				? this.#eolOverridden
+				: this.#eol !== this.#savedEol;
 		if (currentDoc && this.#savedDoc) {
 			return (
 				this.hasDiskConflict ||
@@ -1143,6 +1146,7 @@ export default class EditorFile {
 
 	markLoaded({ mtime, isUnsaved = false, savedDoc = null, eol } = {}) {
 		const normalizedMtime = helpers.normalizeMtime(mtime);
+		this.#eolOverridden = false;
 		if (eol !== undefined) {
 			this.#eol = normalizeEol(eol);
 			this.#savedEol = this.#eol;
@@ -1177,6 +1181,7 @@ export default class EditorFile {
 
 	markSaved({ mtime, savedDoc, savedVersion, eol } = {}) {
 		const normalizedMtime = helpers.normalizeMtime(mtime);
+		this.#eolOverridden = false;
 		this.savedVersion = Number.isFinite(savedVersion)
 			? savedVersion
 			: this.docVersion;
