@@ -145,6 +145,19 @@ describe("file session persistence", () => {
 		expect(JSON.parse(localStorage.files)[0].folds).toEqual(file.restoredFolds);
 	});
 
+	it("persists current and saved EOL state", () => {
+		const file = createOpenFile("file:///eol.js", {});
+		file.eol = "windows";
+		file.isUnsaved = true;
+		globalThis.editorManager.files.push(file);
+
+		saveState();
+
+		const savedFile = JSON.parse(localStorage.files)[0];
+		expect(savedFile.eol).toBe("windows");
+		expect(savedFile.savedEol).toBe("unix");
+	});
+
 	it("keeps the restored cursor while a remote tab is still loading", () => {
 		const file = createOpenFile("sftp://example.com/restored.js", {});
 		file.loaded = false;
@@ -191,6 +204,8 @@ function createOpenFile(uri, options) {
 		lastScrollLeft: 0,
 		editable: true,
 		encoding: "UTF-8",
+		eol: "unix",
+		savedEol: "unix",
 		persistInSession: options.persistInSession,
 	};
 }
