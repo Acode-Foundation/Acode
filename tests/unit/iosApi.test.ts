@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import apiOrigins from "../../platforms/ios/runnerTests/AcodeAPIOrigins.json";
 import installAPITransport from "../../src/platforms/ios/api";
 
 let transport: ReturnType<typeof vi.fn>;
@@ -72,20 +73,17 @@ afterEach(() => vi.unstubAllGlobals());
 
 test("only routes Acode HTTPS API requests through the iOS transport", async () => {
 	for (const url of [
-		"https://example.com/api/login",
-		"https://acode.app.evil.test/api/login",
-		"http://acode.app/api/login",
-		"https://acode.app:8443/api/login",
+		...apiOrigins
+			.filter(({ accepted }) => !accepted)
+			.map(({ origin }) => `${origin}/api/login`),
 		"https://acode.app/plugins",
-		"https://dev.acode.app.evil.test/api/login",
-		"http://dev.acode.app/api/login",
-		"https://dev.acode.app:8443/api/login",
+		"https://academy.acode.app/cc/1",
 		"acode://localhost/__cdvfile_cache__/file.txt",
 	]) {
 		await window.fetch(url);
 		expect(transport.mock.calls.at(-1)?.[0]).toBe(url);
 	}
-	for (const origin of ["https://acode.app", "https://dev.acode.app"]) {
+	for (const { origin } of apiOrigins.filter(({ accepted }) => accepted)) {
 		await window.fetch(`${origin}/api/login?test=one%20two`, {
 			credentials: "include",
 			headers: { "X-Acode-API-Origin": "https://example.com" },
@@ -93,7 +91,9 @@ test("only routes Acode HTTPS API requests through the iOS transport", async () 
 		const [url, options] = transport.mock.calls.at(-1)!;
 		expect(url).toBe("acode://localhost/__api__/login?test=one%20two");
 		expect(options.headers.get("X-Acode-Credentials")).toBe("include");
-		expect(options.headers.get("X-Acode-API-Origin")).toBe(origin);
+		expect(options.headers.get("X-Acode-API-Origin")).toBe(
+			new URL(origin).origin,
+		);
 		const xhr = new XMLHttpRequest();
 		xhr.open("GET", `${origin}/api/login`);
 		xhr.withCredentials = true;
@@ -103,7 +103,7 @@ test("only routes Acode HTTPS API requests through the iOS transport", async () 
 			headers: Record<string, string>;
 		};
 		expect(state.openArgs[1]).toBe("acode://localhost/__api__/login");
-		expect(state.headers["X-Acode-API-Origin"]).toBe(origin);
+		expect(state.headers["X-Acode-API-Origin"]).toBe(new URL(origin).origin);
 		expect(state.headers["X-Acode-Credentials"]).toBe("include");
 	}
 });

@@ -1,3 +1,4 @@
+import parseAcodeAPIURL from "../../lib/acodeApi";
 import installAPIXHR from "./apiXHR";
 
 const responseURLHeader = "X-Acode-Response-URL";
@@ -50,17 +51,8 @@ function withRemoteURL(
 }
 
 function localURL(value: string) {
-	try {
-		const url = new URL(value, location.href);
-		if (
-			!["https://acode.app", "https://dev.acode.app"].includes(url.origin) ||
-			url.username ||
-			url.password ||
-			!(url.pathname === "/api" || url.pathname.startsWith("/api/"))
-		)
-			return null;
-		return `acode://localhost/__api__/${url.pathname.slice(5)}${url.search}`;
-	} catch {
-		return null;
-	}
+	const url = parseAcodeAPIURL(value, location.href);
+	return url
+		? `acode://localhost/__api__/${url.pathname.slice(5)}${url.search}`
+		: null;
 }

@@ -922,6 +922,20 @@ declare type LangStrings = {
 	"files not saved count": string;
 	"use native index": string;
 	"use native index hint": string;
+	"store timeout": string;
+	"store not supported": string;
+	"store disconnected": string;
+	"store temporarily unavailable": string;
+	"store purchases unavailable": string;
+	"sponsor tier unavailable": string;
+	"store purchase not started": string;
+	"store request failed": string;
+	"sponsor already owned": string;
+	"store purchase not found": string;
+	"store network error": string;
+	"store error code": string;
+	"sponsor confirmation pending": string;
+	"sponsor recovery failed": string;
 };
 
 declare var strings: LangStrings;

@@ -29,7 +29,8 @@ final class AuthenticationTests: XCTestCase {
             let url = try auth.begin(baseURL: origin, version: 1011)
             let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
             let values = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value!) })
-            XCTAssertEqual(url.host, URL(string: origin)?.host)
+            XCTAssertEqual(url.host, "acode.app")
+            XCTAssertEqual(try AppAuthentication.accountURL(baseURL: origin).absoluteString, "https://acode.app/profile/edit?src=ios")
             XCTAssertEqual(url.path, "/login")
             XCTAssertEqual(values["authFlow"], "app-code")
             XCTAssertEqual(values["redirect"], "app")
@@ -39,7 +40,7 @@ final class AuthenticationTests: XCTestCase {
             let callback = URL(string: "acode://auth/callback?state=\(values["state"]!)&code=test-code")!
             let request = try auth.consume(callback)
             let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: String])
-            XCTAssertEqual(request.url?.absoluteString, origin + "/api/user/app-token/exchange")
+            XCTAssertEqual(request.url?.absoluteString, AppAuthentication.origin + "/api/user/app-token/exchange")
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(payload["code"], "test-code")
             XCTAssertEqual(payload["state"], values["state"])
@@ -49,6 +50,16 @@ final class AuthenticationTests: XCTestCase {
             XCTAssertThrowsError(try auth.consume(callback))
             XCTAssertEqual(try auth.secrets.get("pending_login"), "")
         }
+    }
+
+    func testLegacyDevelopmentExchangeCannotReplaceTheSharedAccount() throws {
+        try auth.save("production-token")
+        let pending = try JSONSerialization.data(withJSONObject: ["state": "fixture-state", "verifier": "fixture-verifier", "origin": "https://dev.acode.app"])
+        try auth.secrets.set("pending_login", value: String(decoding: pending, as: UTF8.self))
+        let callback = URL(string: "acode://auth/callback?state=fixture-state&code=development-code")!
+        XCTAssertThrowsError(try auth.consume(callback))
+        XCTAssertEqual(try auth.token(for: URL(string: AppAuthentication.origin)!), "production-token")
+        XCTAssertNoThrow(try auth.begin(baseURL: "https://dev.acode.app", version: 1))
     }
 
     func testRejectsForgedCallbacksUntrustedOriginsAndInvalidCookieTokens() throws {
@@ -69,30 +80,31 @@ final class AuthenticationTests: XCTestCase {
     }
 
     @MainActor
-    func testAPIRoutingKeepsDevelopmentAndProductionCredentialsSeparate() async throws {
+    func testAPIRoutingSharesTheAccountAcrossAccountHosts() async throws {
         let production = URL(string: "https://acode.app")!
         let development = URL(string: "https://dev.acode.app")!
-        let previous = (HTTPCookieStorage.shared.cookies ?? []).filter { $0.name == "token" && AppAuthentication.hosts.contains($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
+        let previous = (HTTPCookieStorage.shared.cookies ?? []).filter { $0.name == "token" && AppAuthentication.accountHosts.contains($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
         let unrelated = HTTPCookie(properties: [.name: "review-fixture-" + UUID().uuidString, .value: "other", .domain: "acode.app", .path: "/"])!
         HTTPCookieStorage.shared.setCookie(unrelated)
         defer {
             HTTPCookieStorage.shared.deleteCookie(unrelated)
-            for cookie in HTTPCookieStorage.shared.cookies ?? [] where cookie.name == "token" && AppAuthentication.hosts.contains(cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) {
+            for cookie in HTTPCookieStorage.shared.cookies ?? [] where cookie.name == "token" && AppAuthentication.accountHosts.contains(cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) {
                 HTTPCookieStorage.shared.deleteCookie(cookie)
             }
             previous.forEach(HTTPCookieStorage.shared.setCookie)
         }
         try auth.save("production-token")
-        try auth.save("development-token", for: development)
+        XCTAssertThrowsError(try auth.save("development-token", for: development))
+        XCTAssertEqual(try auth.token(for: production), "production-token")
         let dataStore = WKWebsiteDataStore.nonPersistent()
         try await auth.synchronizeCookies(dataStore.httpCookieStore)
         let webCookies = await dataStore.httpCookieStore.allCookies().filter { $0.name == "token" }
-        XCTAssertEqual(Set(webCookies.map(\.domain)), Set(AppAuthentication.hosts))
+        XCTAssertEqual(Set(webCookies.map(\.domain)), Set(AppAuthentication.accountHosts))
         let api = AppAPIHandler(auth: auth)
         var source = URLRequest(url: URL(string: "acode://localhost/__api__/login?test=one%20two")!)
         source.setValue("include", forHTTPHeaderField: "X-Acode-Credentials")
         source.setValue("token=untrusted", forHTTPHeaderField: "Cookie")
-        for (origin, token) in [(production, "production-token"), (development, "development-token")] {
+        for (origin, token) in [(production, "production-token"), (development, "production-token")] {
             XCTAssertEqual((HTTPCookieStorage.shared.cookies(for: origin) ?? []).filter { $0.name == "token" }.map(\.value), [token])
             source.setValue(origin.absoluteString, forHTTPHeaderField: "X-Acode-API-Origin")
             let request = try api.request(for: source)
@@ -113,6 +125,50 @@ final class AuthenticationTests: XCTestCase {
         XCTAssertEqual(try auth.token(for: development), "")
     }
 
+    func testAPIOriginsMatchSharedJavaScriptCases() throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "AcodeAPIOrigins", withExtension: "json"))
+        let cases = try JSONDecoder().decode([APIOriginCase].self, from: Data(contentsOf: fixture))
+        for item in cases {
+            if item.accepted { XCTAssertNoThrow(try AppAuthentication.apiOrigin(item.origin), item.origin) }
+            else { XCTAssertThrowsError(try AppAuthentication.apiOrigin(item.origin), item.origin) }
+        }
+    }
+
+    func testSubdomainsShareTheAccountWithoutBecomingSignInHosts() throws {
+        let api = AppAPIHandler(auth: auth)
+        var source = URLRequest(url: URL(string: "acode://localhost/__api__/v1/user/login")!)
+        source.setValue("include", forHTTPHeaderField: "X-Acode-Credentials")
+        try auth.save("account-token")
+        // Ignore tokens left by older builds that kept a separate dev account.
+        try auth.secrets.set("auth_token_dev", value: "legacy-development-token")
+        for host in ["acode.app", "dev.acode.app", "academy.acode.app", "service.acode.app", "nested.service.acode.app"] {
+            let origin = URL(string: "https://" + host)!
+            XCTAssertEqual(try auth.token(for: origin), "account-token")
+            source.setValue(origin.absoluteString, forHTTPHeaderField: "X-Acode-API-Origin")
+            let request = try api.request(for: source)
+            XCTAssertEqual(request.url?.absoluteString, origin.absoluteString + "/api/v1/user/login")
+            let tokens = (request.value(forHTTPHeaderField: "Cookie") ?? "").components(separatedBy: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.hasPrefix("token=") }
+            XCTAssertEqual(tokens, ["token=account-token"])
+            if host != "acode.app" {
+                XCTAssertThrowsError(try auth.save("other-token", for: origin))
+            }
+            if !AppAuthentication.accountHosts.contains(host) {
+                XCTAssertThrowsError(try auth.begin(baseURL: origin.absoluteString, version: 0))
+            }
+        }
+        source.setValue("omit", forHTTPHeaderField: "X-Acode-Credentials")
+        XCTAssertNil(try api.request(for: source).value(forHTTPHeaderField: "Cookie"))
+        for value in ["https://.acode.app", "https://service..acode.app", "https://evilacode.app", "https://service.acode.app.evil.test", "http://service.acode.app", "https://service.acode.app:8443", "https://user:pass@service.acode.app", "https://service.acode.app/path", "https://service.acode.app?host=other"] {
+            source.setValue(value, forHTTPHeaderField: "X-Acode-API-Origin")
+            XCTAssertThrowsError(try api.request(for: source))
+        }
+        try auth.secrets.remove("auth_token")
+        XCTAssertEqual(try auth.token(for: URL(string: "https://dev.acode.app")!), "", "A legacy dev token is not silently promoted to the shared account")
+        try auth.logout()
+        XCTAssertEqual(try auth.token(for: URL(string: "https://service.acode.app")!), "")
+        XCTAssertEqual(try auth.secrets.get("auth_token_dev"), "")
+    }
+
     func testExchangeErrorsExplainRetryTimingAndExpiredSignIn() {
         let url = URL(string: "https://dev.acode.app/api/user/app-token/exchange")!
         let limited = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": "61"])!
@@ -128,10 +184,10 @@ final class AuthenticationTests: XCTestCase {
                 HTTPCookieStorage.shared.deleteCookie(cookie)
             }
         }
-        for host in AppAuthentication.hosts {
+        for host in AppAuthentication.accountHosts {
             let origin = URL(string: "https://" + host)!
             let url = origin.appendingPathComponent("api/cookie")
-            try auth.save("account-token", for: origin)
+            try auth.save("account-token")
             var source = URLRequest(url: URL(string: "acode://localhost/__api__/cookie")!)
             source.setValue(origin.absoluteString, forHTTPHeaderField: "X-Acode-API-Origin")
             source.setValue("include", forHTTPHeaderField: "X-Acode-Credentials")
@@ -166,4 +222,33 @@ final class AuthenticationTests: XCTestCase {
         AppAPIHandler.storeCookies(from: response, credentials: true)
         XCTAssertFalse((HTTPCookieStorage.shared.cookies ?? []).contains { $0.name == name })
     }
+
+    func testAccountServicesOnlyStoreTheirOwnCookies() throws {
+        let name = "academy-fixture-" + UUID().uuidString
+        defer {
+            for cookie in HTTPCookieStorage.shared.cookies ?? [] where cookie.name == name {
+                HTTPCookieStorage.shared.deleteCookie(cookie)
+            }
+        }
+        let academy = URL(string: "https://NESTED.Service.ACODE.APP/api/cookie")!
+        let parent = HTTPURLResponse(url: academy, statusCode: 200, httpVersion: nil, headerFields: ["Set-Cookie": "\(name)=parent; Domain=.acode.app; Path=/; Secure"])!
+        AppAPIHandler.storeCookies(from: parent, credentials: true)
+        XCTAssertFalse((HTTPCookieStorage.shared.cookies ?? []).contains { $0.name == name })
+        let own = HTTPURLResponse(url: academy, statusCode: 200, httpVersion: nil, headerFields: ["Set-Cookie": "\(name)=own; Path=/; Secure"])!
+        AppAPIHandler.storeCookies(from: own, credentials: true)
+        XCTAssertEqual((HTTPCookieStorage.shared.cookies(for: academy) ?? []).first { $0.name == name }?.value, "own")
+        XCTAssertFalse((HTTPCookieStorage.shared.cookies(for: URL(string: "https://acode.app/api/cookie")!) ?? []).contains { $0.name == name })
+        XCTAssertTrue(AppAuthentication.acceptsCookie(for: "acode.app", from: "dev.acode.app"))
+        XCTAssertTrue(AppAuthentication.acceptsCookie(for: "AcOdE.App", from: "DEV.ACODE.APP"))
+        XCTAssertTrue(AppAuthentication.acceptsCookie(for: "nested.service.acode.app", from: "NESTED.Service.ACODE.APP"))
+        XCTAssertEqual(try AppAuthentication.apiOrigin("https://SERVICE.ACODE.APP"), URL(string: "https://service.acode.app"))
+        XCTAssertFalse(AppAuthentication.acceptsCookie(for: "acode.app", from: "nested.service.acode.app"))
+        XCTAssertFalse(AppAuthentication.acceptsCookie(for: "service.acode.app", from: "nested.service.acode.app"))
+        XCTAssertFalse(AppAuthentication.acceptsCookie(for: "other.acode.app", from: "nested.service.acode.app"))
+    }
+}
+
+private struct APIOriginCase: Decodable {
+    let origin: String
+    let accepted: Bool
 }

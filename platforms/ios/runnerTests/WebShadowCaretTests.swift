@@ -24,11 +24,17 @@ final class WebShadowCaretTests: BridgeTestCase {
         configuration.websiteDataStore = .nonPersistent()
         WebShadowCaret.install(on: configuration.userContentController)
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 600), configuration: configuration)
+        let loaded = expectation(description: "Shadow editor fixture finished loading")
+        let navigation = ShadowCaretNavigation(loaded: loaded)
+        view.navigationDelegate = navigation
+        defer { view.navigationDelegate = nil; view.stopLoading() }
         view.loadHTMLString("<meta name='viewport' content='width=device-width'><body><iframe srcdoc='<body></body>'></iframe></body>", baseURL: nil)
-        for _ in 0..<100 {
-            if !view.isLoading,
-               (try? await view.evaluateJavaScript("document.querySelector('iframe')?.contentDocument?.readyState === 'complete'")) as? Bool == true { break }
-            try await Task.sleep(for: .milliseconds(50))
+        await fulfillment(of: [loaded], timeout: 30)
+        guard let navigationResult = navigation.result else { return }
+        try navigationResult.get()
+        guard (try await view.evaluateJavaScript("document.querySelector('iframe')?.contentDocument?.readyState === 'complete'")) as? Bool == true else {
+            XCTFail("Shadow editor iframe did not finish loading")
+            return
         }
         let script = """
             (() => {
@@ -86,5 +92,23 @@ final class WebShadowCaretTests: BridgeTestCase {
             """
         let result = try await view.evaluateJavaScript(script) as? Bool
         XCTAssertEqual(result, true)
+    }
+}
+
+@MainActor
+private final class ShadowCaretNavigation: NSObject, WKNavigationDelegate {
+    let loaded: XCTestExpectation
+    private(set) var result: Result<Void, Error>?
+
+    init(loaded: XCTestExpectation) { self.loaded = loaded }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(.success(())) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(.failure(error)) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { finish(.failure(error)) }
+
+    private func finish(_ result: Result<Void, Error>) {
+        guard self.result == nil else { return }
+        self.result = result
+        loaded.fulfill()
     }
 }

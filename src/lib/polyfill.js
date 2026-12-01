@@ -1,24 +1,6 @@
-// automatically include credentials for acode.app API requests
-(function () {
-	const transport = window.fetch.bind(window);
-	const appFetch = function (url, options) {
-		if (typeof url === "string" && url.includes("acode.app/api")) {
-			options = { ...options, credentials: "include" };
-		}
-		return transport(url, options);
-	};
-	Object.defineProperty(window, "fetch", {
-		configurable: false,
-		enumerable: true,
-		get: () => appFetch,
-		// Warn instead of throwing so legacy wrappers do not break startup.
-		set() {
-			console.warn(
-				"Acode blocked an attempt to replace window.fetch. Use a local fetch wrapper instead.",
-			);
-		},
-	});
-})();
+import installAPIFetch from "./apiFetch";
+
+installAPIFetch(window);
 
 // polyfill for prepend
 

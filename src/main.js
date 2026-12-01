@@ -44,6 +44,7 @@ import keyboardHandler, { keydownState } from "handlers/keyboard";
 import quickToolsInit from "handlers/quickToolsInit";
 import windowResize from "handlers/windowResize";
 import acode from "lib/acode";
+import parseAcodeAPIURL from "lib/acodeApi";
 import actionStack from "lib/actionStack";
 import adRewards from "lib/adRewards";
 import ajax from "lib/ajax";
@@ -99,7 +100,7 @@ ajax.response = (xhr) => {
 };
 
 ajax.configure = (xhr, url) => {
-	if (url.includes("acode.app/api")) {
+	if (parseAcodeAPIURL(url, window.location.href)) {
 		xhr.withCredentials = true;
 	}
 };
@@ -477,6 +478,12 @@ async function getAndroidSdkInt() {
 async function onAppRendered(proPurchaseCheck) {
 	document.body.removeAttribute("data-small-msg");
 	app.classList.remove("loading", "splash");
+	if (typeof iap !== "undefined") {
+		void proPurchaseCheck
+			.then(() => import("pages/sponsor/recovery"))
+			.then(({ default: startSponsorRecovery }) => startSponsorRecovery())
+			.catch(console.error);
+	}
 	if (settings.value.developerMode) setTimeout(startDevTools);
 
 	// load plugins

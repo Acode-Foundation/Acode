@@ -118,9 +118,13 @@ final class HTTPFixture: @unchecked Sendable {
                 };</script>
                 """.utf8)
         case "/download": headers += "Content-Disposition: attachment; filename=\"\(downloadName)\"\r\n"
-        case "/cached-preview":
-            headers = "Content-Type: text/html; charset=utf-8\r\nCache-Control: max-age=3600\r\n"
-            data = Data("<!doctype html><title>Cached fixture \(UUID().uuidString)</title>".utf8)
+        case "/cached-script-page":
+            headers = "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"
+            data = Data("<!doctype html><title>Cached script fixture</title><script src=\"/cached-script\"></script>".utf8)
+        case "/cached-script":
+            headers = "Content-Type: text/javascript; charset=utf-8\r\nCache-Control: max-age=3600\r\nETag: \"fixture\"\r\n"
+            if head.components(separatedBy: "\r\n").contains(where: { $0.lowercased().hasPrefix("if-none-match:") }) { status = "304 Not Modified"; data = Data() }
+            else { data = Data("window.fixtureScriptVersion='\(UUID().uuidString)';".utf8) }
         case "/page": headers = "Content-Type: text/html; charset=utf-8\r\n"; data = Data("<!doctype html><title>HTTP fixture</title><p>Page ✓</p>".utf8)
         case "/echo": data = body
         case "/redirect": status = "302 Found"; headers += "Location: /bytes\r\n"; data = Data()
@@ -133,7 +137,8 @@ final class HTTPFixture: @unchecked Sendable {
         case "/stream": data = Data((0..<524288).map { UInt8($0 % 256) })
         default: break
         }
-        let packet = Data("HTTP/1.1 \(status)\r\n\(headers)Content-Length: \(data.count)\r\nConnection: close\r\n\r\n".utf8) + data
+        let length = status.hasPrefix("304") ? "" : "Content-Length: \(data.count)\r\n"
+        let packet = Data("HTTP/1.1 \(status)\r\n\(headers)\(length)Connection: close\r\n\r\n".utf8) + data
         let send = { connection.send(content: packet, completion: .contentProcessed { _ in connection.cancel() }) }
         if path == "/slow" { queue.asyncAfter(deadline: .now() + 2, execute: send) }
         else { send() }
