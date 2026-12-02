@@ -245,6 +245,7 @@ class TouchSelectionMenuController {
 			);
 		} else {
 			root.addEventListener("contextmenu", this.#onContextMenu, true);
+			root.addEventListener("keydown", this.#endMenuTap, true);
 			document.addEventListener("pointerdown", this.#onGlobalPointerDown, true);
 			document.addEventListener("pointermove", this.#onGlobalPointerMove, true);
 			document.addEventListener("pointerup", this.#onGlobalPointerUp, true);
@@ -289,6 +290,7 @@ class TouchSelectionMenuController {
 			true,
 		);
 		root.removeEventListener("contextmenu", this.#onContextMenu, true);
+		root.removeEventListener("keydown", this.#endMenuTap, true);
 		document.removeEventListener(
 			"pointerdown",
 			this.#onGlobalPointerDown,
@@ -391,7 +393,13 @@ class TouchSelectionMenuController {
 		// A canvas view drops its menu itself on keyboard input and outside
 		// selection changes.
 		if (!this.#enabled || this.#canvas) return;
-		if (meta.selectionChanged && this.#restoreMenuTapSelection()) return;
+		if (
+			meta.selectionChanged &&
+			!this.#handlingMenuAction &&
+			this.#restoreMenuTapSelection()
+		) {
+			return;
+		}
 		if (meta.selectionChanged) this.#cancelReadOnlyTap();
 		if (
 			meta.selectionChanged &&
@@ -490,6 +498,7 @@ class TouchSelectionMenuController {
 			this.#readOnlyTapSession = null;
 			return;
 		}
+		this.#menuTapState = null;
 		if (this.#isIgnoredPointerTarget(target)) {
 			this.#pointerSelectionSession = null;
 			this.#readOnlyTapSession = null;
@@ -1308,6 +1317,10 @@ class TouchSelectionMenuController {
 		if (!this.#menuTapState) return;
 		this.#menuTapSettled = true;
 		this.#menuTapGuardUntil = performance.now() + MENU_TAP_SETTLE;
+	};
+
+	#endMenuTap = () => {
+		this.#menuTapState = null;
 	};
 
 	// A press cancelled before release (a scroll, or WebKit claiming the touch)
