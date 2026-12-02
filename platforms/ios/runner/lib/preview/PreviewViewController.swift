@@ -70,7 +70,8 @@ final class PreviewViewController: UIViewController {
         configureToolbar(foreground: foreground)
         for child in [toolbar, content] { child.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(child) }
         content.addSubview(webView)
-        contentBottom = content.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        contentBottom = content.bottomAnchor.constraint(equalTo: ProcessInfo.processInfo.isiOSAppOnMac
+            ? view.safeAreaLayoutGuide.bottomAnchor : view.keyboardLayoutGuide.topAnchor)
         contentBottom?.isActive = true
         NSLayoutConstraint.activate([
             toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -126,7 +127,7 @@ final class PreviewViewController: UIViewController {
     var dialogPresenter: UIViewController? { isClosed ? nil : (isViewLoaded && view.window != nil ? self : auxiliaryPresenter) }
 
     @objc private func keyboardFrameChanged(_ notification: Notification) {
-        guard !isClosed, let window = viewIfLoaded?.window,
+        guard !isClosed, !ProcessInfo.processInfo.isiOSAppOnMac, let window = viewIfLoaded?.window,
               let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         // iOS 26 can leave the keyboard guide above the safe area after dismissal.
         let visible = view.bounds.intersection(view.convert(frame, from: window.screen.coordinateSpace)).height > 0
