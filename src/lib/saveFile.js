@@ -1,12 +1,12 @@
 import fsOperation, { hasProvider } from "fileSystem";
 import { Text } from "@codemirror/state";
-import { getDocText } from "cm/editorUtils";
 import toast from "components/toast";
 import confirm from "dialogs/confirm";
 import prompt from "dialogs/prompt";
 import select from "dialogs/select";
 import recents from "lib/recents";
 import FileBrowser from "pages/fileBrowser";
+import { detectEol, getEolSeparator } from "utils/eol";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import config from "./config";
@@ -147,9 +147,8 @@ async function saveFile(
 		if (!fileOnDevice || !isCurrent()) return false;
 
 		if (!isSaveAs && !isNewFile) {
-			const source = Text.of(
-				(await fileOnDevice.readFile(encoding)).split(/\r\n?|\n/),
-			);
+			const diskText = await fileOnDevice.readFile(encoding);
+			const source = Text.of(diskText.split(/\r\n?|\n/));
 			if (!isCurrent()) return false;
 			let unchanged = source.eq(file.session.doc);
 			if (!unchanged && baseline) {
@@ -158,6 +157,11 @@ async function saveFile(
 				const stat = await fileOnDevice.stat?.().catch(() => null);
 				if (!isCurrent()) return false;
 				unchanged = helpers.getStatMtime(stat) === file.savedMtime;
+			}
+			if (unchanged && file.savedEol === null) {
+				file.adoptEol(detectEol(diskText));
+			} else if (unchanged && file.savedEol) {
+				unchanged = detectEol(diskText) === file.savedEol;
 			}
 			if (!unchanged) {
 				file.hasDiskConflict = true;
@@ -186,7 +190,10 @@ async function saveFile(
 
 		const savedDoc = file.session?.doc || null;
 		const savedVersion = file.docVersion;
-		const data = getDocText(savedDoc);
+		const savedEol = file.eol;
+		const data = savedDoc
+			? savedDoc.sliceString(0, savedDoc.length, getEolSeparator(savedEol))
+			: "";
 		if (!isCurrent()) return false;
 
 		await fileOnDevice.writeFile(data, encoding);
@@ -197,6 +204,7 @@ async function saveFile(
 			mtime: helpers.getStatMtime(stat),
 			savedDoc,
 			savedVersion,
+			eol: savedEol,
 		});
 		saved = true;
 

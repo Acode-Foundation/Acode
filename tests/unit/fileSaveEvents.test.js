@@ -2,6 +2,7 @@
 
 import { EditorSelection, EditorState } from "@codemirror/state";
 import tag from "html-tag-js";
+import { detectEol, normalizeEol } from "utils/eol";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
@@ -35,14 +36,14 @@ function setup() {
 			"lib/quickToolsAdapter",
 			"handlers/tabContextMenu",
 			"dompurify",
-			"mime-types",
+			"utils/mimeTypes",
 			"utils/codeHighlight",
 			"utils/Path",
 			"utils/remoteFilePreview",
 			"utils/Url",
 			"./loadPlugins",
 			"./openFolder",
-			"./run",
+			"./runLazily",
 			"cm/editorReadOnly",
 		].map((id) => [id, {}]),
 	);
@@ -50,6 +51,7 @@ function setup() {
 		"src/lib/editorFile.js",
 		{
 			...defaults,
+			"utils/haptic": vi.fn(),
 			"components/sidebar": { hide: vi.fn() },
 			"@codemirror/state": { EditorState, EditorSelection },
 			"cm/editorUtils": { getDocText: (doc) => doc.toString() },
@@ -69,6 +71,7 @@ function setup() {
 				element.text = options.text;
 				return element;
 			},
+			"utils/eol": { detectEol, normalizeEol },
 			"utils/helpers": {
 				normalizeMtime: () => null,
 				getIconForFile: () => "file",
