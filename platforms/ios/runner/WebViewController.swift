@@ -15,6 +15,7 @@ final class WebViewController: UIViewController {
     var isFullscreenLayout: Bool { fullscreenLayout.first?.isActive == true }
     private var scrollObservation: NSKeyValueObservation?
     private var contextMenu: WebContextMenu?
+    private var touchEnd: WebTouchEnd?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -38,6 +39,7 @@ final class WebViewController: UIViewController {
         config.allowsInlineMediaPlayback = true
         webView = AppWebView(frame: .zero, configuration: config)
         contextMenu = WebContextMenu(webView: webView)
+        touchEnd = WebTouchEnd(webView: webView)
         webView.navigationDelegate = self
         #if DEBUG
         webView.isInspectable = true

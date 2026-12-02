@@ -10,6 +10,7 @@ export interface SelectionMenuFilterOptions {
 }
 
 const POINTER_MOVE_TOLERANCE = 8;
+const TOUCH_END_WAIT = 100;
 
 /** Preserve editor focus during a pointer press and activate on release. */
 export function bindSelectionMenuButton(
@@ -18,6 +19,9 @@ export function bindSelectionMenuButton(
 ): void {
 	let activePointerId: number | null = null;
 	let pointerStart: { x: number; y: number } | null = null;
+	let isTouchPress = false;
+	let pendingTouchRelease: PointerEvent | null = null;
+	let touchReleaseTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const stopEvent = (event: Event) => {
 		event.preventDefault();
@@ -26,7 +30,16 @@ export function bindSelectionMenuButton(
 	const clearPointer = () => {
 		activePointerId = null;
 		pointerStart = null;
+		isTouchPress = false;
 		button.classList.remove("is-pressed");
+	};
+	// Removing the menu on pointerup would drop the touch's touchend, letting
+	// iOS WebKit place the caret wherever the tap landed in the editor below.
+	const activateTouchRelease = () => {
+		clearTimeout(touchReleaseTimer);
+		const event = pendingTouchRelease;
+		pendingTouchRelease = null;
+		if (event) onActivate(event);
 	};
 	const pointerMoved = (event: PointerEvent) => {
 		if (!pointerStart) return false;
@@ -36,10 +49,13 @@ export function bindSelectionMenuButton(
 	};
 
 	button.addEventListener("pointerdown", (event) => {
-		if (event.isPrimary === false) return;
+		// iOS WebKit can keep a lost double-tap touch registered, which makes every
+		// later tap a secondary pointer, so only a second simultaneous press is ignored.
+		if (event.isPrimary === false && activePointerId !== null) return;
 		if (event.pointerType === "mouse" && event.button !== 0) return;
 		activePointerId = event.pointerId;
 		pointerStart = { x: event.clientX, y: event.clientY };
+		isTouchPress = event.pointerType === "touch";
 		button.classList.add("is-pressed");
 		stopEvent(event);
 		try {
@@ -57,13 +73,38 @@ export function bindSelectionMenuButton(
 	button.addEventListener("pointerup", (event) => {
 		if (event.pointerId !== activePointerId || !pointerStart) return;
 		const moved = pointerMoved(event);
+		const wasTouchPress = isTouchPress;
 		clearPointer();
 		stopEvent(event);
-		if (!moved) onActivate(event);
+		if (moved) return;
+		if (!wasTouchPress) {
+			onActivate(event);
+			return;
+		}
+		pendingTouchRelease = event;
+		touchReleaseTimer = setTimeout(activateTouchRelease, TOUCH_END_WAIT);
 	});
 
 	button.addEventListener("pointercancel", clearPointer);
 	button.addEventListener("lostpointercapture", clearPointer);
+	// iOS WebKit follows a tap with emulated mouse events after the menu has
+	// closed, which would land on the editor underneath and move the caret.
+	button.addEventListener(
+		"touchend",
+		(event) => {
+			if (event.cancelable) event.preventDefault();
+			activateTouchRelease();
+		},
+		{ passive: false },
+	);
+	button.addEventListener("mousedown", (event) => {
+		event.preventDefault();
+		// iOS WebKit sometimes claims a tap without sending pointerup, leaving
+		// only this emulated mousedown to mark the end of the touch press.
+		if (!isTouchPress) return;
+		clearPointer();
+		onActivate(event);
+	});
 	button.addEventListener("click", (event) => {
 		stopEvent(event);
 		if (event.detail === 0) onActivate(event);

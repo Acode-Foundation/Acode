@@ -21,12 +21,16 @@ const TAP_MAX_DISTANCE = 20;
 const EDGE_SCROLL_GAP = 40;
 const MENU_MARGIN = 10;
 const MENU_SHOW_DELAY = 120;
+const MENU_TAP_SETTLE = 350;
+const MENU_TAP_PRESS_LIMIT = 1500;
 const MENU_CARET_GAP = 10;
 const MENU_SELECTION_GAP = 12;
 const MENU_HANDLE_CLEARANCE = 28;
 const OVERFLOW_GRID_THRESHOLD = 10;
 const TAP_MAX_COLUMN_DELTA = 2;
 const TAP_MAX_POS_DELTA = 2;
+const MENU_TAP_END_EVENTS = ["pointerup", "touchend", "mousedown", "click"];
+const MENU_TAP_CANCEL_EVENTS = ["pointercancel", "lostpointercapture"];
 
 /**
  * Classify taps into single/double/triple tap buckets.
@@ -212,6 +216,9 @@ class TouchSelectionMenuController {
 	#viewAnimations = [];
 	#overflowExpanded = false;
 	#canvas = false;
+	#menuTapState = null;
+	#menuTapGuardUntil = 0;
+	#menuTapSettled = false;
 
 	constructor(view, options = {}) {
 		this.#view = view;
@@ -242,6 +249,13 @@ class TouchSelectionMenuController {
 			document.addEventListener("pointermove", this.#onGlobalPointerMove, true);
 			document.addEventListener("pointerup", this.#onGlobalPointerUp, true);
 			document.addEventListener("pointercancel", this.#onGlobalPointerUp, true);
+			this.$menu.addEventListener("pointerdown", this.#guardMenuTap, true);
+			for (const type of MENU_TAP_END_EVENTS) {
+				this.$menu.addEventListener(type, this.#settleMenuTap, true);
+			}
+			for (const type of MENU_TAP_CANCEL_EVENTS) {
+				this.$menu.addEventListener(type, this.#cancelMenuTap, true);
+			}
 		}
 
 		this.#tooltipObserver = new MutationObserver((mutations) => {
@@ -297,6 +311,7 @@ class TouchSelectionMenuController {
 		this.#pointerSelectionSession = null;
 		this.#readOnlyTapSession = null;
 		this.#pendingPointerSelectionClick = null;
+		this.#menuTapState = null;
 		this.#tooltipObserver?.disconnect();
 		this.#hideMenu(true);
 	}
@@ -304,6 +319,7 @@ class TouchSelectionMenuController {
 	setEnabled(enabled) {
 		this.#enabled = !!enabled;
 		if (this.#enabled) return;
+		this.#menuTapState = null;
 		this.#pointerSelectionSession = null;
 		this.#readOnlyTapSession = null;
 		this.#pendingPointerSelectionClick = null;
@@ -375,6 +391,7 @@ class TouchSelectionMenuController {
 		// A canvas view drops its menu itself on keyboard input and outside
 		// selection changes.
 		if (!this.#enabled || this.#canvas) return;
+		if (meta.selectionChanged && this.#restoreMenuTapSelection()) return;
 		if (meta.selectionChanged) this.#cancelReadOnlyTap();
 		if (
 			meta.selectionChanged &&
@@ -402,6 +419,7 @@ class TouchSelectionMenuController {
 		this.#readOnlyTapSession = null;
 		this.#pendingPointerSelectionClick = null;
 		this.#dismissedSelection = null;
+		this.#menuTapState = null;
 		this.#menuRequested = false;
 		this.#isPointerInteracting = false;
 		this.#isScrolling = false;
@@ -770,6 +788,7 @@ class TouchSelectionMenuController {
 			selectionMenu({
 				codeActionsAvailable: hasCodeActionProvider(this.#view),
 				lspActionsAvailable: hasLspActions(this.#view),
+				state: this.#view.state,
 			}),
 			{
 				readOnly: this.#isReadOnly(),
@@ -806,7 +825,7 @@ class TouchSelectionMenuController {
 	}
 
 	#renderMenu(primaryItems, overflowItems) {
-		for (const animation of this.#viewAnimations) animation.cancel?.();
+		for (const animation of this.#viewAnimations) settleAnimation(animation);
 		this.#viewAnimations = [];
 		this.#overflowExpanded = false;
 		this.$menu.style.removeProperty("width");
@@ -910,6 +929,7 @@ class TouchSelectionMenuController {
 				this.#hideMenu();
 				if (this.#canvas) this.#view.touchSelection?.hideMenu();
 				focusEditorIfEditable(this.#view);
+				if (this.#menuTapState) this.#menuTapState = this.#view.state;
 			}
 		};
 		bindSelectionMenuButton($item, runAction);
@@ -917,7 +937,7 @@ class TouchSelectionMenuController {
 	}
 
 	#animateMenuIn() {
-		this.#menuAnimation?.cancel?.();
+		settleAnimation(this.#menuAnimation);
 		if (animationsDisabled()) {
 			this.$menu.style.opacity = "1";
 			this.$menu.style.transform = "none";
@@ -939,9 +959,9 @@ class TouchSelectionMenuController {
 	#setOverflowExpanded($primary, $overflow, expanded) {
 		if (expanded === this.#overflowExpanded) return;
 		const initialRect = this.$menu.getBoundingClientRect();
-		this.#menuAnimation?.cancel?.();
+		settleAnimation(this.#menuAnimation);
 		this.#menuAnimation = null;
-		for (const animation of this.#viewAnimations) animation.cancel?.();
+		for (const animation of this.#viewAnimations) settleAnimation(animation);
 		this.#viewAnimations = [];
 		$primary.hidden = this.#overflowExpanded;
 		$overflow.hidden = !this.#overflowExpanded;
@@ -1199,8 +1219,8 @@ class TouchSelectionMenuController {
 
 	#hideMenu(force = false) {
 		if (!force && !this.#menuActive && !this.$menu.isConnected) return;
-		this.#menuAnimation?.cancel?.();
-		for (const animation of this.#viewAnimations) animation.cancel?.();
+		settleAnimation(this.#menuAnimation);
+		for (const animation of this.#viewAnimations) settleAnimation(animation);
 		this.#menuAnimation = null;
 		this.#viewAnimations = [];
 		if (this.$menu.isConnected) {
@@ -1276,6 +1296,42 @@ class TouchSelectionMenuController {
 		return false;
 	}
 
+	// iOS WebKit runs its native text tap on a menu press: it clears a selection
+	// it made itself or moves the caret under the finger, without page events.
+	#guardMenuTap = () => {
+		this.#menuTapState = this.#view.state;
+		this.#menuTapSettled = false;
+		this.#menuTapGuardUntil = performance.now() + MENU_TAP_PRESS_LIMIT;
+	};
+
+	#settleMenuTap = () => {
+		if (!this.#menuTapState) return;
+		this.#menuTapSettled = true;
+		this.#menuTapGuardUntil = performance.now() + MENU_TAP_SETTLE;
+	};
+
+	// A press cancelled before release (a scroll, or WebKit claiming the touch)
+	// ran no action, so the editor owns any selection change that follows.
+	#cancelMenuTap = () => {
+		if (!this.#menuTapSettled) this.#menuTapState = null;
+	};
+
+	#restoreMenuTapSelection() {
+		const tapState = this.#menuTapState;
+		if (!tapState) return false;
+		const { state } = this.#view;
+		if (
+			performance.now() > this.#menuTapGuardUntil ||
+			state.doc !== tapState.doc
+		) {
+			this.#menuTapState = null;
+			return false;
+		}
+		if (state.selection.eq(tapState.selection)) return false;
+		this.#view.dispatch({ selection: tapState.selection });
+		return true;
+	}
+
 	#hasSelection() {
 		const selection = this.#view.state.selection.main;
 		return selection.from !== selection.to;
@@ -1286,4 +1342,10 @@ class TouchSelectionMenuController {
 			.map((range) => `${range.anchor}:${range.head}`)
 			.join("|");
 	}
+}
+
+// Motion keeps a cancelled animation's last transform and reapplies it on the
+// element's next animation, which left the reopened menu stretched.
+function settleAnimation(animation) {
+	animation?.complete?.();
 }

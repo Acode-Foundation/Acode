@@ -32,6 +32,7 @@ final class PreviewViewController: UIViewController {
     private(set) var isClosed = false
     private var observations: [NSKeyValueObservation] = []
     private var contextMenu: WebContextMenu?
+    private var touchEnd: WebTouchEnd?
     private var contentBottom: NSLayoutConstraint?
     private var contentFollowsKeyboard = true
 
@@ -46,6 +47,7 @@ final class PreviewViewController: UIViewController {
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
         contextMenu = WebContextMenu(webView: webView)
+        touchEnd = WebTouchEnd(webView: webView)
         modalPresentationStyle = .fullScreen
     }
 
