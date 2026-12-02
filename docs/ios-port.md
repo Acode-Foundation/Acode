@@ -542,7 +542,9 @@ normally arrives in the same millisecond as `pointerup`, so there is no visible 
 the menu on `pointerup` dropped the `touchend` and let WebKit place the caret
 under the finger. If no `touchend` arrives, the action runs 100 ms after
 `pointerup`. When WebKit claims a tap and sends only an emulated `mousedown`,
-that `mousedown` activates the button. WebKit's native text tap can also clear or
+that `mousedown` activates the button, even when it arrives after the press was
+cancelled, as `WebTouchEnd` does 100 ms after the touch ends. A new press first
+runs a released press that is still waiting for its `touchend`. WebKit's native text tap can also clear or
 move the selection behind a menu press with no page event, so the menu restores
 the selection it saw when the press began, unless a menu action or a document
 edit changed it. The restore window starts at `pointerdown`, is capped at 1.5 s,

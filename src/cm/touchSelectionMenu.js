@@ -11,6 +11,7 @@ import {
 	filterSelectionMenuItems,
 	partitionSelectionMenuItems,
 } from "cm/selectionMenuUtils";
+import platform from "lib/platform";
 import selectionMenu from "lib/selectionMenu";
 import { animate } from "motion";
 
@@ -250,13 +251,7 @@ class TouchSelectionMenuController {
 			document.addEventListener("pointermove", this.#onGlobalPointerMove, true);
 			document.addEventListener("pointerup", this.#onGlobalPointerUp, true);
 			document.addEventListener("pointercancel", this.#onGlobalPointerUp, true);
-			this.$menu.addEventListener("pointerdown", this.#guardMenuTap, true);
-			for (const type of MENU_TAP_END_EVENTS) {
-				this.$menu.addEventListener(type, this.#settleMenuTap, true);
-			}
-			for (const type of MENU_TAP_CANCEL_EVENTS) {
-				this.$menu.addEventListener(type, this.#cancelMenuTap, true);
-			}
+			if (platform.isIOS) this.#listenMenuTapGuard("addEventListener");
 		}
 
 		this.#tooltipObserver = new MutationObserver((mutations) => {
@@ -314,6 +309,7 @@ class TouchSelectionMenuController {
 		this.#readOnlyTapSession = null;
 		this.#pendingPointerSelectionClick = null;
 		this.#menuTapState = null;
+		this.#listenMenuTapGuard("removeEventListener");
 		this.#tooltipObserver?.disconnect();
 		this.#hideMenu(true);
 	}
@@ -1328,6 +1324,16 @@ class TouchSelectionMenuController {
 	#cancelMenuTap = () => {
 		if (!this.#menuTapSettled) this.#menuTapState = null;
 	};
+
+	#listenMenuTapGuard(method) {
+		this.$menu[method]("pointerdown", this.#guardMenuTap, true);
+		for (const type of MENU_TAP_END_EVENTS) {
+			this.$menu[method](type, this.#settleMenuTap, true);
+		}
+		for (const type of MENU_TAP_CANCEL_EVENTS) {
+			this.$menu[method](type, this.#cancelMenuTap, true);
+		}
+	}
 
 	#restoreMenuTapSelection() {
 		const tapState = this.#menuTapState;

@@ -111,6 +111,49 @@ describe("selection menu button interaction", () => {
 		expect(activate).toHaveBeenCalledTimes(1);
 	});
 
+	it("activates from an emulated mousedown that WebKit delays past a pointercancel", () => {
+		const button = document.createElement("button");
+		const activate = vi.fn();
+		bindSelectionMenuButton(button, activate);
+
+		button.dispatchEvent(pointerEvent("pointerdown"));
+		button.dispatchEvent(pointerEvent("pointercancel"));
+		button.dispatchEvent(pointerEvent("lostpointercapture"));
+		expect(button.classList.contains("is-pressed")).toBe(false);
+		button.dispatchEvent(
+			new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+		);
+
+		expect(activate).toHaveBeenCalledTimes(1);
+	});
+
+	it("activates each of two quick taps when neither reports touchend", () => {
+		vi.useFakeTimers();
+		try {
+			const button = document.createElement("button");
+			const activate = vi.fn();
+			bindSelectionMenuButton(button, activate);
+			const firstRelease = pointerEvent("pointerup", 7);
+			const secondRelease = pointerEvent("pointerup", 8);
+
+			button.dispatchEvent(pointerEvent("pointerdown", 7));
+			button.dispatchEvent(firstRelease);
+			vi.advanceTimersByTime(50);
+			button.dispatchEvent(pointerEvent("pointerdown", 8));
+			expect(activate).toHaveBeenCalledTimes(1);
+			expect(activate).toHaveBeenLastCalledWith(firstRelease);
+
+			button.dispatchEvent(secondRelease);
+			vi.advanceTimersByTime(50);
+			expect(activate).toHaveBeenCalledTimes(1);
+			vi.advanceTimersByTime(50);
+			expect(activate).toHaveBeenCalledTimes(2);
+			expect(activate).toHaveBeenLastCalledWith(secondRelease);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("keeps emulated mouse events from following a released touch to the editor", () => {
 		const button = document.createElement("button");
 		const activate = vi.fn();

@@ -10,14 +10,17 @@ import createTouchSelectionMenu from "cm/touchSelectionMenu";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const menuItems = vi.hoisted(() => ({ list: [] as unknown[] }));
+const platform = vi.hoisted(() => ({ isIOS: true }));
 
 vi.mock("lib/selectionMenu", () => ({ default: () => menuItems.list }));
 vi.mock("cm/lsp/clientLoader", () => ({ getAllLspPlugins: () => [] }));
+vi.mock("lib/platform", () => ({ default: platform }));
 
 const views: EditorView[] = [];
 
 afterEach(() => {
 	menuItems.list = [];
+	platform.isIOS = true;
 	vi.useRealTimers();
 	while (views.length) views.pop()?.destroy();
 	document.body.replaceChildren();
@@ -32,6 +35,29 @@ describe("touch selection menu tap guard", () => {
 		menu.onStateChanged({ selectionChanged: true });
 
 		expect(view.state.selection.main).toMatchObject({ from: 0, to: 5 });
+	});
+
+	it("leaves selection changes alone outside iOS, where no native tap runs", () => {
+		platform.isIOS = false;
+		const { view, menu } = createMenu();
+		pressMenu(menu.$menu);
+
+		view.dispatch({ selection: { anchor: 3 } });
+		menu.onStateChanged({ selectionChanged: true });
+
+		expect(view.state.selection.main).toMatchObject({ from: 3, to: 3 });
+	});
+
+	it("stops guarding menu presses once destroyed", () => {
+		const { view, menu } = createMenu();
+		const $menu = menu.$menu;
+		menu.destroy();
+		pressMenu($menu);
+
+		view.dispatch({ selection: { anchor: 3 } });
+		menu.onStateChanged({ selectionChanged: true });
+
+		expect(view.state.selection.main).toMatchObject({ from: 3, to: 3 });
 	});
 
 	it("keeps guarding after a release that implicitly loses pointer capture", () => {

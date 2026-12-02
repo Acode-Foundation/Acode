@@ -8,6 +8,24 @@ struct FileContents {
         return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(value))
     }
 
+    /// Like Android's `new String(bytes, charset)`, malformed bytes become U+FFFD instead of failing the decode.
+    static func decode(_ data: Data, as name: String) throws -> String {
+        let target = try encoding(name)
+        if let text = String(data: data, encoding: target) { return text }
+        if target == .utf8 {
+            let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
+            return String(decoding: data.starts(with: bom) ? data.dropFirst(bom.count) : data, as: UTF8.self)
+        }
+        var converted: NSString?
+        _ = NSString.stringEncoding(for: data, encodingOptions: [
+            .suggestedEncodingsKey: [target.rawValue],
+            .useOnlySuggestedEncodingsKey: true,
+            .allowLossyKey: true,
+        ], convertedString: &converted, usedLossyConversion: nil)
+        guard let converted else { throw FileFailure(5) }
+        return converted as String
+    }
+
     static func availableEncodings() -> [String: Any] {
         var result: [String: Any] = [:]
         for value in String.availableStringEncodings {

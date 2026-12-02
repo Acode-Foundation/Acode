@@ -4,6 +4,14 @@ import WebKit
 
 @MainActor
 final class FileContentsTests: BridgeTestCase {
+    func testDecodeReplacesMalformedBytesLikeAndroid() throws {
+        let binary = Data([0x89, 0x50, 0x4E, 0x47, 0x00, 0xFF, 0xFE, 0x41])
+        XCTAssertEqual(try FileContents.decode(binary, as: "UTF-8"), "\u{FFFD}PNG\u{0}\u{FFFD}\u{FFFD}A")
+        XCTAssertEqual(try FileContents.decode(Data([0xEF, 0xBB, 0xBF, 0x41, 0xFF]), as: "UTF-8"), "A\u{FFFD}")
+        XCTAssertEqual(try FileContents.decode(Data("Acode ✓".utf8), as: "UTF-8"), "Acode ✓")
+        XCTAssertEqual(try FileContents.decode(Data([0x41, 0x00, 0x00, 0xD8]), as: "UTF-16LE"), "A\u{FFFD}")
+    }
+
     func testNativeReadRangesAndBinaryRepresentationsMatchBytes() async throws {
         let app = try await editorWebView()
         let file = AppFiles.shared.cache.appendingPathComponent("ios-read-ranges-" + UUID().uuidString + ".bin")
