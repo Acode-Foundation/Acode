@@ -875,6 +875,34 @@ it("marks an explicit EOL choice unsaved while legacy metadata is unknown", asyn
 	expect(file.isUnsaved).toBe(true);
 });
 
+it("marks choosing the displayed EOL unsaved while legacy metadata is unknown", async () => {
+	const f = setup();
+	f.manager.scheduleAutosave = vi.fn();
+	const uri = "file:///legacy-same-eol.txt";
+	f.cache.set(uri, "one\r\ntwo\r\n");
+	f.cache.set("file:///cache/legacy-same-eol", "one\ntwo\n");
+	await f.restoreFiles([
+		{
+			id: "legacy-same-eol",
+			uri,
+			filename: "legacy-same-eol.txt",
+			isUnsaved: false,
+		},
+	]);
+	const [file] = f.manager.files;
+	await file.load();
+
+	expect(file.eol).toBe("unix");
+	expect(file.savedEol).toBe(null);
+	file.eol = "unix";
+	expect(file.isUnsaved).toBe(true);
+	expect(f.manager.scheduleAutosave).toHaveBeenCalledWith(file);
+	expect(await file.save()).toBe(true);
+	expect(f.cache.get(uri)).toBe("one\ntwo\n");
+	expect(file.savedEol).toBe("unix");
+	expect(file.isUnsaved).toBe(false);
+});
+
 it("does not adopt a disk EOL after the user changes it during a file check", async () => {
 	const f = setup();
 	const uri = "file:///check-eol-race.txt";

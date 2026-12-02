@@ -104,6 +104,7 @@ export default async function checkFiles() {
 			const docVersion = file.docVersion;
 			const eol = file.eol;
 			const savedEol = file.savedEol;
+			const eolOverridden = file.eolOverridden;
 			const uri = file.uri;
 			const text = await fs.readFile(file.encoding);
 			if (
@@ -112,7 +113,8 @@ export default async function checkFiles() {
 				file.uri !== uri ||
 				file.docVersion !== docVersion ||
 				file.eol !== eol ||
-				file.savedEol !== savedEol
+				file.savedEol !== savedEol ||
+				file.eolOverridden !== eolOverridden
 			) {
 				return;
 			}

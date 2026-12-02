@@ -997,10 +997,7 @@ export default class EditorFile {
 	set eol(value) {
 		if (this.type !== "editor") return;
 		value = normalizeEol(value);
-		if (this.eol === value) {
-			if (this.#savedEol === null) this.#eolOverridden = true;
-			return;
-		}
+		if (this.eol === value && this.#savedEol !== null) return;
 
 		this.#eolOverridden = true;
 		this.#eol = value;
