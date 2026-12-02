@@ -14,6 +14,7 @@ import {
 	createEditorReadOnlyExtension,
 } from "cm/editorReadOnly";
 import tag from "html-tag-js";
+import { detectEol, getEolSeparator, normalizeEol } from "utils/eol";
 import { readRemoteFilePreview } from "utils/remoteFilePreview";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
@@ -139,6 +140,7 @@ function setup() {
 			"pages/fileBrowser": {},
 			"utils/helpers": helpers,
 			"utils/Url": url,
+			"utils/eol": { detectEol, getEolSeparator, normalizeEol },
 			"./config": {},
 			"./editorFile": {},
 			"./openFolder": {},
@@ -186,6 +188,7 @@ function setup() {
 			"html-tag-js": tag,
 			"utils/Url": url,
 			"utils/remoteFilePreview": { readRemoteFilePreview },
+			"utils/eol": { detectEol, getEolSeparator, normalizeEol },
 			"utils/helpers": helpers,
 			"./config": { DEFAULT_FILE_SESSION: "default" },
 			"./loadPlugins": { isInitialPluginLoadComplete: () => false },
@@ -211,6 +214,7 @@ function setup() {
 	);
 	return {
 		AUTO_SAVE,
+		EditorFile,
 		confirm,
 		error,
 		stat,
@@ -542,6 +546,7 @@ it("allows unchanged-source edits and stops failed or obsolete source verificati
 
 it("continues resume checks past unavailable, failing, and read-only HTTP providers", async () => {
 	const f = setup();
+	f.cache.set("file:///local.js", "local\ncontent");
 	f.cache.set("file:///cache/offline", "cached");
 	f.cache.set("file:///cache/broken", "cached");
 	f.cache.set("file:///cache/http", "remote content");
@@ -584,16 +589,19 @@ it("continues resume checks past unavailable, failing, and read-only HTTP provid
 			"@codemirror/state": { Text },
 			"dialogs/alert": vi.fn(),
 			"dialogs/confirm": f.confirm,
+			"utils/eol": { detectEol },
 			"utils/helpers": { getStatMtime: () => null },
 		},
 		{ editorManager: f.manager, strings: {}, console: { warn } },
 	);
+	f.cache.set("file:///local.js", "local\r\ncontent");
 	f.read.mockClear();
 	await checkFiles();
 	expect(warn).toHaveBeenCalledOnce();
 	expect(f.read).toHaveBeenCalledWith("file:///local.js", "utf-8");
 	expect(f.confirm).not.toHaveBeenCalled();
 	expect(f.cache.get("file:///cache/offline")).toBe("cached");
+	expect(f.manager.getFile("local", "id").eol).toBe("windows");
 	expect(f.manager.files.every((file) => file.tab)).toBe(true);
 });
 
@@ -682,4 +690,257 @@ it.each([
 	} finally {
 		editor.destroy();
 	}
+});
+
+it("detects CRLF before CodeMirror normalization and toggles EOL as file state", async () => {
+	const f = setup();
+	f.cache.set("file:///lazy-crlf.txt", "lazy\r\ntext\r\n");
+	const direct = new f.EditorFile("direct-crlf.txt", {
+		id: "direct-crlf",
+		uri: "file:///direct-crlf.txt",
+		text: "one\r\ntwo\r\n",
+		isUnsaved: false,
+		render: false,
+	});
+	const lazy = new f.EditorFile("lazy-crlf.txt", {
+		id: "lazy-crlf",
+		uri: "file:///lazy-crlf.txt",
+		render: false,
+	});
+
+	expect(direct.eol).toBe("windows");
+	expect(direct.savedEol).toBe("windows");
+	expect(direct.session.doc.toString()).toBe("one\ntwo\n");
+	await lazy.load();
+	expect(lazy.eol).toBe("windows");
+	expect(lazy.savedEol).toBe("windows");
+
+	direct.eol = "unix";
+	expect(direct.eol).toBe("unix");
+	expect(direct.session.doc.toString()).toBe("one\ntwo\n");
+	expect(direct.isUnsaved).toBe(true);
+	expect(f.manager.onupdate).toHaveBeenCalledWith("file-changed");
+	expect(f.manager.emit).toHaveBeenCalledWith("update", "file-changed");
+
+	direct.eol = "windows";
+	expect(direct.isUnsaved).toBe(false);
+});
+
+it("saves the selected EOL instead of always writing LF", async () => {
+	const f = setup();
+	const uri = "file:///eol-save.txt";
+	f.cache.set(uri, "one\r\ntwo\r\n");
+	const file = new f.EditorFile("eol-save.txt", {
+		id: "eol-save",
+		uri,
+		text: "one\r\ntwo\r\n",
+		isUnsaved: false,
+		render: false,
+	});
+
+	await file.save();
+	expect(f.cache.get(uri)).toBe("one\r\ntwo\r\n");
+	expect(file.isUnsaved).toBe(false);
+
+	file.eol = "unix";
+	expect(file.isUnsaved).toBe(true);
+	await file.save();
+	expect(f.cache.get(uri)).toBe("one\ntwo\n");
+	expect(file.isUnsaved).toBe(false);
+
+	file.eol = "windows";
+	await file.save();
+	expect(f.cache.get(uri)).toBe("one\r\ntwo\r\n");
+	expect(file.isUnsaved).toBe(false);
+});
+
+it("keeps an EOL toggle made during a save unsaved", async () => {
+	const f = setup();
+	const uri = "file:///eol-race.txt";
+	f.cache.set(uri, "one\ntwo\n");
+	const file = new f.EditorFile("eol-race.txt", {
+		id: "eol-race",
+		uri,
+		text: "one\ntwo\n",
+		isUnsaved: false,
+		render: false,
+	});
+	await vi.runAllTimersAsync();
+
+	let finishWrite;
+	let writeText;
+	f.write.mockImplementationOnce((target, text) => {
+		writeText = text;
+		return new Promise((resolve) => {
+			finishWrite = () => resolve(f.cache.set(target, text));
+		});
+	});
+	file.eol = "windows";
+	const saving = file.save();
+	await vi.waitFor(() => expect(finishWrite).toBeTypeOf("function"));
+	expect(writeText).toBe("one\r\ntwo\r\n");
+
+	file.eol = "unix";
+	finishWrite();
+	expect(await saving).toBe(true);
+	expect(f.cache.get(uri)).toBe("one\r\ntwo\r\n");
+	expect(file.savedEol).toBe("windows");
+	expect(file.eol).toBe("unix");
+	expect(file.isUnsaved).toBe(true);
+});
+
+it("recovers missing legacy EOL metadata from disk before saving", async () => {
+	const f = setup();
+	const uri = "file:///legacy-crlf.txt";
+	f.cache.set(uri, "one\r\ntwo\r\n");
+	f.cache.set("file:///cache/legacy-eol", "one\ntwo\n");
+	await f.restoreFiles([
+		{
+			id: "legacy-eol",
+			uri,
+			filename: "legacy-crlf.txt",
+			isUnsaved: false,
+		},
+	]);
+	const [file] = f.manager.files;
+	await file.load();
+
+	expect(file.eol).toBe("unix");
+	expect(file.savedEol).toBe(null);
+	expect(await file.save()).toBe(true);
+	expect(f.confirm).not.toHaveBeenCalled();
+	expect(f.cache.get(uri)).toBe("one\r\ntwo\r\n");
+	expect(file.eol).toBe("windows");
+	expect(file.savedEol).toBe("windows");
+	expect(file.isUnsaved).toBe(false);
+});
+
+it("delegates EOL-only changes to autosave scheduling", () => {
+	const f = setup();
+	f.manager.scheduleAutosave = vi.fn();
+	const file = new f.EditorFile("autosave-eol.txt", {
+		id: "autosave-eol",
+		uri: "file:///autosave-eol.txt",
+		text: "one\ntwo\n",
+		isUnsaved: false,
+		render: false,
+	});
+
+	file.eol = "windows";
+	expect(f.manager.scheduleAutosave).toHaveBeenCalledWith(file);
+});
+
+it("preserves an explicit EOL choice while recovering legacy metadata", async () => {
+	const f = setup();
+	const uri = "file:///legacy-explicit-eol.txt";
+	f.cache.set(uri, "one\ntwo\n");
+	f.cache.set("file:///cache/legacy-explicit-eol", "one\ntwo\n");
+	await f.restoreFiles([
+		{
+			id: "legacy-explicit-eol",
+			uri,
+			filename: "legacy-explicit-eol.txt",
+			isUnsaved: false,
+		},
+	]);
+	const [file] = f.manager.files;
+	await file.load();
+
+	file.eol = "windows";
+	expect(await file.save()).toBe(true);
+	expect(f.cache.get(uri)).toBe("one\r\ntwo\r\n");
+	expect(file.eol).toBe("windows");
+	expect(file.savedEol).toBe("windows");
+});
+
+it("marks an explicit EOL choice unsaved while legacy metadata is unknown", async () => {
+	const f = setup();
+	const uri = "file:///legacy-dirty-eol.txt";
+	f.cache.set(uri, "one\r\ntwo\r\n");
+	f.cache.set("file:///cache/legacy-dirty-eol", "one\ntwo\n");
+	await f.restoreFiles([
+		{
+			id: "legacy-dirty-eol",
+			uri,
+			filename: "legacy-dirty-eol.txt",
+			isUnsaved: false,
+		},
+	]);
+	const [file] = f.manager.files;
+	await file.load();
+
+	expect(file.savedEol).toBe(null);
+	expect(file.isUnsaved).toBe(false);
+	file.eol = "windows";
+	expect(file.isUnsaved).toBe(true);
+});
+
+it("marks choosing the displayed EOL unsaved while legacy metadata is unknown", async () => {
+	const f = setup();
+	f.manager.scheduleAutosave = vi.fn();
+	const uri = "file:///legacy-same-eol.txt";
+	f.cache.set(uri, "one\r\ntwo\r\n");
+	f.cache.set("file:///cache/legacy-same-eol", "one\ntwo\n");
+	await f.restoreFiles([
+		{
+			id: "legacy-same-eol",
+			uri,
+			filename: "legacy-same-eol.txt",
+			isUnsaved: false,
+		},
+	]);
+	const [file] = f.manager.files;
+	await file.load();
+
+	expect(file.eol).toBe("unix");
+	expect(file.savedEol).toBe(null);
+	file.eol = "unix";
+	expect(file.isUnsaved).toBe(true);
+	expect(f.manager.scheduleAutosave).toHaveBeenCalledWith(file);
+	expect(await file.save()).toBe(true);
+	expect(f.cache.get(uri)).toBe("one\ntwo\n");
+	expect(file.savedEol).toBe("unix");
+	expect(file.isUnsaved).toBe(false);
+});
+
+it("does not adopt a disk EOL after the user changes it during a file check", async () => {
+	const f = setup();
+	const uri = "file:///check-eol-race.txt";
+	f.cache.set(uri, "one\ntwo\n");
+	const file = new f.EditorFile("check-eol-race.txt", {
+		id: "check-eol-race",
+		uri,
+		text: "one\ntwo\n",
+		isUnsaved: false,
+		render: false,
+	});
+	f.manager.activeFile = file;
+	const { default: checkFiles } = loadSourceModule(
+		"src/lib/checkFiles.js",
+		{
+			fileSystem: f.fs,
+			"@codemirror/state": { Text },
+			"dialogs/alert": vi.fn(),
+			"dialogs/confirm": f.confirm,
+			"utils/eol": { detectEol },
+			"utils/helpers": { getStatMtime: () => null },
+		},
+		{ editorManager: f.manager, strings: {}, console: { warn: vi.fn() } },
+	);
+	let finishRead;
+	f.read.mockImplementationOnce(async (target) => {
+		await new Promise((resolve) => {
+			finishRead = resolve;
+		});
+		return f.cache.get(target);
+	});
+
+	const checking = checkFiles();
+	await vi.waitFor(() => expect(finishRead).toBeTypeOf("function"));
+	file.eol = "windows";
+	finishRead();
+	await checking;
+
+	expect(file.eol).toBe("windows");
+	expect(file.isUnsaved).toBe(true);
 });
