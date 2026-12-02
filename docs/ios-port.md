@@ -548,8 +548,10 @@ runs a released press that is still waiting for its `touchend`. WebKit's native 
 move the selection behind a menu press with no page event, so the menu restores
 the selection it saw when the press began, unless a menu action or a document
 edit changed it. The restore window starts at `pointerdown`, is capped at 1.5 s,
-lasts 350 ms after release, and is dropped when the press is cancelled before
-release, by any tap outside the menu, or by a key press in the editor. Presses from a secondary pointer still activate buttons, because WebKit
+lasts 350 ms after release, and is dropped by any tap outside the menu or a key
+press in the editor. A press cancelled before release pauses it; a late emulated
+`mousedown` within the 1.5 s cap resumes it and restores the selection, and
+otherwise it ends unused. Presses from a secondary pointer still activate buttons, because WebKit
 keeps reporting taps as secondary after some double-taps on a word even with
 `WebTouchEnd` installed. A second press while one is already held is ignored.
 

@@ -83,6 +83,38 @@ describe("touch selection menu tap guard", () => {
 		expect(view.state.selection.main).toMatchObject({ from: 9, to: 9 });
 	});
 
+	it("restores the selection behind a tap WebKit reports only with a late mousedown", () => {
+		const { view, menu } = createMenu();
+		pressMenu(menu.$menu, ["pointerdown", "pointercancel"]);
+
+		view.dispatch({ selection: { anchor: 9 } });
+		menu.onStateChanged({ selectionChanged: true });
+		expect(view.state.selection.main).toMatchObject({ from: 9, to: 9 });
+
+		menu.$menu.dispatchEvent(
+			new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+		);
+		expect(view.state.selection.main).toMatchObject({ from: 0, to: 5 });
+
+		view.dispatch({ selection: { anchor: 3 } });
+		menu.onStateChanged({ selectionChanged: true });
+		expect(view.state.selection.main).toMatchObject({ from: 0, to: 5 });
+	});
+
+	it("leaves a cancelled press alone when a late mousedown comes after the guard expires", () => {
+		vi.useFakeTimers();
+		const { view, menu } = createMenu();
+		pressMenu(menu.$menu, ["pointerdown", "pointercancel"]);
+		view.dispatch({ selection: { anchor: 9 } });
+		vi.advanceTimersByTime(1600);
+
+		menu.$menu.dispatchEvent(
+			new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+		);
+
+		expect(view.state.selection.main).toMatchObject({ from: 9, to: 9 });
+	});
+
 	it("expires a press that never reports its end", () => {
 		vi.useFakeTimers();
 		const { view, menu } = createMenu();

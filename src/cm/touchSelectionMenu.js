@@ -220,6 +220,7 @@ class TouchSelectionMenuController {
 	#menuTapState = null;
 	#menuTapGuardUntil = 0;
 	#menuTapSettled = false;
+	#menuTapCancelled = false;
 
 	constructor(view, options = {}) {
 		this.#view = view;
@@ -1306,13 +1307,24 @@ class TouchSelectionMenuController {
 	#guardMenuTap = () => {
 		this.#menuTapState = this.#view.state;
 		this.#menuTapSettled = false;
+		this.#menuTapCancelled = false;
 		this.#menuTapGuardUntil = performance.now() + MENU_TAP_PRESS_LIMIT;
 	};
 
-	#settleMenuTap = () => {
+	#settleMenuTap = (event) => {
 		if (!this.#menuTapState) return;
+		const wasCancelled = this.#menuTapCancelled;
+		// Only the emulated mousedown of a tap WebKit claimed runs a cancelled
+		// press's action, so only it brings the guard back.
+		if (wasCancelled && event.type !== "mousedown") return;
+		if (wasCancelled && performance.now() > this.#menuTapGuardUntil) {
+			this.#menuTapState = null;
+			return;
+		}
 		this.#menuTapSettled = true;
+		this.#menuTapCancelled = false;
 		this.#menuTapGuardUntil = performance.now() + MENU_TAP_SETTLE;
+		if (wasCancelled) this.#restoreMenuTapSelection();
 	};
 
 	#endMenuTap = () => {
@@ -1320,9 +1332,10 @@ class TouchSelectionMenuController {
 	};
 
 	// A press cancelled before release (a scroll, or WebKit claiming the touch)
-	// ran no action, so the editor owns any selection change that follows.
+	// has run no action, so the editor owns selection changes until a late
+	// emulated mousedown shows WebKit claimed a tap after all.
 	#cancelMenuTap = () => {
-		if (!this.#menuTapSettled) this.#menuTapState = null;
+		if (!this.#menuTapSettled) this.#menuTapCancelled = true;
 	};
 
 	#listenMenuTapGuard(method) {
@@ -1346,6 +1359,7 @@ class TouchSelectionMenuController {
 			this.#menuTapState = null;
 			return false;
 		}
+		if (this.#menuTapCancelled) return false;
 		if (state.selection.eq(tapState.selection)) return false;
 		this.#view.dispatch({ selection: tapState.selection });
 		return true;
