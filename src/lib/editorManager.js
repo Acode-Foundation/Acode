@@ -3012,12 +3012,14 @@ async function EditorManager($header, $body) {
 		}
 
 		let result;
+		// A load the file started early (EditorFile.preloadLanguage): its
+		// result if it's in, otherwise its promise, rather than another load.
 		const preloaded = file.__cmPreloadedLanguage;
 		file.__cmPreloadedLanguage = null;
 		try {
 			result =
 				preloaded?.loader === langExtFn && preloaded.mode === file.currentMode
-					? preloaded.ext
+					? (preloaded.ext ?? preloaded.promise)
 					: langExtFn();
 		} catch (_) {
 			markLanguageReady(file, languageSignature, true);

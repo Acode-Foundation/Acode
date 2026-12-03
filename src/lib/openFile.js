@@ -1,5 +1,6 @@
 import fsOperation from "fileSystem";
 import { Text } from "@codemirror/state";
+import { getModeForPath } from "cm/modelist";
 import AudioPlayer from "components/audioPlayer";
 import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
@@ -18,6 +19,20 @@ export const EXTERNAL_DOCUMENT_PATTERN =
 	/\.(pdf|docx|dotx|xlsx|xls|ods|pptx|ppsx|potx)$/i;
 
 let loadingFileCount = 0;
+
+/**
+ * Start importing the language a file will open in, while its text is
+ * read: the editor asks for it again when it shows the file, and finds it
+ * loaded instead of drawing the text without colors until it is.
+ */
+function preloadLanguageFor(filename) {
+	try {
+		const pending = getModeForPath(filename)?.getExtension()?.();
+		if (typeof pending?.catch === "function") pending.catch(() => {});
+	} catch (_) {
+		// The editor reports language errors when it applies the file.
+	}
+}
 
 /**
  * @typedef {object} FileOptions
@@ -130,6 +145,7 @@ export default async function openFile(file, options = {}) {
 		if (signal?.aborted) return;
 		const name = fileInfo.name || file.filename || uri;
 		const readOnly = fileInfo.canWrite === false;
+		if (text == null) preloadLanguageFor(name);
 		const createEditor = (isUnsaved, text, detectedEncoding) => {
 			if (signal?.aborted) return;
 			new EditorFile(name, {

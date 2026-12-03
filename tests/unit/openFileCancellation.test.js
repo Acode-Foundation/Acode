@@ -39,6 +39,7 @@ describe("openFile cancellation", () => {
 	let controller;
 	let titleLoader;
 	let loaderVisible;
+	let languageLoads;
 
 	beforeEach(() => {
 		controller = new AbortController();
@@ -52,6 +53,7 @@ describe("openFile cancellation", () => {
 			}),
 		};
 		manager = { getFile: vi.fn(), activeFile: null };
+		languageLoads = [];
 		stat = vi.fn().mockResolvedValue({ name: "target.txt", length: 10 });
 		readFile = vi.fn().mockResolvedValue("bytes");
 		decode = vi.fn().mockResolvedValue("target text");
@@ -63,6 +65,14 @@ describe("openFile cancellation", () => {
 		});
 		const dependencies = {
 			fileSystem: { default: () => ({ stat, readFile }) },
+			"cm/modelist": {
+				getModeForPath: (name) => ({
+					getExtension: () => () => {
+						languageLoads.push(name);
+						return Promise.resolve([]);
+					},
+				}),
+			},
 			"@codemirror/state": {},
 			"components/audioPlayer": {},
 			"dialogs/alert": {},
@@ -101,6 +111,16 @@ describe("openFile cancellation", () => {
 		expect(createEditor).toHaveBeenCalledOnce();
 		expect(manager.activeFile.text).toBe("target text");
 		expect(recents.addFile).toHaveBeenCalledWith("target");
+	});
+
+	it("starts loading the file's language before reading it", async () => {
+		let loadsWhenRead = null;
+		readFile.mockImplementation(async () => {
+			loadsWhenRead = [...languageLoads];
+			return "bytes";
+		});
+		await openFile("target", { render: true });
+		expect(loadsWhenRead).toEqual(["target.txt"]);
 	});
 
 	it("opens supplied empty text as unsaved instead of reading the file", async () => {

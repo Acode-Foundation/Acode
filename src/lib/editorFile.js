@@ -800,7 +800,10 @@ export default class EditorFile {
 			this.#setupSession();
 		}
 
-		if (options?.render ?? true) this.render();
+		const render = options?.render ?? true;
+		// A shown file's language loads while its text is read, not after.
+		if (render && this.#type === "editor") this.preloadLanguage();
+		if (render) this.render();
 		if (this.loaded) void this.scheduleCacheWrite(0);
 	}
 
@@ -1552,27 +1555,38 @@ export default class EditorFile {
 	}
 
 	/**
-	 * Start loading the file's language before the editor needs it (a file
-	 * restored at startup, while its text loads). The editor takes the result
-	 * synchronously if it's in by then (`__cmPreloadedLanguage`), so the text
-	 * is drawn with colors from its first frame.
+	 * Start loading the file's language before the editor needs it, while the
+	 * text of a file being opened or restored is read. The editor takes the
+	 * result synchronously if it's in by then, or waits for this load rather
+	 * than starting another (`__cmPreloadedLanguage`), so the text is drawn
+	 * with colors from its first frame, or as soon as the language is in. On
+	 * a slow phone the text was drawn without colors for up to a second.
 	 */
 	preloadLanguage() {
 		const loader = this.currentLanguageExtension;
 		const mode = this.currentMode;
 		if (typeof loader !== "function") return;
 		try {
-			const result = loader();
-			if (typeof result?.then !== "function") return;
-			result.then(
+			const promise = loader();
+			if (typeof promise?.then !== "function") return;
+			this.__cmPreloadedLanguage = { loader, mode, promise, ext: null };
+			promise.then(
 				(ext) => {
 					if (
 						this.currentLanguageExtension === loader &&
 						this.currentMode === mode
 					)
-						this.__cmPreloadedLanguage = { loader, mode, ext: ext || [] };
+						this.__cmPreloadedLanguage = {
+							loader,
+							mode,
+							promise,
+							ext: ext || [],
+						};
 				},
-				() => {},
+				() => {
+					if (this.__cmPreloadedLanguage?.promise === promise)
+						this.__cmPreloadedLanguage = null;
+				},
 			);
 		} catch (_) {
 			// The editor reports language errors when it applies the file.
