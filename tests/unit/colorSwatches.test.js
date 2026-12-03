@@ -1,16 +1,19 @@
 // @vitest-environment happy-dom
 import { createRequire } from "node:module";
 import tag from "html-tag-js";
+import Hex from "utils/color/hex";
 import { isValidColor } from "utils/color/regex";
+import Rgb from "utils/color/rgb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
 createRequire(import.meta.url)("html-tag-js/polyfill");
 
+const toColor = vi.fn();
 const colorSwatches = loadSourceModule(
 	"src/dialogs/colorSwatches.js",
 	{
-		"utils/color": () => ({ hex: { toString: () => "#FF000080" } }),
+		"utils/color": toColor,
 		"utils/color/regex": { isValidColor },
 	},
 	{ tag, document, localStorage },
@@ -19,6 +22,7 @@ const colorSwatches = loadSourceModule(
 describe("colorSwatches", () => {
 	beforeEach(() => {
 		localStorage.clear();
+		toColor.mockReset();
 	});
 
 	it("renders stored recent colors and ignores invalid entries", () => {
@@ -33,14 +37,18 @@ describe("colorSwatches", () => {
 		expect(swatches.$element.hidden).toBe(false);
 	});
 
-	it("falls back to the legacy last picked color as hex", () => {
-		localStorage.setItem("__picker_last_picked", "rgba(255, 0, 0, 0.5)");
-		expect(createSwatches().lastUsed).toBe("#ff000080");
+	it("falls back to the legacy last picked color as lowercase hex", () => {
+		toColor.mockReturnValue({ hex: Hex.fromRgb(new Rgb(18, 52, 86, 0.5)) });
+		localStorage.setItem("__picker_last_picked", "rgba(18, 52, 86, 0.5)");
+
+		expect(createSwatches().lastUsed).toBe("#12345680");
+		expect(toColor).toHaveBeenCalledWith("rgba(18, 52, 86, 0.5)");
 	});
 
 	it("ignores an invalid legacy color", () => {
 		localStorage.setItem("__picker_last_picked", "garbage");
 		const swatches = createSwatches();
+		expect(toColor).not.toHaveBeenCalled();
 		expect(swatches.lastUsed).toBeUndefined();
 		expect(swatches.$element.hidden).toBe(true);
 	});

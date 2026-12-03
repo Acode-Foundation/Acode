@@ -45,9 +45,16 @@ describe("Hex", () => {
 	});
 
 	it("rounds fractional alpha when converting from Rgb", () => {
-		const hex = Hex.fromRgb(new Rgb(255, 0, 0, 0.5));
-		expect(hex.a).toBe(128);
-		expect(hex.toString()).toBe("#FF000080");
+		const cases = [
+			[new Rgb(255, 0, 0, 0.5), "#FF000080"],
+			[new Rgb(0, 128, 255, 1), "#0080FF"],
+			[new Rgb(18, 52, 86, 0), "#12345600"],
+			[new Rgb(10, 20, 30, 1 / 255), "#0A141E01"],
+			[new Rgb(200, 100, 50, 0.333), "#C8643255"],
+		];
+		for (const [rgb, expected] of cases) {
+			expect(Hex.fromRgb(rgb).toString()).toBe(expected);
+		}
 	});
 });
 

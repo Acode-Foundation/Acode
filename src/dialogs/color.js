@@ -4,6 +4,7 @@ import Pickr from "@simonwep/pickr";
 import actionStack from "lib/actionStack";
 import restoreTheme from "lib/restoreTheme";
 import colorSwatches from "./colorSwatches";
+import formatColor from "./formatColor";
 
 const FORMATS = ["HEX", "RGB", "HSL"];
 
@@ -105,7 +106,7 @@ function color(defaultColor, onhide) {
 		}
 
 		function getHexColor() {
-			return pickr.getColor().toHEXA().toString().toLowerCase();
+			return formatColor(pickr.getColor(), "HEX");
 		}
 
 		function cycleFormat() {
@@ -160,29 +161,6 @@ function color(defaultColor, onhide) {
 			return true;
 		}
 	});
-}
-
-/**
- * Formats a Pickr color in the selected representation, omitting alpha when opaque
- * @param {Pickr.HSVaColor} hsva
- * @param {string} representation
- * @returns {string}
- */
-function formatColor(hsva, representation) {
-	if (representation.startsWith("HEX")) {
-		return hsva.toHEXA().toString().toLowerCase();
-	}
-
-	const isHsl = representation.startsWith("HSL");
-	const unit = isHsl ? "%" : "";
-	const name = isHsl ? "hsl" : "rgb";
-	const [first, second, third] = (isHsl ? hsva.toHSLA() : hsva.toRGBA()).map(
-		Math.round,
-	);
-	const channels = `${first}, ${second}${unit}, ${third}${unit}`;
-
-	if (hsva.a >= 1) return `${name}(${channels})`;
-	return `${name}a(${channels}, ${Number(hsva.a.toFixed(2))})`;
 }
 
 /**
