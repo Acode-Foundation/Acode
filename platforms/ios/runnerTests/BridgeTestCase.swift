@@ -14,7 +14,9 @@ class BridgeTestCase: XCTestCase {
     }
 
     func appWebView() async throws -> WKWebView {
-        for _ in 0..<100 {
+        // Cold hosted simulators can take close to a minute to finish the first page load.
+        let deadline = ContinuousClock.now + .seconds(90)
+        while ContinuousClock.now < deadline {
             for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
                 for window in scene.windows {
                     if let webView = findWebView(window), webView.url?.scheme == "acode", !webView.isLoading,
