@@ -100,9 +100,9 @@ const items = [];
 
 export default function selectionMenu(options = {}) {
 	const {
+		view,
 		codeActionsAvailable = true,
 		lspActionsAvailable = true,
-		state,
 	} = options;
 	return [
 		item(
@@ -147,9 +147,9 @@ export default function selectionMenu(options = {}) {
 				true,
 				{ id: "share", label: getLabel("share", "Share") },
 			),
-		getColorRange(state) &&
+		getColorRange(view?.state) &&
 			item(
-				(color) => acode.exec("insert-color", color),
+				() => acode.exec("insert-color", view),
 				<span className="icon color_lenspalette"></span>,
 				"all",
 				false,

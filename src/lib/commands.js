@@ -716,9 +716,9 @@ const commands = {
 	"toggle-editmenu"() {
 		tag.get("[action=toggle-edit-menu")?.click();
 	},
-	async "insert-color"() {
-		const { editor } = editorManager;
-		const range = getColorRange();
+	async "insert-color"(view) {
+		const editor = view || editorManager.editor;
+		const range = getColorRange(editor.state);
 		let defaultColor = "";
 
 		if (range) {

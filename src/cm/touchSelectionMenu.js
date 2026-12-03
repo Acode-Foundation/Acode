@@ -792,9 +792,9 @@ class TouchSelectionMenuController {
 		const hasSelection = this.#hasSelection();
 		const items = filterSelectionMenuItems(
 			selectionMenu({
+				view: this.#view,
 				codeActionsAvailable: hasCodeActionProvider(this.#view),
 				lspActionsAvailable: hasLspActions(this.#view),
-				state: this.#view.state,
 			}),
 			{
 				readOnly: this.#isReadOnly(),
