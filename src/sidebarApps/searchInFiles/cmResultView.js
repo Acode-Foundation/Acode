@@ -32,6 +32,28 @@ export function createSearchResultView(
 		},
 		update(value, tr) {
 			let next = value;
+			if (tr.docChanged) {
+				if (tr.startState.doc.length === 0 || tr.state.doc.length === 0) {
+					next = new Set();
+				} else {
+					const changedRanges = [];
+					tr.changes.iterChangedRanges((fromA, toA) => {
+						changedRanges.push({ fromA, toA });
+					});
+					const mapped = new Set();
+					for (const ln of next) {
+						if (ln < 0 || ln >= tr.startState.doc.lines) continue;
+						const oldFrom = tr.startState.doc.line(ln + 1).from;
+						const insideChangedRange = changedRanges.some(
+							({ fromA, toA }) => oldFrom >= fromA && oldFrom < toA,
+						);
+						if (insideChangedRange) continue;
+						const newPos = tr.changes.mapPos(oldFrom, 1);
+						mapped.add(tr.state.doc.lineAt(newPos).number - 1);
+					}
+					next = mapped;
+				}
+			}
 			for (const e of tr.effects) {
 				if (e.is(toggleFold)) {
 					if (next === value) next = new Set(value);
@@ -40,8 +62,6 @@ export function createSearchResultView(
 					else next.add(ln);
 				}
 			}
-			// Reset folds on full document reset
-			if (tr.docChanged && tr.startState.doc.length === 0) return new Set();
 			return next;
 		},
 	});
@@ -399,6 +419,53 @@ export function createSearchResultView(
 		insert(text) {
 			if (!text) return;
 			view.dispatch({ changes: { from: view.state.doc.length, insert: text } });
+		},
+		replaceLines(startLine, endLine, text = "") {
+			const doc = view.state.doc;
+			if (isGhostText) {
+				this.setValue(text);
+				return;
+			}
+
+			const safeStart = Math.max(0, Math.min(startLine, doc.lines));
+			const safeEnd = Math.max(safeStart, Math.min(endLine, doc.lines));
+			let from = 0;
+			let to = doc.length;
+			let insert = text || "";
+
+			if (doc.length === 0) {
+				from = 0;
+				to = 0;
+			} else if (!insert && safeStart < safeEnd) {
+				if (safeStart === 0 && safeEnd === doc.lines) {
+					from = 0;
+					to = doc.length;
+				} else if (safeStart === 0) {
+					from = 0;
+					to = doc.line(safeEnd + 1).from;
+				} else {
+					from = doc.line(safeStart).to;
+					to = doc.line(safeEnd).to;
+				}
+			} else if (safeStart === safeEnd) {
+				if (!insert) return;
+				if (safeStart === doc.lines) {
+					from = doc.length;
+					to = doc.length;
+					insert = `\n${insert}`;
+				} else {
+					from = doc.line(safeStart + 1).from;
+					to = from;
+					insert = `${insert}\n`;
+				}
+			} else {
+				from = doc.line(safeStart + 1).from;
+				to = doc.line(safeEnd).to;
+			}
+
+			view.dispatch({
+				changes: { from, to, insert },
+			});
 		},
 		setGhostText(text) {
 			isGhostText = true;

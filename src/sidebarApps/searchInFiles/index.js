@@ -44,6 +44,7 @@ const $indexStatus = Reactive("");
 
 const FILE_LIST_WAIT_TIMEOUT = 250;
 const FILE_LIST_MAX_WAIT = 5000;
+const FILE_EDIT_DEBOUNCE_MS = 250;
 let pendingDiscoveryVersion = null;
 const SEARCH_WORKER_COUNT = 1;
 
@@ -128,6 +129,11 @@ let pendingNativeSearchFinishVersion = null;
 let nativeSearchId = null;
 let activeSearchTasks = 0;
 let activeReplaceTasks = 0;
+let editedFileSearchTimer = 0;
+const pendingEditedFiles = new Set();
+let activeIncrementalFiles = new Set();
+let incrementalWorker = null;
+let incrementalSearchVersion = 0;
 
 addEventListener($regExp, "change", onInput);
 addEventListener($wholeWord, "change", onInput);
@@ -338,24 +344,13 @@ async function onWorkerMessage(e) {
 			clearTimeout(e.target.searchWatchdog);
 			break;
 		case "get-file": {
-			let readError;
-
-			let content = "";
-			try {
-				content = await withTimeout(readSearchFileContent(data), 30000);
-				if (content === TIMEOUT) throw new Error("File read timed out");
-			} catch (er) {
-				readError = er?.message || String(er);
-				if (version === searchVersion) $error.value = readError;
-			}
-
-			if (version !== searchVersion) return;
-			e.target.postMessage({
+			const versionAtRequest = version;
+			await handleWorkerGetFile(
+				e.target,
 				id,
-				action: "get-file",
-				data: content,
-				error: readError,
-			});
+				data,
+				() => versionAtRequest === searchVersion,
+			);
 			break;
 		}
 
@@ -426,24 +421,16 @@ function appendSearchResult(data) {
 	}
 	fileNames[index].count += matches.length;
 	resultOverview.matchesCount += matches.length;
-	$resultOverview.innerHTML = searchResultText(
-		resultOverview.filesCount,
-		resultOverview.matchesCount,
-	);
+	updateResultOverview();
 	const continuation =
 		results.length && results[results.length - 1].file === index;
-	const displayRows = groupMatchesForDisplay(matches);
-	if (!continuation) results.push({ file: index, match: null, position: null });
-	for (const result of matches) {
-		result.file = index;
-		if (words.length < MAX_HL_WORDS) {
-			const token = escapeStringRegexp(result.renderText);
-			if (!words.includes(token)) words.push(token);
-		}
-	}
-	for (const { result } of displayRows) results.push(result);
-	if (limited)
-		results.push({ file: index, match: null, position: null, notice: true });
+	const { displayRows, rows } = buildFileResultRows(
+		index,
+		matches,
+		limited,
+		continuation,
+	);
+	results.push(...rows);
 	const text = formatSearchResultText(file, displayRows, limited, continuation);
 	appendSearchResultText(`${hasResults ? "\n" : ""}${text}`);
 }
@@ -537,6 +524,38 @@ function formatSearchResultText(
 	return lines.join("\n");
 }
 
+function updateResultOverview() {
+	$resultOverview.innerHTML = searchResultText(
+		resultOverview.filesCount,
+		resultOverview.matchesCount,
+	);
+}
+
+function buildFileResultRows(
+	fileIndex,
+	matches,
+	limited,
+	continuation = false,
+) {
+	const displayRows = groupMatchesForDisplay(matches);
+	const rows = [];
+	if (!continuation) {
+		rows.push({ file: fileIndex, match: null, position: null });
+	}
+	for (const result of matches) {
+		result.file = fileIndex;
+		if (words.length < MAX_HL_WORDS) {
+			const token = escapeStringRegexp(result.renderText);
+			if (!words.includes(token)) words.push(token);
+		}
+	}
+	for (const { result } of displayRows) rows.push(result);
+	if (limited) {
+		rows.push({ file: fileIndex, match: null, position: null, notice: true });
+	}
+	return { displayRows, rows };
+}
+
 async function finishSearchTask(version = searchVersion) {
 	if (version !== searchVersion) return;
 	activeSearchTasks = Math.max(0, activeSearchTasks - 1);
@@ -556,6 +575,9 @@ async function finishSearchTask(version = searchVersion) {
 	searching = false;
 	nativeSearchId = null;
 	$indexStatus.value = "";
+	if (pendingEditedFiles.size && !editedFileSearchTimer) {
+		void runIncrementalSearch();
+	}
 }
 
 async function finishReplaceTask(version = searchVersion) {
@@ -605,6 +627,7 @@ function onInput(e) {
 
 	terminateWorker();
 	cancelNativeSearch();
+	cancelIncrementalSearch();
 	$indexStatus.value = "";
 	searchVersion += 1;
 	searching = false;
@@ -912,6 +935,18 @@ function clearPendingResultText() {
 	pendingResultFlush = 0;
 }
 
+function flushPendingResultText() {
+	if (!pendingResultFlush) return;
+
+	const cancel = window.cancelAnimationFrame || clearTimeout;
+	cancel(pendingResultFlush);
+	pendingResultFlush = 0;
+	if (pendingResultText) {
+		searchResult.insert(pendingResultText);
+		pendingResultText = "";
+	}
+}
+
 const TIMEOUT = Symbol("timeout");
 
 function withTimeout(promise, ms) {
@@ -1204,6 +1239,400 @@ function onEditorFileUpdate(file) {
 	onInput();
 }
 
+function onEditorFileContentChanged(file) {
+	const uri = file?.uri;
+	if (!uri) return;
+	markIndexDirty([uri]);
+	if (!searchResult || replacing || !$search.value) return;
+	if (helpers.isBinary(uri)) return;
+	pendingEditedFiles.add(uri);
+	scheduleIncrementalSearch();
+}
+
+function scheduleIncrementalSearch() {
+	if (incrementalWorker) {
+		for (const uri of activeIncrementalFiles) {
+			pendingEditedFiles.add(uri);
+		}
+		terminateIncrementalWorker();
+	}
+	clearTimeout(editedFileSearchTimer);
+	editedFileSearchTimer = setTimeout(() => {
+		editedFileSearchTimer = 0;
+		void runIncrementalSearch();
+	}, FILE_EDIT_DEBOUNCE_MS);
+}
+
+function cancelIncrementalSearch() {
+	clearTimeout(editedFileSearchTimer);
+	editedFileSearchTimer = 0;
+	pendingEditedFiles.clear();
+	activeIncrementalFiles.clear();
+	incrementalSearchVersion += 1;
+	terminateIncrementalWorker();
+}
+
+function terminateIncrementalWorker() {
+	if (!incrementalWorker) return;
+	clearTimeout(incrementalWorker.searchWatchdog);
+	incrementalWorker.terminate();
+	incrementalWorker = null;
+}
+
+async function handleWorkerGetFile(worker, id, uri, isCurrent) {
+	let readError;
+	let content = "";
+	try {
+		content = await withTimeout(readSearchFileContent(uri), 30000);
+		if (content === TIMEOUT) throw new Error("File read timed out");
+	} catch (err) {
+		readError = err?.message || String(err);
+		if (isCurrent()) $error.value = readError;
+	}
+
+	if (!isCurrent()) return;
+	worker.postMessage({
+		id,
+		action: "get-file",
+		data: content,
+		error: readError,
+	});
+}
+
+function resolveIncrementalSearchFile(uri) {
+	if (!uri || helpers.isBinary(uri)) return null;
+	const listedFile = files(uri);
+	if (listedFile && !listedFile.children) return listedFile;
+
+	const searchedFile = filesSearched.find((item) => item.url === uri);
+	if (searchedFile) return searchedFile;
+
+	const editorFile = editorManager.getFile(uri, "uri");
+	if (!editorFile) return null;
+
+	return Tree.fromJSON({
+		name: editorFile.name,
+		url: editorFile.uri,
+		path: getWorkspaceRelativePath(uri),
+		isDirectory: false,
+	});
+}
+
+function getWorkspaceRelativePath(uri) {
+	for (const folder of addedFolder) {
+		if (!folder?.url) continue;
+		const prefix = folder.url.endsWith("/") ? folder.url : `${folder.url}/`;
+		if (uri.startsWith(prefix)) {
+			const relative = uri.slice(prefix.length);
+			return folder.title ? `${folder.title}/${relative}` : relative;
+		}
+	}
+	return undefined;
+}
+
+async function runIncrementalSearch() {
+	if (!searchResult || replacing || !$search.value) {
+		pendingEditedFiles.clear();
+		return;
+	}
+	if (searching) return;
+
+	const uris = [...pendingEditedFiles];
+	pendingEditedFiles.clear();
+	if (!uris.length) return;
+
+	const search = $search.value;
+	const options = getOptions();
+	const regex = toRegex(search, options);
+	if (!regex) return;
+
+	const targetFiles = uris
+		.map((uri) => resolveIncrementalSearchFile(uri))
+		.filter(Boolean);
+	if (!targetFiles.length) return;
+
+	if (!currentSearchRegex) currentSearchRegex = regex;
+	const version = searchVersion;
+	const incVersion = ++incrementalSearchVersion;
+	const collectedResults = new Map();
+	const worker = getWorker();
+	incrementalWorker = worker;
+	activeIncrementalFiles = new Set(targetFiles.map((file) => file.url));
+
+	worker.onmessage = async (e) => {
+		if (
+			version !== searchVersion ||
+			incVersion !== incrementalSearchVersion ||
+			incrementalWorker !== worker
+		) {
+			return;
+		}
+
+		const { action, error, data, id } = e.data;
+		if (error) {
+			window.log("error", error);
+			console.error(error);
+			return;
+		}
+
+		switch (action) {
+			case "processing":
+				clearTimeout(worker.searchWatchdog);
+				worker.searchWatchdog = setTimeout(() => {
+					if (
+						version !== searchVersion ||
+						incVersion !== incrementalSearchVersion ||
+						incrementalWorker !== worker
+					) {
+						return;
+					}
+					$error.value = "Search timed out; simplify the expression";
+					terminateIncrementalWorker();
+					activeIncrementalFiles.clear();
+				}, 2000);
+				break;
+
+			case "processed":
+				clearTimeout(worker.searchWatchdog);
+				break;
+
+			case "get-file": {
+				await handleWorkerGetFile(
+					worker,
+					id,
+					data,
+					() =>
+						version === searchVersion &&
+						incVersion === incrementalSearchVersion &&
+						incrementalWorker === worker,
+				);
+				break;
+			}
+
+			case "search-result": {
+				clearTimeout(worker.searchWatchdog);
+				const { file, matches, limited } = data;
+				const existing = collectedResults.get(file.url);
+				if (existing) {
+					existing.matches.push(...matches);
+					existing.limited = existing.limited || Boolean(limited);
+				} else {
+					collectedResults.set(file.url, {
+						file,
+						matches: [...matches],
+						limited: Boolean(limited),
+					});
+				}
+				worker.postMessage({ action: "result-ack", id });
+				break;
+			}
+
+			case "done-searching":
+				terminateIncrementalWorker();
+				activeIncrementalFiles.clear();
+				if (replacing) break;
+				applyIncrementalSearchResults(targetFiles, collectedResults);
+				if (pendingEditedFiles.size && !editedFileSearchTimer) {
+					void runIncrementalSearch();
+				}
+				break;
+
+			default:
+				break;
+		}
+	};
+
+	worker.onerror = (e) => {
+		console.error(e);
+		if (
+			version !== searchVersion ||
+			incVersion !== incrementalSearchVersion ||
+			incrementalWorker !== worker
+		) {
+			return;
+		}
+		$error.value = e.message || "Search worker failed";
+		terminateIncrementalWorker();
+		activeIncrementalFiles.clear();
+	};
+
+	worker.postMessage({
+		action: "search-files",
+		data: {
+			files: targetFiles.map((file) => file.toJSON()),
+			search: regex,
+			options,
+		},
+	});
+}
+
+function applyIncrementalSearchResults(targetFiles, collectedResults) {
+	for (const targetFile of targetFiles) {
+		const result = collectedResults.get(targetFile.url);
+		updateFileSearchResults(
+			result?.file || targetFile,
+			result?.matches || [],
+			Boolean(result?.limited),
+		);
+	}
+}
+
+function findFileResultRanges(fileIndex) {
+	const ranges = [];
+	let i = 0;
+	while (i < results.length) {
+		if (results[i].file !== fileIndex) {
+			i += 1;
+			continue;
+		}
+		const start = i;
+		while (i < results.length && results[i].file === fileIndex) {
+			i += 1;
+		}
+		ranges.push({ start, end: i });
+	}
+	return ranges;
+}
+
+function renderFullSearchResults() {
+	if (!results.length) {
+		searchResult.setGhostText(strings["no result"], { row: 0, column: 0 });
+		return;
+	}
+	const lines = [];
+	for (const entry of results) {
+		if (entry.position) {
+			const row = entry.position.start?.row;
+			const lineNumber = Number.isInteger(row) ? `${row + 1}: ` : "";
+			const preview = String(
+				entry.line || entry.text || entry.renderText || entry.match || "",
+			).trim();
+			lines.push(`\t${lineNumber}${preview}`);
+		} else if (entry.notice) {
+			lines.push("\t... result limit reached for this file");
+		} else {
+			lines.push(fileNames[entry.file]?.name || "");
+		}
+	}
+	searchResult.setValue(lines.join("\n"));
+}
+
+function updateFileSearchResults(file, matches, limited) {
+	flushPendingResultText();
+	const index = filesSearched.findIndex((item) => item.url === file.url);
+	if (index < 0) {
+		if (matches.length) addNewFileSearchResult(file, matches, limited);
+		return;
+	}
+
+	if (!matches.length) {
+		removeFileSearchResults(index);
+		return;
+	}
+
+	const oldCount = fileNames[index]?.count || 0;
+	const ranges = findFileResultRanges(index);
+	filesSearched[index] = Tree.fromJSON(file);
+	fileNames[index] = {
+		name: file.name,
+		path: file.path,
+		count: matches.length,
+	};
+	resultOverview.matchesCount += matches.length - oldCount;
+	updateResultOverview();
+
+	const { displayRows, rows } = buildFileResultRows(
+		index,
+		matches,
+		limited,
+		false,
+	);
+	const text = formatSearchResultText(file, displayRows, limited, false);
+
+	if (!ranges.length) {
+		const prevLineCount = results.length;
+		results.push(...rows);
+		insertResultBlock(prevLineCount, text);
+		return;
+	}
+
+	for (let i = ranges.length - 1; i >= 1; i -= 1) {
+		const { start, end } = ranges[i];
+		results.splice(start, end - start);
+		if (searchResult.replaceLines) {
+			searchResult.replaceLines(start, end, "");
+		}
+	}
+
+	const { start, end } = ranges[0];
+	results.splice(start, end - start, ...rows);
+	if (searchResult.replaceLines) {
+		searchResult.replaceLines(start, end, text);
+	} else {
+		renderFullSearchResults();
+	}
+}
+
+function addNewFileSearchResult(file, matches, limited) {
+	const newIndex = filesSearched.length;
+	filesSearched.push(Tree.fromJSON(file));
+	if (filesSearched.length === 1) searchResult.setValue("");
+	resultOverview.filesCount += 1;
+	resultOverview.matchesCount += matches.length;
+	fileNames.push({
+		name: file.name,
+		path: file.path,
+		count: matches.length,
+	});
+	updateResultOverview();
+	const { displayRows, rows } = buildFileResultRows(
+		newIndex,
+		matches,
+		limited,
+		false,
+	);
+	const prevLineCount = results.length;
+	results.push(...rows);
+	const text = formatSearchResultText(file, displayRows, limited, false);
+	insertResultBlock(prevLineCount, text);
+}
+
+function removeFileSearchResults(index) {
+	const oldCount = fileNames[index]?.count || 0;
+	const ranges = findFileResultRanges(index);
+	for (let i = ranges.length - 1; i >= 0; i -= 1) {
+		const { start, end } = ranges[i];
+		results.splice(start, end - start);
+		if (searchResult.replaceLines) {
+			searchResult.replaceLines(start, end, "");
+		}
+	}
+	filesSearched.splice(index, 1);
+	fileNames.splice(index, 1);
+	for (const entry of results) {
+		if (entry.file > index) entry.file -= 1;
+	}
+	resultOverview.filesCount = Math.max(0, resultOverview.filesCount - 1);
+	resultOverview.matchesCount = Math.max(
+		0,
+		resultOverview.matchesCount - oldCount,
+	);
+	updateResultOverview();
+	if (!results.length) {
+		searchResult.setGhostText(strings["no result"], { row: 0, column: 0 });
+	} else if (!searchResult.replaceLines) {
+		renderFullSearchResults();
+	}
+}
+
+function insertResultBlock(prevLineCount, text) {
+	if (searchResult.replaceLines) {
+		searchResult.replaceLines(prevLineCount, prevLineCount, text);
+	} else {
+		searchResult.insert(`${prevLineCount ? "\n" : ""}${text}`);
+	}
+}
+
 function rememberResultScroll() {
 	const position = searchResult?.getScrollPosition?.();
 	if (!position) return;
@@ -1239,7 +1668,7 @@ function addEvents() {
 	files.on("remove-folder", onInput);
 	files.on("refresh", onInput);
 	editorManager.on("rename-file", onEditorFileUpdate);
-	editorManager.on("file-content-changed", onEditorFileUpdate);
+	editorManager.on("file-content-changed", onEditorFileContentChanged);
 }
 
 /**
@@ -1252,5 +1681,5 @@ function removeEvents() {
 	files.off("remove-folder", onInput);
 	files.off("refresh", onInput);
 	editorManager.off("rename-file", onEditorFileUpdate);
-	editorManager.off("file-content-changed", onEditorFileUpdate);
+	editorManager.off("file-content-changed", onEditorFileContentChanged);
 }
