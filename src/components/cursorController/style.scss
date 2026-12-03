@@ -1,0 +1,184 @@
+.cursor-knob {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0 0 -10px -10px;
+  border-radius: 50%;
+  z-index: 99;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  background: rgba(127, 127, 127, 0.22);
+  transition:
+    opacity 180ms ease,
+    scale 220ms cubic-bezier(0.2, 0.9, 0.3, 1.3),
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    bottom: 3px;
+    left: 3px;
+    border-radius: 50%;
+    background-color: var(--primary-text-color);
+    background-image:
+      linear-gradient(var(--primary-color) 0.5px, transparent 0.5px),
+      linear-gradient(90deg, var(--primary-color) 0.5px, transparent 0.5px);
+    background-size: 2.5px 2.5px;
+    background-position: center;
+    box-shadow:
+      0 2px 4px var(--box-shadow-color),
+      0 1px 1px rgba(0, 0, 0, 0.3);
+    transform: translate(var(--lean-x, 0), var(--lean-y, 0)) rotate(15deg) scale(var(--press, 1));
+    transition:
+      transform 120ms ease,
+      border-radius 160ms ease;
+  }
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    bottom: -8px;
+    left: -8px;
+    border-radius: 50%;
+  }
+
+  &[data-rows="1"]::after {
+    top: 0;
+  }
+
+  &.hidden {
+    opacity: 0;
+    scale: 0.4;
+    pointer-events: none;
+    transition:
+      opacity 140ms ease,
+      scale 140ms ease-in;
+  }
+
+  &.active {
+    background: rgba(127, 127, 127, 0.36);
+
+    &::before {
+      --press: 1.2;
+      transition: transform 40ms linear;
+    }
+  }
+
+  &[data-selecting="true"] {
+    box-shadow: inset 0 0 0 1.5px var(--active-color);
+
+    &::before {
+      border-radius: 2px;
+    }
+  }
+
+  &.bump::before {
+    animation: cursor-knob-bump 220ms ease;
+  }
+}
+
+@keyframes cursor-knob-bump {
+
+  0%,
+  100% {
+    top: 3px;
+    bottom: 3px;
+  }
+
+  25% {
+    top: 1px;
+    bottom: 5px;
+  }
+
+  75% {
+    top: 5px;
+    bottom: 1px;
+  }
+}
+
+.cursor-controller-badge {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--popup-text-color);
+  background: var(--popup-background-color);
+  border: 1px solid var(--active-color);
+  box-shadow: 0 2px 8px var(--box-shadow-color);
+  opacity: 0;
+  transition: opacity 120ms ease;
+
+  &.visible {
+    opacity: 1;
+  }
+
+  &[data-selecting="true"] {
+    color: var(--popup-background-color);
+    background: var(--active-color);
+  }
+}
+
+.cursor-controller-caret {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 2px;
+  margin-left: -1px;
+  z-index: 1000;
+  pointer-events: none;
+  border-radius: 1px;
+  background: var(--active-color);
+  opacity: 0;
+  transition: opacity 120ms ease;
+
+  &.visible {
+    opacity: 1;
+  }
+}
+
+@supports (background: color-mix(in srgb, red 50%, transparent)) {
+  .cursor-knob {
+    background: color-mix(in srgb, var(--active-color) 22%, transparent);
+
+    &.active {
+      background: color-mix(in srgb, var(--active-color) 36%, transparent);
+    }
+  }
+
+  .cursor-controller-badge {
+    border-color: color-mix(in srgb, var(--active-color) 45%, transparent);
+  }
+
+  .cursor-controller-caret {
+    box-shadow: 0 0 6px 1px color-mix(in srgb, var(--active-color) 60%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .cursor-knob,
+  .cursor-knob.hidden,
+  .cursor-knob::before,
+  .cursor-controller-badge,
+  .cursor-controller-caret {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -196,6 +196,7 @@ class TouchSelectionMenuController {
 	#stateSyncRaf = 0;
 	#isScrolling = false;
 	#isPointerInteracting = false;
+	#isMenuHeld = false;
 	#pointerSelectionSession = null;
 	#readOnlyTapSession = null;
 	#pendingPointerSelectionClick = null;
@@ -311,6 +312,7 @@ class TouchSelectionMenuController {
 		this.#menuRequested = false;
 		this.#isPointerInteracting = false;
 		this.#isScrolling = false;
+		this.#isMenuHeld = false;
 		this.#clearMenuShowTimer();
 		cancelAnimationFrame(this.#stateSyncRaf);
 		this.#stateSyncRaf = 0;
@@ -365,6 +367,18 @@ class TouchSelectionMenuController {
 		this.#hideMenu();
 	}
 
+	holdMenu(held) {
+		if (!this.#enabled || this.#canvas) return;
+		this.#isMenuHeld = !!held;
+		if (held) {
+			this.#clearMenuShowTimer();
+			this.#cancelReadOnlyTap();
+			this.#hideMenu();
+			return;
+		}
+		if (this.#shouldShowMenu()) this.#scheduleMenuShow(MENU_SHOW_DELAY);
+	}
+
 	onScrollEnd() {
 		if (!this.#enabled || this.#canvas || !this.#isScrolling) return;
 		this.#isScrolling = false;
@@ -405,6 +419,7 @@ class TouchSelectionMenuController {
 		this.#menuRequested = false;
 		this.#isPointerInteracting = false;
 		this.#isScrolling = false;
+		this.#isMenuHeld = false;
 		this.#clearMenuShowTimer();
 		this.#hideMenu(true);
 		if (this.#canvas) this.#view.touchSelection?.hideMenu();
@@ -689,7 +704,9 @@ class TouchSelectionMenuController {
 	}
 
 	#shouldShowMenu() {
-		if (this.#isScrolling || this.#isPointerInteracting) return false;
+		if (this.#isScrolling || this.#isPointerInteracting || this.#isMenuHeld) {
+			return false;
+		}
 		if (!this.#view.hasFocus && !this.#isReadOnly()) return false;
 		if (
 			!this.#menuRequested &&

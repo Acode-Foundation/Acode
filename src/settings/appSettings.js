@@ -204,6 +204,20 @@ export default function otherSettings() {
 			category: categories.quickTools,
 		},
 		{
+			key: "cursorController",
+			text: strings["cursor controller"],
+			checkbox: values.cursorController,
+			info: strings["settings-info-app-cursor-controller"],
+			category: categories.quickTools,
+		},
+		{
+			key: "cursorControllerHaptics",
+			text: strings["cursor controller haptics"],
+			checkbox: values.cursorControllerHaptics,
+			info: strings["settings-info-app-cursor-controller-haptics"],
+			category: categories.quickTools,
+		},
+		{
 			key: "quickToolsSettings",
 			text: strings["shortcut buttons"],
 			info: strings["settings-info-app-quick-tools-settings"],

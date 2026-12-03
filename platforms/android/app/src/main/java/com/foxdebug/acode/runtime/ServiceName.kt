@@ -9,6 +9,7 @@ enum class ServiceName(val key: String) {
     NATIVE_HTTP("NativeHttpPlugin"),
     BUILD_INFO("BuildInfo"),
     CRASH_HANDLER("CrashHandler"),
+    CURSOR_CONTROLLER("CursorController"),
     CUSTOM_TABS("CustomTabs"),
     DEVICE("Device"),
     FILE("File"),
