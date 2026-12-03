@@ -77,6 +77,50 @@ describe("selection menu button interaction", () => {
 		expect(activate).toHaveBeenCalledTimes(1);
 	});
 
+	it("ignores a second finger on another button of the same menu", () => {
+		const press = { button: null };
+		const [first, second] = [0, 1].map(() => {
+			const button = document.createElement("button");
+			document.body.append(button);
+			return button;
+		});
+		const activateFirst = vi.fn();
+		const activateSecond = vi.fn();
+		bindSelectionMenuButton(first, activateFirst, press);
+		bindSelectionMenuButton(second, activateSecond, press);
+
+		first.dispatchEvent(pointerEvent("pointerdown", 7));
+		second.dispatchEvent(pointerEvent("pointerdown", 8, undefined, false));
+		first.dispatchEvent(pointerEvent("pointerup", 7));
+		second.dispatchEvent(pointerEvent("pointerup", 8, undefined, false));
+		first.dispatchEvent(touchEnd());
+		second.dispatchEvent(touchEnd());
+
+		expect(activateFirst).toHaveBeenCalledTimes(1);
+		expect(activateSecond).not.toHaveBeenCalled();
+		first.remove();
+		second.remove();
+	});
+
+	it("does not let a held button removed from the page block the menu", () => {
+		const press = { button: null };
+		const removed = document.createElement("button");
+		const next = document.createElement("button");
+		document.body.append(removed, next);
+		const activate = vi.fn();
+		bindSelectionMenuButton(removed, vi.fn(), press);
+		bindSelectionMenuButton(next, activate, press);
+
+		removed.dispatchEvent(pointerEvent("pointerdown", 7));
+		removed.remove();
+		next.dispatchEvent(pointerEvent("pointerdown", 8, undefined, false));
+		next.dispatchEvent(pointerEvent("pointerup", 8, undefined, false));
+		next.dispatchEvent(touchEnd());
+
+		expect(activate).toHaveBeenCalledTimes(1);
+		next.remove();
+	});
+
 	it("ignores a second simultaneous pointer during a press", () => {
 		const button = document.createElement("button");
 		const activate = vi.fn();

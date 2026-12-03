@@ -246,6 +246,8 @@ export const colorRegex = {
 	},
 };
 
+const lineColorRegex = colorRegex.anyGlobal;
+
 /**
  * Select the color at current line and cursor position (CodeMirror)
  * @param {import("@codemirror/state").EditorState} [state] Defaults to the active editor's state
@@ -270,11 +272,12 @@ export function getColorRange(state = editorManager.editor?.state) {
 		const lineText = line.text;
 		const col = head - line.from;
 
-		const regex = colorRegex.anyGlobal;
 		let match;
+		lineColorRegex.lastIndex = 0;
 
-		while ((match = regex.exec(lineText))) {
+		while ((match = lineColorRegex.exec(lineText))) {
 			const startCol = match.index + match[1].length;
+			if (startCol > col) break;
 			const endCol = startCol + match[2].length;
 
 			if (col >= startCol && col <= endCol) {

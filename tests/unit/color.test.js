@@ -115,6 +115,21 @@ describe("getColorRange", () => {
 		).toBeNull();
 	});
 
+	it("starts each lookup from the line start and ignores colours after the caret", () => {
+		const line = "a { color: red; background: #123456; border-color: blue; }";
+		expect(getColorRange(stateWith(line, EditorSelection.cursor(31)))).toEqual({
+			from: 28,
+			to: 35,
+		});
+		expect(getColorRange(stateWith(line, EditorSelection.cursor(12)))).toEqual({
+			from: 11,
+			to: 14,
+		});
+		expect(
+			getColorRange(stateWith(line, EditorSelection.cursor(20))),
+		).toBeNull();
+	});
+
 	it("finds the colour under a caret in the given editor state", () => {
 		expect(
 			getColorRange(stateWith("a { color: red; }", EditorSelection.cursor(12))),

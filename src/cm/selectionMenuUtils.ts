@@ -9,6 +9,11 @@ export interface SelectionMenuFilterOptions {
 	hasSelection: boolean;
 }
 
+/** The button of a menu currently held down, shared by all of that menu's buttons. */
+export interface SelectionMenuPress {
+	button: HTMLButtonElement | null;
+}
+
 const POINTER_MOVE_TOLERANCE = 8;
 const TOUCH_END_WAIT = 100;
 
@@ -16,6 +21,7 @@ const TOUCH_END_WAIT = 100;
 export function bindSelectionMenuButton(
 	button: HTMLButtonElement,
 	onActivate: (event: Event) => void,
+	press: SelectionMenuPress = { button: null },
 ): void {
 	let activePointerId: number | null = null;
 	let pointerStart: { x: number; y: number } | null = null;
@@ -28,6 +34,7 @@ export function bindSelectionMenuButton(
 		event.stopPropagation();
 	};
 	const releasePointer = () => {
+		if (press.button === button) press.button = null;
 		activePointerId = null;
 		pointerStart = null;
 		button.classList.remove("is-pressed");
@@ -44,6 +51,10 @@ export function bindSelectionMenuButton(
 		pendingTouchRelease = null;
 		if (event) onActivate(event);
 	};
+	// A held button removed from the page never reports its release.
+	const isMenuHeld = () =>
+		press.button !== null &&
+		(press.button === button || press.button.isConnected);
 	const pointerMoved = (event: PointerEvent) => {
 		if (!pointerStart) return false;
 		const xDistance = event.clientX - pointerStart.x;
@@ -53,11 +64,13 @@ export function bindSelectionMenuButton(
 
 	button.addEventListener("pointerdown", (event) => {
 		// iOS WebKit can keep a lost double-tap touch registered, which makes every
-		// later tap a secondary pointer, so only a second simultaneous press is ignored.
-		if (event.isPrimary === false && activePointerId !== null) return;
+		// later tap a secondary pointer, so only a second simultaneous press on the
+		// same menu is ignored.
+		if (event.isPrimary === false && isMenuHeld()) return;
 		if (event.pointerType === "mouse" && event.button !== 0) return;
 		activateTouchRelease();
 		activePointerId = event.pointerId;
+		press.button = button;
 		pointerStart = { x: event.clientX, y: event.clientY };
 		isTouchPress = event.pointerType === "touch";
 		button.classList.add("is-pressed");

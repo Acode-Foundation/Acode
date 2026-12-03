@@ -12,6 +12,11 @@ final class FileContentsTests: BridgeTestCase {
         XCTAssertEqual(try FileContents.decode(Data([0x41, 0x00, 0x00, 0xD8]), as: "UTF-16LE"), "A\u{FFFD}")
     }
 
+    func testEncodeSubstitutesUnrepresentableCharactersLikeAndroid() throws {
+        XCTAssertEqual(try FileContents.encode("A\u{FFFD}B✓", as: "windows-1252"), Data([0x41, 0x3F, 0x42, 0x3F]))
+        XCTAssertEqual(try FileContents.encode("Acode ✓", as: "UTF-8"), Data("Acode ✓".utf8))
+    }
+
     func testNativeReadRangesAndBinaryRepresentationsMatchBytes() async throws {
         let app = try await editorWebView()
         let file = AppFiles.shared.cache.appendingPathComponent("ios-read-ranges-" + UUID().uuidString + ".bin")

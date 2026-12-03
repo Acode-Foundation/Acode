@@ -31,8 +31,7 @@ describe("touch selection menu tap guard", () => {
 		const { view, menu } = createMenu();
 		pressMenu(menu.$menu);
 
-		view.dispatch({ selection: { anchor: 3 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 3);
 
 		expect(view.state.selection.main).toMatchObject({ from: 0, to: 5 });
 	});
@@ -42,8 +41,7 @@ describe("touch selection menu tap guard", () => {
 		const { view, menu } = createMenu();
 		pressMenu(menu.$menu);
 
-		view.dispatch({ selection: { anchor: 3 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 3);
 
 		expect(view.state.selection.main).toMatchObject({ from: 3, to: 3 });
 	});
@@ -54,8 +52,7 @@ describe("touch selection menu tap guard", () => {
 		menu.destroy();
 		pressMenu($menu);
 
-		view.dispatch({ selection: { anchor: 3 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 3);
 
 		expect(view.state.selection.main).toMatchObject({ from: 3, to: 3 });
 	});
@@ -64,8 +61,7 @@ describe("touch selection menu tap guard", () => {
 		const { view, menu } = createMenu();
 		pressMenu(menu.$menu, ["pointerdown", "pointerup", "lostpointercapture"]);
 
-		view.dispatch({ selection: { anchor: 3 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 3);
 
 		expect(view.state.selection.main).toMatchObject({ from: 0, to: 5 });
 	});
@@ -77,8 +73,7 @@ describe("touch selection menu tap guard", () => {
 		const { view, menu } = createMenu();
 		pressMenu(menu.$menu, ["pointerdown", type]);
 
-		view.dispatch({ selection: { anchor: 9 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 9);
 
 		expect(view.state.selection.main).toMatchObject({ from: 9, to: 9 });
 	});
@@ -87,8 +82,7 @@ describe("touch selection menu tap guard", () => {
 		const { view, menu } = createMenu();
 		pressMenu(menu.$menu, ["pointerdown", "pointercancel"]);
 
-		view.dispatch({ selection: { anchor: 9 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 9);
 		expect(view.state.selection.main).toMatchObject({ from: 9, to: 9 });
 
 		menu.$menu.dispatchEvent(
@@ -96,8 +90,7 @@ describe("touch selection menu tap guard", () => {
 		);
 		expect(view.state.selection.main).toMatchObject({ from: 0, to: 5 });
 
-		view.dispatch({ selection: { anchor: 3 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 3);
 		expect(view.state.selection.main).toMatchObject({ from: 0, to: 5 });
 	});
 
@@ -121,8 +114,7 @@ describe("touch selection menu tap guard", () => {
 		pressMenu(menu.$menu, ["pointerdown"]);
 		vi.advanceTimersByTime(1600);
 
-		view.dispatch({ selection: { anchor: 9 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 9);
 
 		expect(view.state.selection.main).toMatchObject({ from: 9, to: 9 });
 	});
@@ -173,8 +165,7 @@ describe("touch selection menu tap guard", () => {
 		pressMenu(menu.$menu);
 
 		view.contentDOM.dispatchEvent(createEvent());
-		view.dispatch({ selection: { anchor: 9 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 9);
 
 		expect(view.state.selection.main).toMatchObject({ from: 9, to: 9 });
 	});
@@ -187,8 +178,7 @@ describe("touch selection menu tap guard", () => {
 			new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }),
 		);
 
-		view.dispatch({ selection: { anchor: 3 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 3);
 
 		expect(view.state.selection.main).toMatchObject({ from: 0, to: 5 });
 	});
@@ -199,10 +189,21 @@ describe("touch selection menu tap guard", () => {
 		pressMenu(menu.$menu);
 		vi.advanceTimersByTime(400);
 
-		view.dispatch({ selection: { anchor: 3 } });
-		menu.onStateChanged({ selectionChanged: true });
+		nativeTap(view, menu, 3);
 
 		expect(view.state.selection.main).toMatchObject({ from: 3, to: 3 });
+	});
+
+	it("keeps a selection an app or plugin dispatches after the action and protects it", () => {
+		const { view, menu } = createMenu();
+		pressMenu(menu.$menu);
+
+		view.dispatch({ selection: { anchor: 6, head: 10 } });
+		menu.onStateChanged({ selectionChanged: true });
+		expect(view.state.selection.main).toMatchObject({ from: 6, to: 10 });
+
+		nativeTap(view, menu, 3);
+		expect(view.state.selection.main).toMatchObject({ from: 6, to: 10 });
 	});
 
 	it("never restores a selection after the document changed", () => {
@@ -230,6 +231,15 @@ function createMenu(extensions: Extension[] = []) {
 	views.push(view);
 	const menu = createTouchSelectionMenu(view, { container: document.body });
 	return { view, menu };
+}
+
+function nativeTap(
+	view: EditorView,
+	menu: ReturnType<typeof createTouchSelectionMenu>,
+	anchor: number,
+) {
+	view.dispatch({ selection: { anchor }, userEvent: "select" });
+	menu.onStateChanged({ selectionChanged: true, pointerTriggered: true });
 }
 
 function pressMenu(target: HTMLElement, types = ["pointerdown", "pointerup"]) {

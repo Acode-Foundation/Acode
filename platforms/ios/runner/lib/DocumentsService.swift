@@ -68,9 +68,8 @@ final class DocumentsService: BaseService, UIDocumentPickerDelegate {
                 guard let bytes = Data(base64Encoded: args[safe: 1] as? String ?? "") else { throw FileFailure(5) }
                 data = bytes
             } else {
-                let encoding = try FileContents.encoding(action == "writeText" ? args[safe: 2] as? String ?? "UTF-8" : "UTF-8")
-                guard let bytes = (args[safe: 1] as? String ?? "").data(using: encoding) else { throw FileFailure(5) }
-                data = bytes
+                let encoding = action == "writeText" ? args[safe: 2] as? String ?? "UTF-8" : "UTF-8"
+                data = try FileContents.encode(args[safe: 1] as? String ?? "", as: encoding)
             }
             try files.coordinate(url, writing: true) { try data.write(to: $0, options: .atomic) }
             callback.success("OK")

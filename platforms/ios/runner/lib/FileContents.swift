@@ -26,6 +26,12 @@ struct FileContents {
         return converted as String
     }
 
+    /// Like Android's `Charset.encode`, characters the charset cannot hold are substituted instead of failing the encode.
+    static func encode(_ text: String, as name: String) throws -> Data {
+        guard let data = text.data(using: try encoding(name), allowLossyConversion: true) else { throw FileFailure(5) }
+        return data
+    }
+
     static func availableEncodings() -> [String: Any] {
         var result: [String: Any] = [:]
         for value in String.availableStringEncodings {

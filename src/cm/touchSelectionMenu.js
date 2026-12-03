@@ -219,6 +219,7 @@ class TouchSelectionMenuController {
 	#canvas = false;
 	#menuTapState = null;
 	#menuTapGuardUntil = 0;
+	#menuPress = { button: null };
 	#menuTapSettled = false;
 	#menuTapCancelled = false;
 
@@ -393,7 +394,7 @@ class TouchSelectionMenuController {
 		if (
 			meta.selectionChanged &&
 			!this.#handlingMenuAction &&
-			this.#restoreMenuTapSelection()
+			this.#restoreMenuTapSelection(!!meta.pointerTriggered)
 		) {
 			return;
 		}
@@ -877,14 +878,22 @@ class TouchSelectionMenuController {
 			$more.setAttribute("aria-label", moreLabel);
 			$more.setAttribute("aria-expanded", "false");
 			$more.append(this.#createIcon("keyboard_control"));
-			bindSelectionMenuButton($more, () => {
-				$more.setAttribute("aria-expanded", "true");
-				this.#setOverflowExpanded($primary, $overflow, true);
-			});
-			bindSelectionMenuButton($back, () => {
-				$more.setAttribute("aria-expanded", "false");
-				this.#setOverflowExpanded($primary, $overflow, false);
-			});
+			bindSelectionMenuButton(
+				$more,
+				() => {
+					$more.setAttribute("aria-expanded", "true");
+					this.#setOverflowExpanded($primary, $overflow, true);
+				},
+				this.#menuPress,
+			);
+			bindSelectionMenuButton(
+				$back,
+				() => {
+					$more.setAttribute("aria-expanded", "false");
+					this.#setOverflowExpanded($primary, $overflow, false);
+				},
+				this.#menuPress,
+			);
 
 			$primary.append($more);
 			this.$menu.append($primary, $overflow);
@@ -938,7 +947,7 @@ class TouchSelectionMenuController {
 				if (this.#menuTapState) this.#menuTapState = this.#view.state;
 			}
 		};
-		bindSelectionMenuButton($item, runAction);
+		bindSelectionMenuButton($item, runAction, this.#menuPress);
 		return $item;
 	}
 
@@ -1348,7 +1357,10 @@ class TouchSelectionMenuController {
 		}
 	}
 
-	#restoreMenuTapSelection() {
+	// WebKit's native tap reaches the editor as a DOM selection change, which
+	// CodeMirror tags as a select event; an app or plugin dispatch, possibly from
+	// an async menu action, is kept and becomes the selection to protect.
+	#restoreMenuTapSelection(fromEditorInput = true) {
 		const tapState = this.#menuTapState;
 		if (!tapState) return false;
 		const { state } = this.#view;
@@ -1357,6 +1369,10 @@ class TouchSelectionMenuController {
 			state.doc !== tapState.doc
 		) {
 			this.#menuTapState = null;
+			return false;
+		}
+		if (!fromEditorInput) {
+			this.#menuTapState = state;
 			return false;
 		}
 		if (this.#menuTapCancelled) return false;
