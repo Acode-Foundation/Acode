@@ -1,3 +1,9 @@
+import {
+	defaultHighlightStyle,
+	ensureSyntaxTree,
+} from "@codemirror/language";
+import { EditorState } from "@codemirror/state";
+import { highlightTree } from "@lezer/highlight";
 import { afterEach, describe, expect, it } from "vitest";
 import "cm/supportedModes";
 import {
@@ -168,6 +174,34 @@ describe("getModeForPath", () => {
 		expect(syntax).toContain("Strikethrough");
 		expect(syntax).toContain("TaskMarker");
 		expect(syntax).toContain("Table");
+	});
+
+	it("registers and highlights Nim files", async () => {
+		for (const path of ["main.nim", "script.nims", "package.nimble"]) {
+			expect(getModeForPath(path).name).toBe("nim");
+		}
+
+		const nimMode = getModes().find((mode) => mode.name === "nim");
+		expect(nimMode?.caption).toBe("Nim");
+		const loadNim = nimMode?.getExtension();
+		expect(loadNim).toEqual(expect.any(Function));
+
+		const extension = await loadNim();
+		const state = EditorState.create({
+			doc: '## Nim documentation\nproc main() =\n  echo "hello"\n',
+			extensions: [extension],
+		});
+		const tree = ensureSyntaxTree(state, state.doc.length, 50);
+		const tokens = [];
+		highlightTree(tree, defaultHighlightStyle, (from, to, className) => {
+			tokens.push({ text: state.sliceDoc(from, to), className });
+		});
+
+		expect(tokens.some(({ text }) => text === "## Nim documentation")).toBe(
+			true,
+		);
+		expect(tokens.some(({ text }) => text === "proc")).toBe(true);
+		expect(tokens.some(({ text }) => text === '"hello"')).toBe(true);
 	});
 
 	it("matches the previous sort-and-scan result for built-in modes", () => {
