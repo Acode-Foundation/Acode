@@ -189,6 +189,10 @@ describe("getModeForPath", () => {
 			extensions: [extension],
 		});
 		const tree = ensureSyntaxTree(state, state.doc.length, 50);
+		const syntax = tree?.toString() || "";
+		expect(syntax).toContain("comment");
+		expect(syntax).toContain("definitionKeyword");
+		expect(syntax).toContain("string");
 		const tokens = [];
 		highlightTree(tree, defaultHighlightStyle, (from, to, className) => {
 			tokens.push({ text: state.sliceDoc(from, to), className });
