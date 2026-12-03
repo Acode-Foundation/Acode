@@ -5,9 +5,14 @@ import WebKit
 /// WebKit stops delivering its pointer events, so the page never sees pointerup or
 /// pointercancel. This watches touches natively and, when the touch sequence ends,
 /// cancels any touch pointer the page still believes is down.
-final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate {
+/// The script runs in its own content world so user pages in Preview never see it.
+final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate, WKScriptMessageHandler {
+    static let world = WKContentWorld.world(name: "AcodeTouchEnd")
+    static let frameHandler = "acodeTouchFrame"
+
     private weak var webView: WKWebView?
     private var activeTouches = Set<UITouch>()
+    private(set) var touchedFrames: [WKFrameInfo] = []
 
     init(webView: WKWebView) {
         self.webView = webView
@@ -16,9 +21,11 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate {
         delaysTouchesEnded = false
         delegate = self
         webView.addGestureRecognizer(self)
-        webView.configuration.userContentController.addUserScript(
-            WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        let scripts = webView.configuration.userContentController
+        scripts.addUserScript(
+            WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world)
         )
+        scripts.add(self, contentWorld: Self.world, name: Self.frameHandler)
     }
 
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -50,8 +57,17 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate {
         activeTouches.removeAll()
     }
 
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        touchedFrames.append(message.frameInfo)
+    }
+
     func send() {
-        webView?.evaluateJavaScript("window.acodeNativeTouchEnd?.()", completionHandler: nil)
+        guard let webView else { return }
+        let frames: [WKFrameInfo?] = [nil] + touchedFrames
+        touchedFrames.removeAll()
+        for frame in frames {
+            webView.evaluateJavaScript("window.acodeNativeTouchEnd?.()", in: frame, in: Self.world, completionHandler: nil)
+        }
     }
 
     private func release(_ touches: Set<UITouch>) {
@@ -64,7 +80,6 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate {
 
     static let script = """
         (() => {
-            const messageType = 'acode-native-touchend';
             // WebKit can still deliver the real pointerup shortly after the native touch end.
             const settleDelay = 100;
             const active = new Map();
@@ -75,6 +90,7 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate {
                         target: event.composedPath()[0], isPrimary: event.isPrimary,
                         clientX: event.clientX, clientY: event.clientY
                     });
+                    if (window !== top) window.webkit?.messageHandlers?.acodeTouchFrame?.postMessage(null);
                     return;
                 }
                 const pointer = active.get(event.pointerId);
@@ -96,19 +112,11 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate {
                     }));
                 }
             };
-            const receive = () => {
-                if (active.size) {
-                    const stale = [...active];
-                    setTimeout(() => cancel(stale), settleDelay);
-                }
-                for (let i = 0; i < frames.length; i++)
-                    frames[i].postMessage({type: messageType}, '*');
+            window.acodeNativeTouchEnd = () => {
+                if (!active.size) return;
+                const stale = [...active];
+                setTimeout(() => cancel(stale), settleDelay);
             };
-            window.acodeNativeTouchEnd = receive;
-            window.addEventListener('message', event => {
-                if (event.source === parent && event.data?.type === messageType)
-                    receive();
-            });
         })();
         """
 }

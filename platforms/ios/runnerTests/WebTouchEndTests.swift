@@ -21,7 +21,7 @@ final class WebTouchEndTests: XCTestCase {
         XCTAssertTrue(preview.webView.configuration.userContentController.userScripts.contains { $0.source == WebTouchEnd.script })
     }
 
-    func testNativeTouchEndCancelsOnlyUnreleasedTouchPointersIncludingFrames() async throws {
+    func testNativeTouchEndCancelsOnlyUnreleasedTouchPointersIncludingTouchedFramesUnseenByThePage() async throws {
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
         let touchEnd = WebTouchEnd(webView: view)
         view.loadHTMLString("""
@@ -36,7 +36,12 @@ final class WebTouchEndTests: XCTestCase {
                     bubbles:true,composed:true,pointerType:'touch',isPrimary:pointerId===1,pointerId,clientX:20,clientY:30}));
             </script>
             """, baseURL: nil)
-        try await waitFor(view, "typeof window.down==='function' && !!document.querySelector('iframe').contentWindow.acodeNativeTouchEnd")
+        try await waitFor(view, "typeof window.down==='function' && !!document.querySelector('iframe').contentDocument?.getElementById('frame-held')")
+        try await waitFor(view, "typeof window.acodeNativeTouchEnd==='function'", in: WebTouchEnd.world)
+        let hidden = try await view.evaluateJavaScript(
+            "typeof window.acodeNativeTouchEnd==='undefined' && typeof document.querySelector('iframe').contentWindow.acodeNativeTouchEnd==='undefined'"
+        ) as? Bool
+        XCTAssertEqual(hidden, true)
         _ = try await view.evaluateJavaScript("""
             down(document.getElementById('held'),1);
             down(document.getElementById('released'),2);
@@ -44,21 +49,28 @@ final class WebTouchEndTests: XCTestCase {
             down(document.getElementById('host').shadowRoot.getElementById('shadow-held'),3);
             const frame=document.querySelector('iframe').contentWindow;
             frame.cancels=[];
+            frame.messages=0;
+            frame.addEventListener('message',()=>frame.messages++);
             frame.document.addEventListener('pointercancel',event=>frame.cancels.push(event.target.id));
             down(frame.document.getElementById('frame-held'),4,'pointerdown',frame);
             true;
             """)
+        for _ in 0..<100 where touchEnd.touchedFrames.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(touchEnd.touchedFrames.count, 1)
         touchEnd.send()
+        XCTAssertTrue(touchEnd.touchedFrames.isEmpty)
         try await waitFor(view, "cancels.length===2 && document.querySelector('iframe').contentWindow.cancels.length===1")
         let cancels = try await view.evaluateJavaScript("cancels") as? [String]
         XCTAssertEqual(cancels, ["held", "shadow-held"])
         let frameCancels = try await view.evaluateJavaScript("document.querySelector('iframe').contentWindow.cancels") as? [String]
         XCTAssertEqual(frameCancels, ["frame-held"])
+        let frameMessages = try await view.evaluateJavaScript("document.querySelector('iframe').contentWindow.messages") as? Int
+        XCTAssertEqual(frameMessages, 0)
     }
 
-    private func waitFor(_ view: WKWebView, _ expression: String) async throws {
+    private func waitFor(_ view: WKWebView, _ expression: String, in world: WKContentWorld = .page) async throws {
         for _ in 0..<100 {
-            if (try? await view.evaluateJavaScript(expression)) as? Bool == true { return }
+            if (try? await view.callAsyncJavaScript("return \(expression)", arguments: [:], in: nil, contentWorld: world)) as? Bool == true { return }
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTFail("WebView did not settle: \(expression)")

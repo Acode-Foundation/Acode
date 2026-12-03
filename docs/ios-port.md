@@ -532,7 +532,10 @@ after 100 ms. Touches that begin after the native end are never cancelled. The
 recognizer never fails itself: a failed recognizer is not reset while WebKit's
 double-tap recognizer is pending, so it would miss the second tap of a double-tap
 on a word, which WebKit also swallows, leaving the menu hidden. The main
-and preview WebViews install it. Simulator and happy-dom tests cover stale, released,
+and preview WebViews install it. Its script runs in a private content world, so
+user pages in Preview see no global and no messages: a child frame registers
+natively when a touch pointer goes down in it, and the touch end is delivered
+only to the main frame and those registered frames. Simulator and happy-dom tests cover stale, released,
 late-released and newly started touches, Shadow DOM and frames; dragging a handle
 by hand on a physical device remains a manual check.
 

@@ -113,6 +113,30 @@ it("dispatches inside Shadow DOM and falls back to the document for removed targ
 	expect(cancels.mock.calls[0][0].target).toBe(window.document);
 });
 
+it("registers a touched child frame natively and leaves the main frame to native code", () => {
+	const register = vi.fn();
+	window.webkit = {
+		messageHandlers: { acodeTouchFrame: { postMessage: register } },
+	};
+	pointer(target, "pointerdown");
+	expect(register).not.toHaveBeenCalled();
+
+	Object.defineProperty(window, "top", { value: {}, configurable: true });
+	pointer(target, "pointerdown", { pointerType: "mouse", pointerId: 2 });
+	expect(register).not.toHaveBeenCalled();
+	pointer(target, "pointerdown", { pointerId: 3 });
+	expect(register).toHaveBeenCalledOnce();
+});
+
+it("never posts messages to the page or its frames", async () => {
+	const messages = vi.fn();
+	window.addEventListener("message", messages);
+	pointer(target, "pointerdown");
+	window.acodeNativeTouchEnd();
+	await settle();
+	expect(messages).not.toHaveBeenCalled();
+});
+
 function settle() {
 	return new Promise((resolve) => window.setTimeout(resolve, 150));
 }
