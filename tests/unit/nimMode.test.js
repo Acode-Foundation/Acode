@@ -27,11 +27,10 @@ describe("Nim mode", () => {
 	});
 
 	it("keeps adjacent block and line comments highlighted", async () => {
-		const { tokens } = await highlightNim("#[ note ]## remaining comment");
+		const source = "#[ note ]## remaining comment";
+		const { tokens } = await highlightNim(source);
 
-		expect(tokens.some(({ text }) => text === "# remaining comment")).toBe(
-			true,
-		);
+		expect(tokens.some(({ text }) => text === source)).toBe(true);
 	});
 
 	it("keeps prefixed triple-quoted strings highlighted across lines", async () => {

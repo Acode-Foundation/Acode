@@ -240,7 +240,7 @@ function normal(stream: StringStream, state: NimState) {
 	}
 
 	if (char === "{" && stream.eat(".")) {
-		pushTokenizer(state, pragma);
+		pushTokenizer(state, pragma());
 		return state.cur(stream, state);
 	}
 
@@ -258,7 +258,15 @@ function normal(stream: StringStream, state: NimState) {
 		const word = stream.current();
 		if (stream.peek() === '"') {
 			stream.next();
-			pushTokenizer(state, quotedString('"', true));
+			const tripleQuoted =
+				stream.peek() === '"' && stream.string.charAt(stream.pos + 1) === '"';
+			if (tripleQuoted) {
+				stream.next();
+				stream.next();
+				pushTokenizer(state, tripleQuotedString);
+			} else {
+				pushTokenizer(state, quotedString('"', true));
+			}
 			return "string";
 		}
 		return classifyIdentifier(word, state);
@@ -316,7 +324,12 @@ function blockComment(style: string): Tokenizer {
 			}
 
 			if (char === "]" && stream.eat("#")) {
-				stream.eat("#");
+				if (style === "docComment") {
+					if (!stream.eat("#")) {
+						stream.backUp(1);
+						continue;
+					}
+				}
 				state.commentDepth--;
 				if (state.commentDepth <= 0) {
 					state.commentDepth = 0;
@@ -370,18 +383,36 @@ const tripleQuotedString: Tokenizer = (stream, state) => {
 	return "string";
 };
 
-const pragma: Tokenizer = (stream, state) => {
-	while (true) {
-		const char = stream.next();
-		if (char == null) break;
-		if (char === "}" || (char === "." && stream.eat("}"))) {
-			popTokenizer(state);
-			break;
-		}
-	}
+function pragma(): Tokenizer {
+	let quote: string | null = null;
+	let escaped = false;
 
-	return "meta";
-};
+	return (stream, state) => {
+		while (true) {
+			const char = stream.next();
+			if (char == null) break;
+
+			if (quote) {
+				if (char === quote && !escaped) quote = null;
+				escaped = !escaped && char === "\\";
+				continue;
+			}
+
+			if (char === '"' || char === "'") {
+				quote = char;
+				escaped = false;
+				continue;
+			}
+
+			if (char === "." && stream.eat("}")) {
+				popTokenizer(state);
+				break;
+			}
+		}
+
+		return "meta";
+	};
+}
 
 function classifyIdentifier(word: string, state: NimState) {
 	const normalized = word.toLowerCase().replaceAll("_", "");
