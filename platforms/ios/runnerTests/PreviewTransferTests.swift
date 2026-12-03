@@ -77,17 +77,35 @@ final class PreviewTransferTests: BridgeTestCase {
         while responder != nil, !(responder is WebViewController) { responder = responder?.next }
         let host = try XCTUnwrap(responder as? WebViewController)
         XCTAssertNil(host.presentedViewController)
-        let browser = PreviewViewController(url: try XCTUnwrap(URL(string: origin)), theme: [:], console: false, dataStore: dataStore)
+        let url = try XCTUnwrap(URL(string: origin))
+        let browser = PreviewViewController(url: url, theme: [:], console: false, dataStore: dataStore)
         browser.consoleEnabled = false
-        let loaded = expectation(description: "Initial preview navigation finished")
+        var loaded = XCTestExpectation(description: "Initial preview navigation finished")
+        loaded.assertForOverFulfill = false
         browser.onPageFinished = { loaded.fulfill() }
         await withCheckedContinuation { continuation in host.present(browser, animated: false) { continuation.resume() } }
         addTeardownBlock { @MainActor in
             if browser.presentingViewController != nil { await self.close(browser) }
         }
-        await fulfillment(of: [loaded], timeout: 5)
-        browser.onPageFinished = nil
-        return browser
+        defer { browser.onPageFinished = nil }
+        if await XCTWaiter().fulfillment(of: [loaded], timeout: 5) == .completed { return browser }
+        // Hosted simulators occasionally stall a new web process's first load, which these
+        // tests are not about, so load once more before treating it as a failure.
+        let firstFailure = dismissNavigationError(browser)
+        loaded = XCTestExpectation(description: "Retried preview navigation finished")
+        loaded.assertForOverFulfill = false
+        browser.load(url)
+        if await XCTWaiter().fulfillment(of: [loaded], timeout: 10) == .completed { return browser }
+        let failure = dismissNavigationError(browser) ?? firstFailure ?? "no navigation error reported"
+        XCTFail("Preview never finished loading \(origin): \(failure)")
+        throw NSError(domain: "PreviewTransferTests", code: 1)
+    }
+
+    private func dismissNavigationError(_ browser: PreviewViewController) -> String? {
+        let message = browser.activeDialog?.message
+        browser.pendingDialog?()
+        browser.activeDialog?.dismiss(animated: false)
+        return message
     }
 
     private func finishNavigation(_ browser: PreviewViewController, _ navigate: () throws -> Void) async throws {

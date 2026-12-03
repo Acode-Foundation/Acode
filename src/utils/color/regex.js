@@ -246,35 +246,38 @@ export const colorRegex = {
 	},
 };
 
+const lineColorRegex = colorRegex.anyGlobal;
+
 /**
  * Select the color at current line and cursor position (CodeMirror)
- * @param {import("@codemirror/view").EditorView} [view]
+ * @param {import("@codemirror/state").EditorState} [state] Defaults to the active editor's state
  * @returns {{from:number,to:number}|null}
  */
-export function getColorRange(view = editorManager.editor) {
+export function getColorRange(state = editorManager.editor?.state) {
 	try {
-		const sel = view.state.selection.main;
+		const sel = state.selection.main;
 		const from = sel.from;
 		const to = sel.to;
 
 		// If there is a selection, validate and return it
 		if (from !== to) {
-			const text = view.state.doc.sliceString(from, to);
+			const text = state.doc.sliceString(from, to);
 			if (!isValidColor(text)) return null;
 			return { from, to };
 		}
 
 		// No selection: find color under cursor in the current line
 		const head = sel.head;
-		const line = view.state.doc.lineAt(head);
+		const line = state.doc.lineAt(head);
 		const lineText = line.text;
 		const col = head - line.from;
 
-		const regex = colorRegex.anyGlobal;
 		let match;
+		lineColorRegex.lastIndex = 0;
 
-		while ((match = regex.exec(lineText))) {
+		while ((match = lineColorRegex.exec(lineText))) {
 			const startCol = match.index + match[1].length;
+			if (startCol > col) break;
 			const endCol = startCol + match[2].length;
 
 			if (col >= startCol && col <= endCol) {

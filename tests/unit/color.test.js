@@ -1,6 +1,7 @@
+import { EditorSelection, EditorState } from "@codemirror/state";
 import Hex from "utils/color/hex";
 import Hsl from "utils/color/hsl";
-import { isValidColor } from "utils/color/regex";
+import { getColorRange, isValidColor } from "utils/color/regex";
 import Rgb from "utils/color/rgb";
 import { describe, expect, it } from "vitest";
 
@@ -99,5 +100,42 @@ describe("isValidColor", () => {
 		expect(isValidColor("")).toBe(false);
 		expect(isValidColor("rgb(300, 0, 0)")).toBe(false);
 		expect(isValidColor("#gg0000")).toBe(false);
+	});
+});
+
+describe("getColorRange", () => {
+	const stateWith = (doc, selection) => EditorState.create({ doc, selection });
+
+	it("returns a selection only when it is a colour", () => {
+		expect(
+			getColorRange(stateWith("color: #ff0000;", EditorSelection.range(7, 14))),
+		).toEqual({ from: 7, to: 14 });
+		expect(
+			getColorRange(stateWith("function test", EditorSelection.range(0, 8))),
+		).toBeNull();
+	});
+
+	it("starts each lookup from the line start and ignores colours after the caret", () => {
+		const line = "a { color: red; background: #123456; border-color: blue; }";
+		expect(getColorRange(stateWith(line, EditorSelection.cursor(31)))).toEqual({
+			from: 28,
+			to: 35,
+		});
+		expect(getColorRange(stateWith(line, EditorSelection.cursor(12)))).toEqual({
+			from: 11,
+			to: 14,
+		});
+		expect(
+			getColorRange(stateWith(line, EditorSelection.cursor(20))),
+		).toBeNull();
+	});
+
+	it("finds the colour under a caret in the given editor state", () => {
+		expect(
+			getColorRange(stateWith("a { color: red; }", EditorSelection.cursor(12))),
+		).toEqual({ from: 11, to: 14 });
+		expect(
+			getColorRange(stateWith("plain text", EditorSelection.cursor(3))),
+		).toBeNull();
 	});
 });

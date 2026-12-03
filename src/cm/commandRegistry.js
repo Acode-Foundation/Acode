@@ -1353,7 +1353,14 @@ function copyCommand(view) {
 	});
 	const textToCopy = texts.join("\n");
 	Bridge.clipboard.copy(textToCopy);
+	notifyCopied();
 	return true;
+}
+
+// Android shows its own clipboard confirmation; iOS shows nothing.
+function notifyCopied() {
+	if (!platform.isIOS) return;
+	toast(globalThis.strings?.["copied to clipboard"] || "Copied to clipboard");
 }
 
 function cutCommand(view) {
@@ -1374,6 +1381,7 @@ function cutCommand(view) {
 		changes.push({ from: range.from, to: range.to, insert: "" });
 	});
 	Bridge.clipboard.copy(segments.join("\n"));
+	notifyCopied();
 	resolvedView.dispatch({
 		changes,
 		selection: EditorSelection.single(

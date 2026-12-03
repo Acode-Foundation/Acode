@@ -523,6 +523,41 @@ long-press/right-click menu presentation and third-party keyboard suggestions
 still need manual checks; calling UIKit's edit interaction programmatically did
 not reproduce normal menu presentation in the simulator.
 
+When a native gesture claims a touch, such as dragging a text selection handle,
+WebKit delivers `pointerdown` but never `pointerup` or `pointercancel`, which left
+the editor's selection menu hidden until the next touch. `WebTouchEnd` observes
+touches natively without preventing or delaying any gesture; when every finger
+lifts, pages and their frames get a `pointercancel` for touch pointers still held
+after 100 ms. Touches that begin after the native end are never cancelled. The
+recognizer never fails itself: a failed recognizer is not reset while WebKit's
+double-tap recognizer is pending, so it would miss the second tap of a double-tap
+on a word, which WebKit also swallows, leaving the menu hidden. The main
+and preview WebViews install it. Its script runs in a private content world, so
+user pages in Preview see no global and no messages: a child frame registers
+natively when a touch pointer goes down in it, and the touch end is delivered
+only to the main frame and those registered frames. Simulator and happy-dom tests cover stale, released,
+late-released and newly started touches, Shadow DOM and frames; dragging a handle
+by hand on a physical device remains a manual check.
+
+Selection menu buttons work around three more WebKit touch behaviours, all seen
+in device logs. A touch press runs its action on that touch's `touchend`, which
+normally arrives in the same millisecond as `pointerup`, so there is no visible delay. Removing
+the menu on `pointerup` dropped the `touchend` and let WebKit place the caret
+under the finger. If no `touchend` arrives, the action runs 100 ms after
+`pointerup`. When WebKit claims a tap and sends only an emulated `mousedown`,
+that `mousedown` activates the button, even when it arrives after the press was
+cancelled, as `WebTouchEnd` does 100 ms after the touch ends. A new press first
+runs a released press that is still waiting for its `touchend`. WebKit's native text tap can also clear or
+move the selection behind a menu press with no page event, so the menu restores
+the selection it saw when the press began, unless a menu action or a document
+edit changed it. The restore window starts at `pointerdown`, is capped at 1.5 s,
+lasts 350 ms after release, and is dropped by any tap outside the menu or a key
+press in the editor. A press cancelled before release pauses it; a late emulated
+`mousedown` within the 1.5 s cap resumes it and restores the selection, and
+otherwise it ends unused. Presses from a secondary pointer still activate buttons, because WebKit
+keeps reporting taps as secondary after some double-taps on a word even with
+`WebTouchEnd` installed. A second press while one is already held is ignored.
+
 The account API uses an iOS-only fetch/XHR URL adapter because the app's custom
 scheme has an opaque browser origin. The native handler restricts requests to
 the Acode API origin, retains TLS verification, honors credential omission and

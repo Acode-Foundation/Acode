@@ -1,5 +1,6 @@
 import { focusEditorIfEditable } from "cm/editorReadOnly";
 import appSettings from "lib/settings";
+import { getColorRange } from "utils/color/regex";
 
 const exec = (command) => {
 	const { editor } = editorManager;
@@ -146,13 +147,14 @@ export default function selectionMenu(options = {}) {
 				true,
 				{ id: "share", label: getLabel("share", "Share") },
 			),
-		item(
-			() => acode.exec("insert-color", view),
-			<span className="icon color_lenspalette"></span>,
-			"all",
-			false,
-			{ id: "insert-color", label: getLabel("insert color", "Insert color") },
-		),
+		getColorRange(view?.state) &&
+			item(
+				() => acode.exec("insert-color", view),
+				<span className="icon color_lenspalette"></span>,
+				"all",
+				false,
+				{ id: "insert-color", label: getLabel("insert color", "Insert color") },
+			),
 		codeActionsAvailable &&
 			item(
 				() => showCodeActions(),

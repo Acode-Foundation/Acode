@@ -27,11 +27,11 @@ final class SystemService: BaseService {
             case "http-stream-start", "http-stream-cancel", "http-stream-ack": streams.exec(action: action, args: args, callback: callback)
             case "get-available-encodings": callback.success(FileContents.availableEncodings())
             case "encode":
-                guard let text = args[safe: 0] as? String, let data = text.data(using: try FileContents.encoding(args[safe: 1] as? String ?? "UTF-8")) else { throw FileFailure(5) }
-                callback.successBinary(data)
+                guard let text = args[safe: 0] as? String else { throw FileFailure(5) }
+                callback.successBinary(try FileContents.encode(text, as: args[safe: 1] as? String ?? "UTF-8"))
             case "decode":
-                guard let encoded = args[safe: 0] as? String, let data = Data(base64Encoded: encoded), let text = String(data: data, encoding: try FileContents.encoding(args[safe: 1] as? String ?? "UTF-8")) else { throw FileFailure(5) }
-                callback.success(text)
+                guard let encoded = args[safe: 0] as? String, let data = Data(base64Encoded: encoded) else { throw FileFailure(5) }
+                callback.success(try FileContents.decode(data, as: args[safe: 1] as? String ?? "UTF-8"))
             case "getInstaller": callback.success("appstore")
             case "getRewardStatus": callback.success(try rewards.getRewardStatus())
             case "get-android-version": callback.success(0)

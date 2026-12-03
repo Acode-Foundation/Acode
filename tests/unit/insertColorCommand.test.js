@@ -27,13 +27,14 @@ it("uses the active editor when no view is given", async () => {
 });
 
 it("passes the menu's view to insert-color", () => {
-	const view = pane("", 0);
+	const view = pane("a { color: red; }", 12);
 	const exec = vi.fn();
 	const { default: selectionMenu } = loadSourceModule(
 		"src/lib/selectionMenu.js",
 		{
 			"cm/editorReadOnly": {},
 			"lib/settings": { __esModule: true, default: { get() {} } },
+			"utils/color/regex": colorRegex,
 		},
 		{ acode: { exec }, tag: () => ({}) },
 	);
