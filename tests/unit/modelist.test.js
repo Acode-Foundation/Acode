@@ -1,7 +1,4 @@
-import {
-	defaultHighlightStyle,
-	ensureSyntaxTree,
-} from "@codemirror/language";
+import { defaultHighlightStyle, ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { highlightTree } from "@lezer/highlight";
 import { afterEach, describe, expect, it } from "vitest";

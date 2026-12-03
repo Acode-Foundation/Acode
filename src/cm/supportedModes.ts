@@ -305,6 +305,12 @@ for (const lang of languages as readonly LanguageDescription[]) {
 	}
 }
 
+// Nim isn't bundled in @codemirror/language-data, so register it explicitly.
+addMode("nim", "nim|nims|nimble", "Nim", async () => {
+	const { nim } = await import("./modes/nim");
+	return nim();
+});
+
 // Luau isn't bundled in @codemirror/language-data, so register it explicitly.
 addMode("Luau", "luau", "Luau", async () => {
 	const { luau } = await import("./modes/luau");
