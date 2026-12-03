@@ -188,7 +188,13 @@ export default class CursorController {
 	};
 
 	#onEnd = (event) => {
-		if (event.pointerId === this.#gesture?.pointerId) this.#finish();
+		const gesture = this.#gesture;
+		if (event.pointerId !== gesture?.pointerId) return;
+		if (event.type === "pointerup" && gesture.dirty && !gesture.holdTimer) {
+			gesture.dirty = false;
+			this.#step(gesture);
+		}
+		this.#finish();
 	};
 
 	#finish() {
