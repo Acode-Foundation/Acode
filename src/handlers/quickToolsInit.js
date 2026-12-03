@@ -1,5 +1,6 @@
 import { redoDepth, undoDepth } from "@codemirror/commands";
 import { focusEditorIfEditable } from "cm/editorReadOnly";
+import CursorController from "components/cursorController";
 import quickTools from "components/quickTools";
 import { description } from "components/quickTools/items";
 import { hideTooltip, showTooltip } from "components/tooltip";
@@ -172,6 +173,7 @@ export default function init() {
 	});
 
 	root.append($footer);
+	new CursorController().mount($footer);
 	if (appSettings.value.floatingButton) {
 		root.appendOuter($toggler);
 	}

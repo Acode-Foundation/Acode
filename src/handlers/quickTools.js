@@ -1298,7 +1298,7 @@ function getInput() {
 	return input || editorManager.editor.contentDOM;
 }
 
-function setQuicktoolsUsed() {
+export function setQuicktoolsUsed() {
 	clearTimeout(quickToolUsedTimeout);
 	quickToolUsed = true;
 	quickToolUsedTimeout = setTimeout(() => {

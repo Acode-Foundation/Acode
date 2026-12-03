@@ -932,5 +932,9 @@
 	"store network error": "No se pudo conectar con la tienda. Revisa tu conexión a internet e inténtalo de nuevo.",
 	"store error code": "La solicitud a la tienda falló (código {code}). Inténtalo de nuevo.",
 	"sponsor confirmation pending": "Tu patrocinio está registrado. La confirmación de la tienda sigue pendiente. Acode lo volverá a intentar cuando regreses a la aplicación o vuelvas a abrir la sección de Patrocinio. No se te cobrará de nuevo.",
-	"sponsor recovery failed": "No se pudo recuperar el patrocinio. Inténtalo de nuevo."
+	"sponsor recovery failed": "No se pudo recuperar el patrocinio. Inténtalo de nuevo.",
+	"cursor controller": "Cursor controller",
+	"cursor controller haptics": "Cursor controller haptics",
+	"settings-info-app-cursor-controller": "Show a pointing-stick knob between the Quick Tools rows. Drag it to move the caret exactly with your finger; hold it still first to select text.",
+	"settings-info-app-cursor-controller-haptics": "Feel a tick each time the cursor controller moves the caret. Also follows Vibrate on tap and the system touch feedback setting."
 }
