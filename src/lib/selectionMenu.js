@@ -98,7 +98,11 @@ const showLspActions = async () => {
 const items = [];
 
 export default function selectionMenu(options = {}) {
-	const { codeActionsAvailable = true, lspActionsAvailable = true } = options;
+	const {
+		view,
+		codeActionsAvailable = true,
+		lspActionsAvailable = true,
+	} = options;
 	return [
 		item(
 			() => exec("copy"),
@@ -143,7 +147,7 @@ export default function selectionMenu(options = {}) {
 				{ id: "share", label: getLabel("share", "Share") },
 			),
 		item(
-			(color) => acode.exec("insert-color", color),
+			() => acode.exec("insert-color", view),
 			<span className="icon color_lenspalette"></span>,
 			"all",
 			false,
