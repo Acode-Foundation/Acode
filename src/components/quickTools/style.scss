@@ -66,7 +66,7 @@
         flex: 1 1 0;
 
         + .section {
-          border-left: solid 1px rgba(255, 255, 255, 0.15);
+          border-left: solid 1px var(--border-color);
         }
       }
     }
