@@ -43,6 +43,12 @@ describe("Hex", () => {
 		expect(rgb).toBeInstanceOf(Rgb);
 		expect([rgb.r, rgb.g, rgb.b, rgb.a]).toEqual([10, 20, 30, 40]);
 	});
+
+	it("rounds fractional alpha when converting from Rgb", () => {
+		const hex = Hex.fromRgb(new Rgb(255, 0, 0, 0.5));
+		expect(hex.a).toBe(128);
+		expect(hex.toString()).toBe("#FF000080");
+	});
 });
 
 describe("Hsl", () => {
