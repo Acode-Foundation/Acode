@@ -30,6 +30,32 @@ describe("search in files regex restarts", () => {
 		expect(context.sendMessage).not.toHaveBeenCalled();
 	});
 
+	it("finds regex matches in unopened indexed project files", async () => {
+		const url = "file:///workspace/unopened.js";
+		const matches = [];
+		const context = createSearchContext(
+			{ regExp: true, search: "needle" },
+			{
+				indexedEntries: [
+					{
+						url,
+						name: "unopened.js",
+						path: "unopened.js",
+						isDirectory: false,
+					},
+				],
+				fileContents: { [url]: "first line\nneedle\nlast line" },
+				matches,
+			},
+		);
+
+		await vm.runInContext("searchAll()", context);
+
+		expect(context.sendNativeSearch).not.toHaveBeenCalled();
+		expect(context.sendMessage).toHaveBeenCalledTimes(1);
+		expect(matches).toEqual([url]);
+	});
+
 	it("replaces regex matches through restartable workers", async () => {
 		const context = createReplaceContext({
 			search: String.raw`([^\n]+){400}`,
@@ -46,15 +72,29 @@ describe("search in files regex restarts", () => {
 	});
 });
 
-function createSearchContext(options) {
+function createSearchContext(
+	options,
+	{ indexedEntries = [], fileContents = {}, matches = [] } = {},
+) {
 	const context = vm.createContext({
-		$search: { value: "([^\\n]+){400}" },
+		$search: { value: options.search || "([^\\n]+){400}" },
 		getOptions: () => options,
 		toRegex: (value) => new RegExp(value, "g"),
 		searchVersion: 1,
 		waitForFileListIfReady: vi.fn(async () => {}),
 		addEvents: vi.fn(),
-		files: vi.fn(() => [{ url: "file:///workspace/a.js" }]),
+		files: vi.fn(() => []),
+		fileIndex: {
+			query: vi.fn(async ({ cursor = 0, limit = 1000 }) => {
+				const entries = indexedEntries.slice(cursor, cursor + limit);
+				const nextCursor = cursor + entries.length;
+				const hasMore = nextCursor < indexedEntries.length;
+				return { entries, cursor: hasMore ? nextCursor : null, hasMore };
+			}),
+		},
+		Tree: {
+			fromJSON: (entry) => ({ ...entry, toJSON: () => entry }),
+		},
 		helpers: { isBinary: () => false },
 		addedFolder: [{ url: "file:///workspace", listFiles: true }],
 		editorManager: { files: [] },
@@ -69,7 +109,12 @@ function createSearchContext(options) {
 		fileNames: [],
 		supportsNativeSearch: () => true,
 		sendNativeSearch: vi.fn(),
-		sendMessage: vi.fn(),
+		sendMessage: vi.fn((action, searchedFiles, search) => {
+			for (const file of searchedFiles) {
+				const regex = new RegExp(search.source, search.flags);
+				if (regex.test(fileContents[file.url] || "")) matches.push(file.url);
+			}
+		}),
 	});
 	vm.runInContext(
 		source.slice(
