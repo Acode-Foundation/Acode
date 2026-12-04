@@ -26,7 +26,11 @@ function createReplaceAll({ search, replace, native = false }) {
 		source.slice(
 			source.indexOf("async function replaceAll()"),
 			source.indexOf("function sendMessage("),
-		),
+		) +
+			source.slice(
+				source.indexOf("function canSearchNatively"),
+				source.indexOf("function cancelNativeSearch"),
+			),
 		context,
 	);
 	return context;

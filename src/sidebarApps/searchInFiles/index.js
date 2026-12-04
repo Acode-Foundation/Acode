@@ -657,11 +657,11 @@ async function searchAll() {
 	const nativeRoots = addedFolder
 		.filter(({ listFiles }) => listFiles)
 		.map(({ url }) => url)
-		.filter((url) => supportsNativeSearch(url));
+		.filter((url) => canSearchNatively(url, options));
 	const nativeOpenFiles = [];
 	editorManager.files.forEach((file) => {
 		if (!file.uri || helpers.isBinary(file.uri)) return;
-		if (supportsNativeSearch(file.uri)) {
+		if (canSearchNatively(file.uri, options)) {
 			nativeOpenFiles.push(new Tree(file.name, file.uri, false));
 			return;
 		}
@@ -685,7 +685,7 @@ async function searchAll() {
 	currentSearchRegex = regex;
 	searchResult.setGhostText(strings["searching..."], { row: 0, column: 0 });
 	const workerFiles = filesToSearch.filter(
-		(file) => !supportsNativeSearch(file.url),
+		(file) => !canSearchNatively(file.url, options),
 	);
 	activeSearchTasks = 0;
 	if (nativeRoots.length || nativeOpenFiles.length) {
@@ -739,6 +739,10 @@ function supportsNativeSearch(url = "") {
 		typeof sdcard.workspaceSearch === "function" &&
 		(/^file:/.test(url) || /^content:/.test(url))
 	);
+}
+
+function canSearchNatively(url, options) {
+	return !options.regExp && supportsNativeSearch(url);
 }
 
 function cancelNativeSearch() {
@@ -943,10 +947,10 @@ async function replaceAll() {
 	replacing = true;
 	activeReplaceTasks = 0;
 	const nativeFiles = filesSearched.filter((file) =>
-		supportsNativeSearch(file.url),
+		canSearchNatively(file.url, options),
 	);
 	const workerFiles = filesSearched.filter(
-		(file) => !supportsNativeSearch(file.url),
+		(file) => !canSearchNatively(file.url, options),
 	);
 	if (nativeFiles.length) {
 		activeReplaceTasks += 1;

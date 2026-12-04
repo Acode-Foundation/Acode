@@ -75,7 +75,11 @@ function createSearchContext(options) {
 		source.slice(
 			source.indexOf("async function searchAll()"),
 			source.indexOf("async function readSearchFileContent"),
-		),
+		) +
+			source.slice(
+				source.indexOf("function canSearchNatively"),
+				source.indexOf("function cancelNativeSearch"),
+			),
 		context,
 	);
 	return context;
@@ -100,7 +104,11 @@ function createReplaceContext({ search, replace, regExp, native }) {
 		source.slice(
 			source.indexOf("async function replaceAll()"),
 			source.indexOf("function sendMessage("),
-		),
+		) +
+			source.slice(
+				source.indexOf("function canSearchNatively"),
+				source.indexOf("function cancelNativeSearch"),
+			),
 		context,
 	);
 	return context;
