@@ -54,8 +54,8 @@ export default function Contextmenu(content, options) {
 		},
 		style: {
 			top: options.top || "auto",
-			left: options.left || "auto",
-			right: options.right || "auto",
+			left: options.left ? insetOffset(options.left, "left") : "auto",
+			right: options.right ? insetOffset(options.right, "right") : "auto",
 			bottom: options.bottom || "auto",
 			transformOrigin: options.transformOrigin,
 		},
@@ -309,4 +309,15 @@ export default function Contextmenu(content, options) {
 	$el.onhide = options.onhide || (() => {});
 
 	return $el;
+}
+
+/**
+ * Offsets an edge-anchored position by the safe area on that side.
+ * @param {string|number} offset
+ * @param {"left"|"right"} side
+ * @returns {string}
+ */
+function insetOffset(offset, side) {
+	const length = Number(offset) === 0 ? "0px" : offset;
+	return `calc(${length} + var(--safe-area-${side}))`;
 }

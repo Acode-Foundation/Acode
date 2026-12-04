@@ -88,6 +88,7 @@ final class AdsBridgeTests: BridgeTestCase {
         let (controller, plugin) = try await host()
         controller.view.layoutIfNeeded()
         let initial = controller.webView.frame.height
+        let homeIndicator = controller.view.safeAreaInsets.bottom
         let top = try banner(plugin, id: "top", position: "top")
         let bottom = try banner(plugin, id: "bottom", position: "bottom")
         defer {
@@ -95,14 +96,14 @@ final class AdsBridgeTests: BridgeTestCase {
         }
         top.show(context(plugin, id: top.id))
         bottom.show(context(plugin, id: bottom.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 100, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, initial - 100 - homeIndicator, accuracy: 1)
         let topView = try XCTUnwrap(top.bannerView)
         let bottomView = try XCTUnwrap(bottom.bannerView)
         XCTAssertLessThan(topView.frame.minY, bottomView.frame.minY)
         top.show(context(plugin, id: top.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 100, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, initial - 100 - homeIndicator, accuracy: 1)
         top.hide(context(plugin, id: top.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 50, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, initial - 50 - homeIndicator, accuracy: 1)
         bottom.destroy()
         XCTAssertNil(bottomView.superview)
         XCTAssertEqual(controller.webView.frame.height, initial, accuracy: 1)
@@ -177,10 +178,7 @@ final class AdsBridgeTests: BridgeTestCase {
     }
 
     func host() async throws -> (WebViewController, AMBPlugin) {
-        let webView = try await appWebView()
-        var responder: UIResponder? = webView
-        while responder != nil, !(responder is WebViewController) { responder = responder?.next }
-        let controller = try XCTUnwrap(responder as? WebViewController)
+        let controller = try webViewController(for: try await appWebView())
         return (controller, try XCTUnwrap(controller.bridge.adsService))
     }
 

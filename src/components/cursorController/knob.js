@@ -2,12 +2,12 @@ import quickTools from "components/quickTools";
 
 const MAX_LEAN_PX = 3;
 const LEAN_REACH_PX = 20;
-const KNOB_RADIUS_PX = 10;
 const BUMP_MS = 220;
 
 /**
- * The cursor knob dot, centered on the seam between the Quick Tools
- * rows. It floats over the rows, so the Quick Tools layout is untouched.
+ * The cursor knob dot, centered on the seam between the Quick Tools rows,
+ * or on the top edge of a single row. It floats over the rows, so the
+ * Quick Tools layout is untouched.
  */
 export default class CursorKnob {
 	#element = <span className="cursor-knob hidden" aria-hidden="true"></span>;
@@ -21,7 +21,6 @@ export default class CursorKnob {
 
 	mount($footer) {
 		this.#footer = $footer;
-		root.appendOuter(this.#element);
 	}
 
 	place(visible) {
@@ -74,24 +73,29 @@ export default class CursorKnob {
 		if (!rows.length) return null;
 
 		const rootRect = root.getBoundingClientRect();
-		const footerRect = $footer.getBoundingClientRect();
 		const firstRect = rows[0].getBoundingClientRect();
-		const y =
-			rows.length > 1 ? firstRect.bottom : firstRect.top + KNOB_RADIUS_PX;
+		const y = rows.length > 1 ? firstRect.bottom : firstRect.top;
 		return {
-			x: footerRect.left + footerRect.width / 2 - rootRect.left,
+			x: firstRect.left + firstRect.width / 2 - rootRect.left,
 			bottom: rootRect.bottom - y,
 			rows: rows.length,
 		};
 	}
 
 	#apply(layout) {
-		this.#element.classList.toggle("hidden", !layout);
-		if (!layout) return;
-		const { style, dataset } = this.#element;
-		style.left = `${layout.x}px`;
-		style.bottom = `${layout.bottom}px`;
-		dataset.rows = String(layout.rows);
+		const $knob = this.#element;
+		if (layout) {
+			const { style, dataset } = $knob;
+			style.left = `${layout.x}px`;
+			style.bottom = `${layout.bottom}px`;
+			dataset.rows = String(layout.rows);
+			// Unplaced, the knob hangs below #root and makes it scroll under the Quick Tools.
+			if (!$knob.isConnected) {
+				root.appendOuter($knob);
+				void $knob.offsetWidth;
+			}
+		}
+		$knob.classList.toggle("hidden", !layout);
 	}
 }
 

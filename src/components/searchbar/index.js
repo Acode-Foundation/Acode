@@ -21,6 +21,7 @@ function searchBar(
 	let hideOnBlur = true;
 	let timeout = null;
 	let closed = false;
+	const searchClones = new Map();
 	const $searchInput = Ref();
 	/**@type {HTMLDivElement} */
 	const $container = (
@@ -72,6 +73,7 @@ function searchBar(
 			console.error("Search close callback failed:", error);
 		}
 
+		releaseSearchClones();
 		$list.content = children;
 		$container.classList.add("hide");
 		setTimeout(() => {
@@ -138,6 +140,7 @@ function searchBar(
 	 * @returns {HTMLElement[]}
 	 */
 	function buildSearchContent(result, val) {
+		releaseSearchClones();
 		if (!val || !result.length) return result;
 
 		const groupedSections = [];
@@ -206,6 +209,14 @@ function searchBar(
 	 */
 	function cloneSearchItem($item) {
 		const $clone = $item.cloneNode(true);
+		const syncDisabled = () => {
+			$clone.className = $item.className;
+			$clone.setAttribute("aria-disabled", $item.getAttribute("aria-disabled"));
+		};
+		$item.addEventListener("settings-item-disabled-change", syncDisabled);
+		searchClones.set($clone, () =>
+			$item.removeEventListener("settings-item-disabled-change", syncDisabled),
+		);
 		syncCheckboxState($clone, $item);
 		$clone.addEventListener("click", (event) => {
 			// The clone is only a proxy for the backing settings item. In
@@ -225,6 +236,14 @@ function searchBar(
 			$item.click();
 		});
 		return $clone;
+	}
+
+	/**
+	 * Stop following the backing items of the previous results.
+	 */
+	function releaseSearchClones() {
+		for (const release of searchClones.values()) release();
+		searchClones.clear();
 	}
 
 	/**

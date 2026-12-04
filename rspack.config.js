@@ -205,7 +205,19 @@ module.exports = (env, options) => {
       new StripSourceMapCommentsPlugin(),
       new rspack.CopyRspackPlugin({
         patterns: [
-          { from: 'src/index.html', to: 'index.html' },
+          {
+            from: 'src/index.html',
+            to: 'index.html',
+            // iOS lets the home indicator overlay the web view; env(safe-area-inset-*) is 0 without cover.
+            ...(platform === 'ios' && {
+              transform: (content) => {
+                const html = content.toString();
+                const viewport = /(<meta name="viewport" content="[^"]*)"/;
+                if (!viewport.test(html)) throw new Error('src/index.html needs a viewport meta for viewport-fit=cover');
+                return html.replace(viewport, '$1, viewport-fit=cover"');
+              },
+            }),
+          },
           { from: 'src/res/logo.svg', to: 'logo.svg' },
           { from: 'src/res/favicon.ico', to: 'favicon.ico' },
           { from: 'src/res/icons/*.svg', to: 'icons/[name][ext]' },

@@ -28,6 +28,12 @@ class BridgeTestCase: XCTestCase {
         throw NSError(domain: "AcodeTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "App WebView not mounted"])
     }
 
+    func webViewController(for webView: WKWebView) throws -> WebViewController {
+        var responder: UIResponder? = webView
+        while responder != nil, !(responder is WebViewController) { responder = responder?.next }
+        return try XCTUnwrap(responder as? WebViewController)
+    }
+
     func editorWebView() async throws -> WKWebView {
         let webView = try await appWebView()
         for _ in 0..<150 {

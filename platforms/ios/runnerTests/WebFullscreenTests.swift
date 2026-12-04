@@ -55,16 +55,16 @@ final class WebFullscreenTests: BridgeTestCase {
             """, arguments: [:], in: nil, contentWorld: .page) as? Bool
         XCTAssertEqual(result, true)
         XCTAssertTrue(webView.superview === parent)
-        let controller = try controller(for: webView)
+        let controller = try webViewController(for: webView)
         XCTAssertFalse(controller.fullscreen.isFullscreen)
         XCTAssertNil(controller.fullscreen.requestedOrientation)
         XCTAssertEqual(webView.fullscreenState, .notInFullscreen)
-        XCTAssertEqual(webView.frame.width, controller.view.safeAreaLayoutGuide.layoutFrame.width, accuracy: 1)
+        XCTAssertEqual(webView.frame.width, controller.view.bounds.width, accuracy: 1)
     }
 
     func testNavigationRestoresNativeFullscreenAndStatusBarPreference() async throws {
         let webView = try await editorWebView()
-        let controller = try controller(for: webView)
+        let controller = try webViewController(for: webView)
         let hidden = controller.statusBarHidden
         controller.statusBarHidden = true
         defer { controller.statusBarHidden = hidden; controller.setThemeType(controller.themeType) }
@@ -85,7 +85,7 @@ final class WebFullscreenTests: BridgeTestCase {
 
     func testBackControlsRouteToHandlerAndRestoreDefaultExitAfterRelease() async throws {
         let webView = try await editorWebView()
-        let controller = try controller(for: webView)
+        let controller = try webViewController(for: webView)
         let button = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "fullscreen-back" })
         let gesture = try XCTUnwrap(controller.view.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first)
         XCTAssertTrue(button.isHidden)
@@ -134,7 +134,7 @@ final class WebFullscreenTests: BridgeTestCase {
 
     func testBackFailureCannotExitANewerFullscreenOwner() async throws {
         let webView = try await editorWebView()
-        let controller = try controller(for: webView)
+        let controller = try webViewController(for: webView)
         _ = try await webView.callAsyncJavaScript("""
             await document.body.requestFullscreen();
             await acode.require('fullscreen').setBackHandler(()=>{throw Error('fixture');});
@@ -193,11 +193,5 @@ final class WebFullscreenTests: BridgeTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTFail("Fullscreen did not reach: " + expression)
-    }
-
-    private func controller(for webView: WKWebView) throws -> WebViewController {
-        var responder: UIResponder? = webView
-        while responder != nil, !(responder is WebViewController) { responder = responder?.next }
-        return try XCTUnwrap(responder as? WebViewController)
     }
 }
