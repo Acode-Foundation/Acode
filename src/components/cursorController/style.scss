@@ -51,8 +51,15 @@
     border-radius: 50%;
   }
 
-  &[data-rows="1"]::after {
-    top: 0;
+  // A single row's knob straddles the row's top edge; only its lower half takes touches,
+  // so taps on the editor just above the Quick Tools still reach it.
+  &[data-rows="1"] {
+    pointer-events: none;
+
+    &::after {
+      top: 50%;
+      pointer-events: auto;
+    }
   }
 
   &.hidden {
@@ -62,6 +69,10 @@
     transition:
       opacity 140ms ease,
       scale 140ms ease-in;
+
+    &::after {
+      pointer-events: none;
+    }
   }
 
   &.active {

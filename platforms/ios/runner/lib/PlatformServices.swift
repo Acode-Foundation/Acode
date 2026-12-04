@@ -57,7 +57,6 @@ final class SystemBarService: BaseService {
             switch action {
             case "setStatusBarVisible":
                 controller.statusBarHidden = !(args[safe: 0] as? Bool ?? true)
-                controller.setNeedsStatusBarAppearanceUpdate()
             case "setStatusBarBackgroundColor":
                 if args.count >= 3 {
                     let color = UIColor(red: (args[0] as? Double ?? 0) / 255, green: (args[1] as? Double ?? 0) / 255, blue: (args[2] as? Double ?? 0) / 255, alpha: args[safe: 3] as? Double ?? 1)

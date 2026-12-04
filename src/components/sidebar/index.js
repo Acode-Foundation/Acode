@@ -10,6 +10,7 @@ import config from "lib/config";
 import customTab from "lib/customTab";
 import platform from "lib/platform";
 import helpers from "utils/helpers";
+import safeAreaInsets from "utils/safeAreaInsets";
 import Url from "utils/Url";
 
 /**
@@ -47,7 +48,7 @@ function create($container, $toggler) {
 	const userContextMenu = Ref();
 
 	$container = $container || app;
-	let mode = innerWidth > 750 ? "tab" : "phone";
+	let mode = sidebarMode(innerWidth);
 	let width = +(localStorage.sideBarWidth || MIN_WIDTH);
 
 	const eventOptions = { passive: false };
@@ -365,7 +366,7 @@ function create($container, $toggler) {
 
 			innerWidth = currentWidth;
 			$el.classList.remove(mode);
-			mode = innerWidth > 750 ? "tab" : "phone";
+			mode = sidebarMode(innerWidth);
 			$el.classList.add(mode);
 
 			let shouldShow = false;
@@ -785,4 +786,14 @@ export default Sidebar;
  */
 export function preventSlide(test) {
 	preventSlideTests.push(test);
+}
+
+/**
+ * Docks the sidebar only when the width beside the side cutouts allows it.
+ * @param {number} width
+ * @returns {"tab"|"phone"}
+ */
+function sidebarMode(width) {
+	const { left, right } = safeAreaInsets();
+	return width - left - right > 750 ? "tab" : "phone";
 }

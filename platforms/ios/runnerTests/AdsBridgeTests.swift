@@ -88,7 +88,6 @@ final class AdsBridgeTests: BridgeTestCase {
         let (controller, plugin) = try await host()
         controller.view.layoutIfNeeded()
         let initial = controller.webView.frame.height
-        let homeIndicator = controller.view.safeAreaInsets.bottom
         let top = try banner(plugin, id: "top", position: "top")
         let bottom = try banner(plugin, id: "bottom", position: "bottom")
         defer {
@@ -96,14 +95,14 @@ final class AdsBridgeTests: BridgeTestCase {
         }
         top.show(context(plugin, id: top.id))
         bottom.show(context(plugin, id: bottom.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 100 - homeIndicator, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, editorHeight(controller, top: 50, bottom: 50), accuracy: 1)
         let topView = try XCTUnwrap(top.bannerView)
         let bottomView = try XCTUnwrap(bottom.bannerView)
         XCTAssertLessThan(topView.frame.minY, bottomView.frame.minY)
         top.show(context(plugin, id: top.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 100 - homeIndicator, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, editorHeight(controller, top: 50, bottom: 50), accuracy: 1)
         top.hide(context(plugin, id: top.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 50 - homeIndicator, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, editorHeight(controller, bottom: 50), accuracy: 1)
         bottom.destroy()
         XCTAssertNil(bottomView.superview)
         XCTAssertEqual(controller.webView.frame.height, initial, accuracy: 1)
@@ -196,6 +195,13 @@ final class AdsBridgeTests: BridgeTestCase {
         ad.load(ctx)
         if loaded { ad.bannerViewDidReceiveAd(try XCTUnwrap(ad.bannerView)) }
         return ad
+    }
+
+    func editorHeight(_ controller: WebViewController, top: CGFloat = 0, bottom: CGFloat = 0) -> CGFloat {
+        let view: UIView = controller.view
+        let resting = view.bounds.maxY - (bottom > 0 ? bottom + view.safeAreaInsets.bottom : 0)
+        let keyboard = controller.keyboardAvoidingGuide.layoutFrame.maxY - bottom
+        return min(resting, keyboard) - controller.systemTopInset - top
     }
 }
 

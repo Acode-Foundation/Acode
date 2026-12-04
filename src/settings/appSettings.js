@@ -532,6 +532,7 @@ export default function otherSettings() {
 					helpers.error(error);
 					loader.destroy();
 				}
+				break;
 			}
 
 			case "rememberFiles":

@@ -194,6 +194,7 @@ export default function settingsPage(
 
 			$item.hidden = !visible;
 			$item.setAttribute("aria-hidden", String(!visible));
+			$item.dispatchEvent(new CustomEvent("settings-item-state-change"));
 			if ($item.hidden && document.activeElement === $item) {
 				$list.focus();
 			}
@@ -208,7 +209,7 @@ export default function settingsPage(
 			const $item = state.itemElements.get(key);
 			if (!$item) return false;
 
-			setDisabled($item, disabled);
+			setDisabled($item, disabled === true);
 			return true;
 		},
 		/**
@@ -862,7 +863,7 @@ function getSubtitleText(item, useInfoAsDescription) {
 function setDisabled($item, disabled) {
 	$item.classList.toggle("disabled", disabled);
 	$item.setAttribute("aria-disabled", String(disabled));
-	$item.dispatchEvent(new CustomEvent("settings-item-disabled-change"));
+	$item.dispatchEvent(new CustomEvent("settings-item-state-change"));
 }
 
 /**

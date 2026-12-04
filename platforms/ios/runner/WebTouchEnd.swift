@@ -6,6 +6,9 @@ import WebKit
 /// pointercancel. This watches touches natively and, when the touch sequence ends,
 /// cancels any touch pointer the page still believes is down.
 /// The script runs in its own content world so user pages in Preview never see it.
+/// It watches from the web view's window: a recognizer inside the web view joins
+/// WebKit's gesture group, which stays unreset while a double-tap is pending, so the
+/// second tap of a double-tap would go unseen.
 final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate, WKScriptMessageHandler {
     static let world = WKContentWorld.world(name: "AcodeTouchEnd")
     static let frameHandler = "acodeTouchFrame"
@@ -20,7 +23,7 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate, WKScr
         cancelsTouchesInView = false
         delaysTouchesEnded = false
         delegate = self
-        webView.addGestureRecognizer(self)
+        webView.addSubview(WindowFollower { [weak self] window in self?.attach(to: window) })
         let scripts = webView.configuration.userContentController
         scripts.addUserScript(
             WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world)
@@ -38,9 +41,6 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate, WKScr
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        // This recognizer is rarely reset, so drop touches whose end callback was missed;
-        // one stale touch would otherwise silence it for the rest of the session.
-        activeTouches = activeTouches.filter { [.began, .moved, .stationary].contains($0.phase) }
         activeTouches.formUnion(touches)
     }
 
@@ -75,6 +75,12 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate, WKScr
         guard activeTouches.isEmpty else { return }
         send()
         state = .failed
+    }
+
+    private func attach(to window: UIWindow?) {
+        guard view !== window else { return }
+        view?.removeGestureRecognizer(self)
+        window?.addGestureRecognizer(self)
     }
 
     static let script = """
@@ -118,4 +124,23 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate, WKScr
             };
         })();
         """
+}
+
+/// Reports the window its web view moves to, including WebKit's own fullscreen window.
+private final class WindowFollower: UIView {
+    private let moved: (UIWindow?) -> Void
+
+    init(moved: @escaping (UIWindow?) -> Void) {
+        self.moved = moved
+        super.init(frame: .zero)
+        isHidden = true
+        isUserInteractionEnabled = false
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        moved(window)
+    }
 }

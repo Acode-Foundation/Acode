@@ -14,7 +14,11 @@ final class SafeAreaLayoutTests: BridgeTestCase {
         addTeardownBlock { @MainActor in
             _ = try? await webView.callAsyncJavaScript("await window.safeAreaFile.remove(true)", arguments: [:], in: nil, contentWorld: .page)
         }
-        addTeardownBlock { @MainActor in _ = try? await self.rotate(webView, scene, to: .portrait) }
+        let original = scene.effectiveGeometry.interfaceOrientation
+        addTeardownBlock { @MainActor in
+            guard scene.effectiveGeometry.interfaceOrientation != original else { return }
+            _ = try? await self.rotate(webView, scene, to: UIInterfaceOrientationMask(rawValue: 1 << original.rawValue))
+        }
         let rotated = try await rotate(webView, scene, to: .landscapeRight)
         try XCTSkipUnless(rotated, "The scene did not rotate, as a resizable iPad window does not")
         let inset = try XCTUnwrap(webView.window).safeAreaInsets.right
@@ -52,7 +56,7 @@ final class SafeAreaLayoutTests: BridgeTestCase {
 
     private func rotate(_ webView: WKWebView, _ scene: UIWindowScene, to orientation: UIInterfaceOrientationMask) async throws -> Bool {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation))
-        let landscape = orientation != .portrait
+        let landscape = !orientation.isDisjoint(with: .landscape)
         for _ in 0..<100 {
             if (try? await webView.evaluateJavaScript("innerWidth > innerHeight")) as? Bool == landscape { return true }
             try await Task.sleep(for: .milliseconds(50))

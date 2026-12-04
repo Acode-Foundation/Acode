@@ -171,7 +171,9 @@ final class WebViewController: UIViewController {
               let frame = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
               let screen = view.window?.screen else { return }
         let localFrame = view.convert(frame, from: screen.coordinateSpace)
-        keyboardHeight = max(0, view.bounds.intersection(localFrame).height - view.safeAreaInsets.bottom)
+        // Content only stops above the home indicator when a bottom banner is shown.
+        let homeIndicator = bannerInsets.bottom > 0 ? view.safeAreaInsets.bottom : 0
+        keyboardHeight = max(0, view.bounds.intersection(localFrame).height - homeIndicator)
         isKeyboardVisible = keyboardHeight > 0
         webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('keyboardshow', { detail: { height: \(keyboardHeight) } }))", completionHandler: nil)
     }
@@ -189,7 +191,7 @@ final class WebViewController: UIViewController {
     }
 
     var statusBarHidden = false {
-        didSet { viewIfLoaded?.setNeedsLayout() }
+        didSet { updateStatusBar() }
     }
     override var prefersStatusBarHidden: Bool { statusBarHidden || isFullscreenLayout }
     override var prefersHomeIndicatorAutoHidden: Bool { isFullscreenLayout }
@@ -208,12 +210,18 @@ final class WebViewController: UIViewController {
     func setThemeType(_ type: String) {
         themeType = type
         fullscreen?.updateControls()
+        updateStatusBar()
+    }
+
+    /// The status bar frame only settles after the appearance update, so the top inset is laid out again once it has.
+    private func updateStatusBar() {
         setNeedsStatusBarAppearanceUpdate()
         var vc: UIViewController? = parent
         while let current = vc {
             current.setNeedsStatusBarAppearanceUpdate()
             vc = current.parent
         }
+        DispatchQueue.main.async { [weak self] in self?.viewIfLoaded?.setNeedsLayout() }
     }
 
     func setSystemBarColor(_ color: UIColor) {

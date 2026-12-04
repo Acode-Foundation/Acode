@@ -46,7 +46,9 @@ wc-page:not(#root) {
 wc-page > header.tile,
 #root .editor-pane-tabs,
 #root .cm-editor,
-#search-bar {
+#search-bar,
+.symbols-panel,
+.references-panel {
   padding-left: var(--safe-area-left);
   padding-right: var(--safe-area-right);
 }
@@ -54,12 +56,6 @@ wc-page > header.tile,
 #root .editor-pane-tabs {
   width: auto;
   scroll-padding-inline: var(--safe-area-left) var(--safe-area-right);
-}
-
-.symbols-panel,
-.references-panel {
-  padding-left: var(--safe-area-left);
-  padding-right: var(--safe-area-right);
 }
 
 #root .scrollbar-container.right {

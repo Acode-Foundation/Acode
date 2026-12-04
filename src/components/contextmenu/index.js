@@ -1,6 +1,8 @@
 import "./style.scss";
 import actionStack from "lib/actionStack";
 
+const EDGE_MARGIN = "8px";
+
 /**
  * @typedef {object} ContextMenuObj
  * @extends HTMLElement
@@ -312,12 +314,14 @@ export default function Contextmenu(content, options) {
 }
 
 /**
- * Offsets an edge-anchored position by the safe area on that side.
+ * Keeps an edge-anchored menu clear of the safe area on that side. A small
+ * margin from the screen edge moves inside the safe area, while a position
+ * measured from the viewport, which already clears it, stays where it is.
  * @param {string|number} offset
  * @param {"left"|"right"} side
  * @returns {string}
  */
 function insetOffset(offset, side) {
 	const length = Number(offset) === 0 ? "0px" : offset;
-	return `calc(${length} + var(--safe-area-${side}))`;
+	return `max(${length}, calc(var(--safe-area-${side}) + min(${length}, ${EDGE_MARGIN})))`;
 }

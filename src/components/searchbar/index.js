@@ -209,13 +209,9 @@ function searchBar(
 	 */
 	function cloneSearchItem($item) {
 		const $clone = $item.cloneNode(true);
-		const syncDisabled = () => {
-			$clone.className = $item.className;
-			$clone.setAttribute("aria-disabled", $item.getAttribute("aria-disabled"));
-		};
-		$item.addEventListener("settings-item-disabled-change", syncDisabled);
+		$item.addEventListener("settings-item-state-change", syncState);
 		searchClones.set($clone, () =>
-			$item.removeEventListener("settings-item-disabled-change", syncDisabled),
+			$item.removeEventListener("settings-item-state-change", syncState),
 		);
 		syncCheckboxState($clone, $item);
 		$clone.addEventListener("click", (event) => {
@@ -236,6 +232,14 @@ function searchBar(
 			$item.click();
 		});
 		return $clone;
+
+		function syncState() {
+			$clone.className = $item.className;
+			$clone.hidden = $item.hidden;
+			for (const name of ["aria-hidden", "aria-disabled"]) {
+				$clone.setAttribute(name, $item.getAttribute(name));
+			}
+		}
 	}
 
 	/**
