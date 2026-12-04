@@ -39,50 +39,47 @@ it("registers the signed transaction before finishing it and clears details only
 	expect(error).not.toHaveBeenCalled();
 });
 
-it.each([
-	false,
-	true,
-])("retains an unfinished purchase on HTTP or JSON failure (HTTP ok: %s) and retries", async (ok) => {
-	fetch.mockResolvedValueOnce({
-		ok,
-		json: async () => ({ error: "Purchase not valid" }),
-	});
-	await receive([purchase]);
-	expect(iap.consume).not.toHaveBeenCalled();
-	expect(success).not.toHaveBeenCalled();
-	expect(error.mock.calls[0][0].message).toBe("Purchase not valid");
-	expect(localStorage.getItem("sponsor_crystal")).not.toBeNull();
-	await receive([purchase]);
-	expect(iap.consume).toHaveBeenCalledOnce();
-	expect(success).toHaveBeenCalledOnce();
-});
+it.each([false, true])(
+	"retains an unfinished purchase on HTTP or JSON failure (HTTP ok: %s) and retries",
+	async (ok) => {
+		fetch.mockResolvedValueOnce({
+			ok,
+			json: async () => ({ error: "Purchase not valid" }),
+		});
+		await receive([purchase]);
+		expect(iap.consume).not.toHaveBeenCalled();
+		expect(success).not.toHaveBeenCalled();
+		expect(error.mock.calls[0][0].message).toBe("Purchase not valid");
+		expect(localStorage.getItem("sponsor_crystal")).not.toBeNull();
+		await receive([purchase]);
+		expect(iap.consume).toHaveBeenCalledOnce();
+		expect(success).toHaveBeenCalledOnce();
+	},
+);
 
-it.each([
-	"empty",
-	"html",
-	"null",
-	"array",
-	"redirect",
-])("retains paid purchases after an unverified %s response and allows retry", async (kind) => {
-	fetch.mockResolvedValueOnce({
-		ok: true,
-		redirected: kind === "redirect",
-		json: async () => {
-			if (kind === "empty" || kind === "html")
-				throw new SyntaxError("Invalid JSON");
-			return kind === "null" ? null : kind === "array" ? [] : {};
-		},
-	});
-	await receive([purchase]);
-	expect(iap.consume).not.toHaveBeenCalled();
-	expect(error).toHaveBeenCalledOnce();
-	expect(localStorage.getItem("sponsor_pending_app.acode")).toContain(
-		purchase.purchaseToken,
-	);
-	await receive([]);
-	expect(iap.consume).toHaveBeenCalledOnce();
-	expect(success).toHaveBeenCalledOnce();
-});
+it.each(["empty", "html", "null", "array", "redirect"])(
+	"retains paid purchases after an unverified %s response and allows retry",
+	async (kind) => {
+		fetch.mockResolvedValueOnce({
+			ok: true,
+			redirected: kind === "redirect",
+			json: async () => {
+				if (kind === "empty" || kind === "html")
+					throw new SyntaxError("Invalid JSON");
+				return kind === "null" ? null : kind === "array" ? [] : {};
+			},
+		});
+		await receive([purchase]);
+		expect(iap.consume).not.toHaveBeenCalled();
+		expect(error).toHaveBeenCalledOnce();
+		expect(localStorage.getItem("sponsor_pending_app.acode")).toContain(
+			purchase.purchaseToken,
+		);
+		await receive([]);
+		expect(iap.consume).toHaveBeenCalledOnce();
+		expect(success).toHaveBeenCalledOnce();
+	},
+);
 
 it("ignores pending, revoked and unrelated purchases and duplicate deliveries", async () => {
 	await receive([
@@ -107,29 +104,27 @@ it("retains details when StoreKit finishing fails, then retries idempotent regis
 	expect(settled).toHaveBeenCalledTimes(2);
 });
 
-it.each([
-	null,
-	"broken JSON",
-	"{}",
-	'"invalid details"',
-])("recovers a paid transaction with missing or invalid details (%s) before finishing", async (stored) => {
-	localStorage.removeItem("sponsor_crystal");
-	if (stored !== null) localStorage.setItem("sponsor_crystal", stored);
-	await Promise.all([receive([purchase]), receive([purchase])]);
-	await receive([purchase]);
-	expect(recoverDetails).toHaveBeenCalledExactlyOnceWith(
-		"crystal",
-		"crystal",
-		true,
-	);
-	expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
-		name: "Recovered Sponsor",
-		public: false,
-		purchaseToken: purchase.purchaseToken,
-	});
-	expect(fetch).toHaveBeenCalledOnce();
-	expect(iap.consume).toHaveBeenCalledOnce();
-});
+it.each([null, "broken JSON", "{}", '"invalid details"'])(
+	"recovers a paid transaction with missing or invalid details (%s) before finishing",
+	async (stored) => {
+		localStorage.removeItem("sponsor_crystal");
+		if (stored !== null) localStorage.setItem("sponsor_crystal", stored);
+		await Promise.all([receive([purchase]), receive([purchase])]);
+		await receive([purchase]);
+		expect(recoverDetails).toHaveBeenCalledExactlyOnceWith(
+			"crystal",
+			"crystal",
+			true,
+		);
+		expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+			name: "Recovered Sponsor",
+			public: false,
+			purchaseToken: purchase.purchaseToken,
+		});
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(iap.consume).toHaveBeenCalledOnce();
+	},
+);
 
 it("leaves a cancelled recovery unfinished and offers recovery again", async () => {
 	localStorage.clear();

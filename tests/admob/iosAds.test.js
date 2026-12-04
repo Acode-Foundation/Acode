@@ -58,26 +58,29 @@ test.each([
 	["ios", "Release"],
 	["android", "Debug"],
 	["android", "Release"],
-])("%s %s initializes after consent using its compiled IDs", async (platform, mode) => {
-	setBuildConstants(platform, mode);
-	window.ANDROID_SDK_INT = platform === "android" ? 29 : 0;
-	const ids = getAdConfig(platform, mode);
-	const { default: startAd, adUnitIdRewarded } = await import(
-		"../../src/lib/startAd.js"
-	);
-	await startAd();
-	expect(admob.privacy.gatherConsent).toHaveBeenCalledOnce();
-	expect(admob.start).toHaveBeenCalledOnce();
-	expect(admob.BannerAd).toHaveBeenCalledWith({
-		adUnitId: ids.banner,
-		position: "bottom",
-	});
-	expect(admob.InterstitialAd).toHaveBeenCalledWith({
-		adUnitId: ids.interstitial,
-	});
-	expect(adUnitIdRewarded).toBe(ids.rewarded);
-	expect(window.adRewardedUnitId).toBe(adUnitIdRewarded);
-});
+])(
+	"%s %s initializes after consent using its compiled IDs",
+	async (platform, mode) => {
+		setBuildConstants(platform, mode);
+		window.ANDROID_SDK_INT = platform === "android" ? 29 : 0;
+		const ids = getAdConfig(platform, mode);
+		const { default: startAd, adUnitIdRewarded } = await import(
+			"../../src/lib/startAd.js"
+		);
+		await startAd();
+		expect(admob.privacy.gatherConsent).toHaveBeenCalledOnce();
+		expect(admob.start).toHaveBeenCalledOnce();
+		expect(admob.BannerAd).toHaveBeenCalledWith({
+			adUnitId: ids.banner,
+			position: "bottom",
+		});
+		expect(admob.InterstitialAd).toHaveBeenCalledWith({
+			adUnitId: ids.interstitial,
+		});
+		expect(adUnitIdRewarded).toBe(ids.rewarded);
+		expect(window.adRewardedUnitId).toBe(adUnitIdRewarded);
+	},
+);
 
 test("iOS does not initialize ads when consent is unavailable", async () => {
 	admob.privacy.gatherConsent.mockResolvedValue({
@@ -107,21 +110,20 @@ test("Android retains its existing test units and SDK version gate", async () =>
 	);
 });
 
-test.each([
-	"",
-	"invalid",
-	"ca-app-pub-3940256099942544/2435281174",
-])("release builds reject an invalid production ID: %s", (id) => {
-	const original = ads.ios.production.banner;
-	ads.ios.production.banner = id;
-	try {
-		expect(() => getAdConfig("ios", "Release")).toThrow(
-			/Invalid ios banner ID/,
-		);
-	} finally {
-		ads.ios.production.banner = original;
-	}
-});
+test.each(["", "invalid", "ca-app-pub-3940256099942544/2435281174"])(
+	"release builds reject an invalid production ID: %s",
+	(id) => {
+		const original = ads.ios.production.banner;
+		ads.ios.production.banner = id;
+		try {
+			expect(() => getAdConfig("ios", "Release")).toThrow(
+				/Invalid ios banner ID/,
+			);
+		} finally {
+			ads.ios.production.banner = original;
+		}
+	},
+);
 
 test("runtime build metadata cannot replace compiled iOS production IDs", async () => {
 	setBuildConstants("ios", "Release");
@@ -134,40 +136,40 @@ test("runtime build metadata cannot replace compiled iOS production IDs", async 
 	});
 });
 
-test.each([
-	"online",
-	"resume",
-])("recovers failed startup on %s and deduplicates repeated events", async (event) => {
-	if (event === "online") {
-		admob.privacy.gatherConsent.mockRejectedValueOnce(new Error("offline"));
-		admob.privacy.getState = vi
-			.fn()
-			.mockResolvedValue({ consentStatus: "unknown", canRequestAds: false });
-	} else {
-		admob.start.mockRejectedValueOnce(new Error("ATT interrupted"));
-	}
-	const ads = await import("../../src/lib/startAd.js");
-	await ads.default();
-	expect(ads.initialized).toBe(false);
-	let finishConsent;
-	admob.privacy.gatherConsent.mockImplementationOnce(
-		() =>
-			new Promise((resolve) => {
-				finishConsent = resolve;
-			}),
-	);
-	const target = event === "online" ? window : document;
-	target.dispatchEvent(new Event(event));
-	target.dispatchEvent(new Event(event));
-	expect(admob.privacy.gatherConsent).toHaveBeenCalledTimes(2);
-	finishConsent({ consentStatus: "notRequired", canRequestAds: true });
-	await vi.waitFor(() => expect(ads.initialized).toBe(true));
-	expect(admob.BannerAd).toHaveBeenCalledOnce();
-	expect(admob.InterstitialAd).toHaveBeenCalledOnce();
-	window.dispatchEvent(new Event("online"));
-	document.dispatchEvent(new Event("resume"));
-	expect(admob.privacy.gatherConsent).toHaveBeenCalledTimes(2);
-});
+test.each(["online", "resume"])(
+	"recovers failed startup on %s and deduplicates repeated events",
+	async (event) => {
+		if (event === "online") {
+			admob.privacy.gatherConsent.mockRejectedValueOnce(new Error("offline"));
+			admob.privacy.getState = vi
+				.fn()
+				.mockResolvedValue({ consentStatus: "unknown", canRequestAds: false });
+		} else {
+			admob.start.mockRejectedValueOnce(new Error("ATT interrupted"));
+		}
+		const ads = await import("../../src/lib/startAd.js");
+		await ads.default();
+		expect(ads.initialized).toBe(false);
+		let finishConsent;
+		admob.privacy.gatherConsent.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishConsent = resolve;
+				}),
+		);
+		const target = event === "online" ? window : document;
+		target.dispatchEvent(new Event(event));
+		target.dispatchEvent(new Event(event));
+		expect(admob.privacy.gatherConsent).toHaveBeenCalledTimes(2);
+		finishConsent({ consentStatus: "notRequired", canRequestAds: true });
+		await vi.waitFor(() => expect(ads.initialized).toBe(true));
+		expect(admob.BannerAd).toHaveBeenCalledOnce();
+		expect(admob.InterstitialAd).toHaveBeenCalledOnce();
+		window.dispatchEvent(new Event("online"));
+		document.dispatchEvent(new Event("resume"));
+		expect(admob.privacy.gatherConsent).toHaveBeenCalledTimes(2);
+	},
+);
 
 test("automatic recovery respects foreground, connectivity and Pro state", async () => {
 	admob.privacy.gatherConsent.mockResolvedValueOnce({

@@ -78,68 +78,67 @@ beforeEach(() => {
 });
 
 describe("icon selection", () => {
-	it.each([
-		false,
-		true,
-	])("uses the iOS flow with Pro access %s", async (hasPro) => {
-		mocks.platform.isIOS = true;
-		mocks.config.HAS_PRO = hasPro;
-		await harness().select("pixel_party");
-		expect(mocks.confirm).toHaveBeenCalledTimes(hasPro ? 0 : 1);
-		if (!hasPro) expect(mocks.confirm.mock.calls[0][1]).toBe("Watch?");
-		expect(mocks.reward).toHaveBeenCalledTimes(hasPro ? 0 : 1);
-		expect(system.setAppIcon).toHaveBeenCalledOnce();
-		expect(mocks.settings.value.appIcon).toBe("pixel_party");
-	});
-	it.each([
-		false,
-		true,
-	])("opens Pro purchase with external checkout %s", async (external) => {
-		mocks.external = external;
-		mocks.pass = true;
-		const h = harness();
-		mocks.purchase.mockImplementation(async () => {
+	it.each([false, true])(
+		"uses the iOS flow with Pro access %s",
+		async (hasPro) => {
+			mocks.platform.isIOS = true;
+			mocks.config.HAS_PRO = hasPro;
+			await harness().select("pixel_party");
+			expect(mocks.confirm).toHaveBeenCalledTimes(hasPro ? 0 : 1);
+			if (!hasPro) expect(mocks.confirm.mock.calls[0][1]).toBe("Watch?");
+			expect(mocks.reward).toHaveBeenCalledTimes(hasPro ? 0 : 1);
+			expect(system.setAppIcon).toHaveBeenCalledOnce();
+			expect(mocks.settings.value.appIcon).toBe("pixel_party");
+		},
+	);
+	it.each([false, true])(
+		"opens Pro purchase with external checkout %s",
+		async (external) => {
+			mocks.external = external;
+			mocks.pass = true;
+			const h = harness();
+			mocks.purchase.mockImplementation(async () => {
+				expect(h.onLoading).not.toHaveBeenCalled();
+				mocks.config.HAS_PRO = true;
+			});
+			await h.select("pro");
+			expect(mocks.purchase).toHaveBeenCalledOnce();
+			expect(mocks.reward).not.toHaveBeenCalled();
+			expect(system.setAppIcon).not.toHaveBeenCalled();
+			expect(h.onLoading.mock.calls).toEqual([[false]]);
+			await h.select("pro");
+			expect(system.setAppIcon).toHaveBeenCalledWith(
+				"pro",
+				expect.any(Function),
+				expect.any(Function),
+			);
+		},
+	);
+	it.each(["default", "paid", "pass"])(
+		"skips rewarded ads for %s",
+		async (kind) => {
+			mocks.settings.value.appIcon = "pixel_party";
+			mocks.config.HAS_PRO = kind === "paid";
+			mocks.pass = kind === "pass";
+			const h = harness();
+			const pending = h.select(
+				kind === "default"
+					? "default"
+					: kind === "paid"
+						? "pro"
+						: "midnight_circuit",
+			);
+			// The exit warning is confirmed before any loader is shown.
 			expect(h.onLoading).not.toHaveBeenCalled();
-			mocks.config.HAS_PRO = true;
-		});
-		await h.select("pro");
-		expect(mocks.purchase).toHaveBeenCalledOnce();
-		expect(mocks.reward).not.toHaveBeenCalled();
-		expect(system.setAppIcon).not.toHaveBeenCalled();
-		expect(h.onLoading.mock.calls).toEqual([[false]]);
-		await h.select("pro");
-		expect(system.setAppIcon).toHaveBeenCalledWith(
-			"pro",
-			expect.any(Function),
-			expect.any(Function),
-		);
-	});
-	it.each([
-		"default",
-		"paid",
-		"pass",
-	])("skips rewarded ads for %s", async (kind) => {
-		mocks.settings.value.appIcon = "pixel_party";
-		mocks.config.HAS_PRO = kind === "paid";
-		mocks.pass = kind === "pass";
-		const h = harness();
-		const pending = h.select(
-			kind === "default"
-				? "default"
-				: kind === "paid"
-					? "pro"
-					: "midnight_circuit",
-		);
-		// The exit warning is confirmed before any loader is shown.
-		expect(h.onLoading).not.toHaveBeenCalled();
-		await pending;
-		expect(h.onLoading.mock.calls).toEqual([[true], [false]]);
-		// The app-exit warning is still shown before the icon is applied.
-		expect(mocks.confirm).toHaveBeenCalledOnce();
-		expect(mocks.reward).not.toHaveBeenCalled();
-		expect(mocks.settings.update).toHaveBeenCalledOnce();
-		expect(mocks.toast).toHaveBeenCalledWith("Changed");
-	});
+			await pending;
+			expect(h.onLoading.mock.calls).toEqual([[true], [false]]);
+			// The app-exit warning is still shown before the icon is applied.
+			expect(mocks.confirm).toHaveBeenCalledOnce();
+			expect(mocks.reward).not.toHaveBeenCalled();
+			expect(mocks.settings.update).toHaveBeenCalledOnce();
+			expect(mocks.toast).toHaveBeenCalledWith("Changed");
+		},
+	);
 	it("warns that the app will exit before applying an icon", async () => {
 		const h = harness();
 		await h.select("pixel_party");
@@ -185,38 +184,36 @@ describe("icon selection", () => {
 		expect(mocks.reward).toHaveBeenCalledOnce();
 		expect(mocks.toast).toHaveBeenCalledTimes(1);
 	});
-	it.each([
-		"decline",
-		"incomplete",
-		"load failure",
-		"native failure",
-	])("keeps the current selection on %s", async (kind) => {
-		if (kind === "decline") mocks.confirm.mockResolvedValue(false);
-		if (kind === "incomplete") mocks.reward.mockResolvedValue(false);
-		if (kind === "load failure")
-			mocks.reward.mockRejectedValue(new Error("Unavailable"));
-		if (kind === "native failure")
-			system.setAppIcon.mockImplementation((id, ok, fail) =>
-				fail("Native failure"),
+	it.each(["decline", "incomplete", "load failure", "native failure"])(
+		"keeps the current selection on %s",
+		async (kind) => {
+			if (kind === "decline") mocks.confirm.mockResolvedValue(false);
+			if (kind === "incomplete") mocks.reward.mockResolvedValue(false);
+			if (kind === "load failure")
+				mocks.reward.mockRejectedValue(new Error("Unavailable"));
+			if (kind === "native failure")
+				system.setAppIcon.mockImplementation((id, ok, fail) =>
+					fail("Native failure"),
+				);
+			const h = harness();
+			await h.select("pixel_party");
+			expect(mocks.settings.value.appIcon).toBe("default");
+			expect(mocks.settings.update).not.toHaveBeenCalled();
+			expect(mocks.toast).not.toHaveBeenCalledWith("Changed");
+			expect(h.onBusy).toHaveBeenLastCalledWith(false);
+			expect(h.onLoading.mock.calls).toEqual(
+				kind === "decline" ? [[false]] : [[true], [false]],
 			);
-		const h = harness();
-		await h.select("pixel_party");
-		expect(mocks.settings.value.appIcon).toBe("default");
-		expect(mocks.settings.update).not.toHaveBeenCalled();
-		expect(mocks.toast).not.toHaveBeenCalledWith("Changed");
-		expect(h.onBusy).toHaveBeenLastCalledWith(false);
-		expect(h.onLoading.mock.calls).toEqual(
-			kind === "decline" ? [[false]] : [[true], [false]],
-		);
-		if (kind === "decline") expect(mocks.reward).not.toHaveBeenCalled();
-		if (kind === "load failure" || kind === "native failure") {
-			expect(mocks.error).toHaveBeenCalledOnce();
-		} else {
-			expect(mocks.error).not.toHaveBeenCalled();
-		}
-		if (kind === "incomplete")
-			expect(mocks.toast).toHaveBeenCalledWith("Incomplete");
-	});
+			if (kind === "decline") expect(mocks.reward).not.toHaveBeenCalled();
+			if (kind === "load failure" || kind === "native failure") {
+				expect(mocks.error).toHaveBeenCalledOnce();
+			} else {
+				expect(mocks.error).not.toHaveBeenCalled();
+			}
+			if (kind === "incomplete")
+				expect(mocks.toast).toHaveBeenCalledWith("Incomplete");
+		},
+	);
 	it("shows success only after the native change has been persisted", async () => {
 		mocks.pass = true;
 		let applied, persisted;
@@ -242,22 +239,22 @@ describe("icon selection", () => {
 		expect(h.onChange).toHaveBeenCalledOnce();
 		expect(mocks.toast).toHaveBeenCalledExactlyOnceWith("Changed");
 	});
-	it.each([
-		"pro",
-		"pass",
-	])("rechecks %s access after confirmation before loading", async (kind) => {
-		const h = harness();
-		mocks.confirm.mockImplementation(async () => {
-			expect(h.onLoading).not.toHaveBeenCalled();
-			mocks.config.HAS_PRO = kind === "pro";
-			mocks.pass = kind === "pass";
-			return true;
-		});
-		await h.select("pixel_party");
-		expect(mocks.reward).not.toHaveBeenCalled();
-		expect(system.setAppIcon).toHaveBeenCalledOnce();
-		expect(h.onLoading.mock.calls).toEqual([[true], [false]]);
-	});
+	it.each(["pro", "pass"])(
+		"rechecks %s access after confirmation before loading",
+		async (kind) => {
+			const h = harness();
+			mocks.confirm.mockImplementation(async () => {
+				expect(h.onLoading).not.toHaveBeenCalled();
+				mocks.config.HAS_PRO = kind === "pro";
+				mocks.pass = kind === "pass";
+				return true;
+			});
+			await h.select("pixel_party");
+			expect(mocks.reward).not.toHaveBeenCalled();
+			expect(system.setAppIcon).toHaveBeenCalledOnce();
+			expect(h.onLoading.mock.calls).toEqual([[true], [false]]);
+		},
+	);
 	it("ignores a reward received after leaving the picker", async () => {
 		let finish;
 		mocks.reward.mockImplementation(

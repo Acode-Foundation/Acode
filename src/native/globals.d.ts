@@ -1,6 +1,6 @@
-import type { NativeBridge } from "./types";
 import type { AndroidHost } from "../platforms/android";
 import type { IOSReply } from "../platforms/ios";
+import type { NativeBridge } from "./types";
 
 declare global {
 	const Bridge: NativeBridge;

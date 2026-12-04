@@ -61,21 +61,21 @@ describe("project search result navigation", () => {
 
 	afterEach(() => vi.unstubAllGlobals());
 
-	it.each([
-		false,
-		true,
-	])("reveals the exact match through the scroll-restore-safe API (existing tab: %s)", async (existing) => {
-		if (existing) addFile("target");
-		expect(await navigateToResult("target", match)).toBe(true);
-		expect(openFile).toHaveBeenCalledWith("target", {
-			render: true,
-			signal: expect.any(AbortSignal),
-		});
-		expect(manager.revealRange).toHaveBeenCalledWith(8, 11, {
-			y: "center",
-			userEvent: "select.search",
-		});
-	});
+	it.each([false, true])(
+		"reveals the exact match through the scroll-restore-safe API (existing tab: %s)",
+		async (existing) => {
+			if (existing) addFile("target");
+			expect(await navigateToResult("target", match)).toBe(true);
+			expect(openFile).toHaveBeenCalledWith("target", {
+				render: true,
+				signal: expect.any(AbortSignal),
+			});
+			expect(manager.revealRange).toHaveBeenCalledWith(8, 11, {
+				y: "center",
+				userEvent: "select.search",
+			});
+		},
+	);
 
 	it("waits for a restored tab's final document instead of its preview", async () => {
 		const file = addFile("target", "preview");
@@ -173,39 +173,38 @@ describe("project search result navigation", () => {
 		);
 	});
 
-	it.each([
-		"switched",
-		"closed",
-		"failed",
-	])("does not reveal into another document after the target is %s during loading", async (action) => {
-		const file = addFile("target");
-		const loading = deferred();
-		file.load.mockImplementation(() => loading.promise);
-		const navigation = navigateToResult("target", match);
-		await vi.waitFor(() => expect(file.load).toHaveBeenCalled());
-		if (action === "switched") activate(addFile("other"));
-		if (action === "closed") files.delete("target");
-		if (action === "failed") file.loaded = false;
-		loading.resolve();
-		expect(await navigation).toBe(false);
-		expect(manager.revealRange).not.toHaveBeenCalled();
-	});
+	it.each(["switched", "closed", "failed"])(
+		"does not reveal into another document after the target is %s during loading",
+		async (action) => {
+			const file = addFile("target");
+			const loading = deferred();
+			file.load.mockImplementation(() => loading.promise);
+			const navigation = navigateToResult("target", match);
+			await vi.waitFor(() => expect(file.load).toHaveBeenCalled());
+			if (action === "switched") activate(addFile("other"));
+			if (action === "closed") files.delete("target");
+			if (action === "failed") file.loaded = false;
+			loading.resolve();
+			expect(await navigation).toBe(false);
+			expect(manager.revealRange).not.toHaveBeenCalled();
+		},
+	);
 
-	it.each([
-		"missing",
-		"image",
-	])("does not navigate the previous editor when opening a %s target", async (type) => {
-		activate(addFile("previous"));
-		openFile.mockImplementationOnce(async () => {
-			if (type === "image") {
-				const file = addFile("target");
-				file.type = "image";
-				activate(file);
-			}
-		});
-		expect(await navigateToResult("target", match)).toBe(false);
-		expect(manager.revealRange).not.toHaveBeenCalled();
-	});
+	it.each(["missing", "image"])(
+		"does not navigate the previous editor when opening a %s target",
+		async (type) => {
+			activate(addFile("previous"));
+			openFile.mockImplementationOnce(async () => {
+				if (type === "image") {
+					const file = addFile("target");
+					file.type = "image";
+					activate(file);
+				}
+			});
+			expect(await navigateToResult("target", match)).toBe(false);
+			expect(manager.revealRange).not.toHaveBeenCalled();
+		},
+	);
 
 	it("handles multiline ranges and clamps stale coordinates", async () => {
 		addFile("target", "abc\ndef");

@@ -179,35 +179,35 @@ it("continues after failures and offers Plugins once per batch, escaping provide
 	expect(f.exec).toHaveBeenCalledWith("open", "plugins");
 });
 
-it.each([
-	"cancel",
-	"reject",
-])("continues queued and later intents when the error dialog ends with %s", async (outcome) => {
-	const f = setup();
-	f.ready();
-	vi.spyOn(console, "error").mockImplementation(() => {});
-	f.open.mockRejectedValueOnce({
-		code: "DOCUMENT_HANDLER_UNAVAILABLE",
-		filename: "missing.docx",
-	});
-	f.select.mockImplementationOnce((_title, _items, options) => {
-		if (outcome === "reject") return Promise.reject(Error("Dialog failed"));
-		options.onCancel();
-		return new Promise(() => {});
-	});
-	await Promise.all([
-		f.send(["content://docs/missing"]),
-		f.send(["content://docs/queued"]),
-	]);
-	await f.send(["content://docs/next"]);
-	expect(f.open.mock.calls.map(([uri]) => uri)).toEqual([
-		"content://docs/missing",
-		"content://docs/queued",
-		"content://docs/next",
-	]);
-	expect(f.reportError).toHaveBeenCalledTimes(outcome === "reject" ? 1 : 0);
-	expect(f.exec).not.toHaveBeenCalled();
-});
+it.each(["cancel", "reject"])(
+	"continues queued and later intents when the error dialog ends with %s",
+	async (outcome) => {
+		const f = setup();
+		f.ready();
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		f.open.mockRejectedValueOnce({
+			code: "DOCUMENT_HANDLER_UNAVAILABLE",
+			filename: "missing.docx",
+		});
+		f.select.mockImplementationOnce((_title, _items, options) => {
+			if (outcome === "reject") return Promise.reject(Error("Dialog failed"));
+			options.onCancel();
+			return new Promise(() => {});
+		});
+		await Promise.all([
+			f.send(["content://docs/missing"]),
+			f.send(["content://docs/queued"]),
+		]);
+		await f.send(["content://docs/next"]);
+		expect(f.open.mock.calls.map(([uri]) => uri)).toEqual([
+			"content://docs/missing",
+			"content://docs/queued",
+			"content://docs/next",
+		]);
+		expect(f.reportError).toHaveBeenCalledTimes(outcome === "reject" ? 1 : 0);
+		expect(f.exec).not.toHaveBeenCalled();
+	},
+);
 
 it("opens files no plugin handles after the grace period, holding back the rest until plugins load", async () => {
 	vi.useFakeTimers();

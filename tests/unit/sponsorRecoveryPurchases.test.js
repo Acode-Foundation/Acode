@@ -8,39 +8,39 @@ const purchase = {
 	purchaseToken: "paid-token",
 };
 
-it.each([
-	"app.acode",
-	"com.foxdebug.acodefree",
-])("lets a paid %s purchase correct rejected details after reopening", async (packageName) => {
-	const f = setupSponsorPurchases(packageName);
-	localStorage.setItem(
-		"sponsor_crystal",
-		JSON.stringify({ name: "x".repeat(201), public: true }),
-	);
-	f.fetch.mockResolvedValueOnce({
-		ok: false,
-		status: 400,
-		json: async () => ({ error: "Invalid sponsor name.  ", field: "name" }),
-	});
-	await f.receive([purchase]);
-	expect(f.iap.consume).not.toHaveBeenCalled();
-	expect(f.pending.list()[0].purchase.purchaseToken).toBe(
-		purchase.purchaseToken,
-	);
-	expect(f.pending.list()[0].details).toBeNull();
-	expect(localStorage.getItem("sponsor_crystal")).toBeNull();
-	expect(f.error.mock.calls[0][0].message).toBe(
-		"Invalid sponsor name. Reopen Sponsorship to correct your details. Your purchase is saved.",
-	);
-	await f.createReceiver()([]);
-	expect(f.recoverDetails).toHaveBeenCalledOnce();
-	expect(JSON.parse(f.fetch.mock.calls[1][1].body)).toMatchObject({
-		name: "Recovered Sponsor",
-		purchaseToken: purchase.purchaseToken,
-	});
-	expect(f.iap.consume).toHaveBeenCalledOnce();
-	expect(f.pending.list()).toEqual([]);
-});
+it.each(["app.acode", "com.foxdebug.acodefree"])(
+	"lets a paid %s purchase correct rejected details after reopening",
+	async (packageName) => {
+		const f = setupSponsorPurchases(packageName);
+		localStorage.setItem(
+			"sponsor_crystal",
+			JSON.stringify({ name: "x".repeat(201), public: true }),
+		);
+		f.fetch.mockResolvedValueOnce({
+			ok: false,
+			status: 400,
+			json: async () => ({ error: "Invalid sponsor name.  ", field: "name" }),
+		});
+		await f.receive([purchase]);
+		expect(f.iap.consume).not.toHaveBeenCalled();
+		expect(f.pending.list()[0].purchase.purchaseToken).toBe(
+			purchase.purchaseToken,
+		);
+		expect(f.pending.list()[0].details).toBeNull();
+		expect(localStorage.getItem("sponsor_crystal")).toBeNull();
+		expect(f.error.mock.calls[0][0].message).toBe(
+			"Invalid sponsor name. Reopen Sponsorship to correct your details. Your purchase is saved.",
+		);
+		await f.createReceiver()([]);
+		expect(f.recoverDetails).toHaveBeenCalledOnce();
+		expect(JSON.parse(f.fetch.mock.calls[1][1].body)).toMatchObject({
+			name: "Recovered Sponsor",
+			purchaseToken: purchase.purchaseToken,
+		});
+		expect(f.iap.consume).toHaveBeenCalledOnce();
+		expect(f.pending.list()).toEqual([]);
+	},
+);
 
 it("keeps the paid transaction when correction is cancelled and offers it again", async () => {
 	const f = setupSponsorPurchases();
@@ -75,26 +75,26 @@ it("preserves a newer draft when an earlier profile is rejected", async () => {
 	expect(f.iap.consume).not.toHaveBeenCalled();
 });
 
-it.each([
-	"app.acode",
-	"com.foxdebug.acodefree",
-])("recovers a paid %s purchase after restart without another purchase or lost details", async (packageName) => {
-	const f = setupSponsorPurchases(packageName);
-	f.fetch.mockRejectedValueOnce(new Error("Connection lost during restart"));
-	await f.receive([purchase]);
-	expect(f.pending.list()).toHaveLength(1);
-	localStorage.removeItem("sponsor_crystal");
-	const restarted = f.createReceiver();
-	await restarted([]);
-	expect(f.recoverDetails).not.toHaveBeenCalled();
-	expect(JSON.parse(f.fetch.mock.calls[1][1].body)).toMatchObject({
-		name: "Sponsor",
-		packageName,
-		purchaseToken: "paid-token",
-	});
-	expect(f.iap.consume).toHaveBeenCalledOnce();
-	expect(f.pending.list()).toEqual([]);
-});
+it.each(["app.acode", "com.foxdebug.acodefree"])(
+	"recovers a paid %s purchase after restart without another purchase or lost details",
+	async (packageName) => {
+		const f = setupSponsorPurchases(packageName);
+		f.fetch.mockRejectedValueOnce(new Error("Connection lost during restart"));
+		await f.receive([purchase]);
+		expect(f.pending.list()).toHaveLength(1);
+		localStorage.removeItem("sponsor_crystal");
+		const restarted = f.createReceiver();
+		await restarted([]);
+		expect(f.recoverDetails).not.toHaveBeenCalled();
+		expect(JSON.parse(f.fetch.mock.calls[1][1].body)).toMatchObject({
+			name: "Sponsor",
+			packageName,
+			purchaseToken: "paid-token",
+		});
+		expect(f.iap.consume).toHaveBeenCalledOnce();
+		expect(f.pending.list()).toEqual([]);
+	},
+);
 
 it("persists all paid transactions before opening a recovery prompt", async () => {
 	const f = setupSponsorPurchases();

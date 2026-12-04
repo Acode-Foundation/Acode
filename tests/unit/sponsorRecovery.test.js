@@ -10,34 +10,36 @@ const purchase = {
 	purchaseToken: "paid-token",
 };
 
-it.each([
-	"app.acode",
-	"com.foxdebug.acodefree",
-])("recovers unfinished %s sponsorship on startup without visiting the page", async (packageName) => {
-	const f = setup(packageName);
-	localStorage.clear();
-	const recovered = await f.service.default();
-	expect(recovered.has("crystal")).toBe(true);
-	expect(f.recoverDetails).toHaveBeenCalledOnce();
-	expect(f.fetch).toHaveBeenCalledOnce();
-	expect(f.iap.consume).toHaveBeenCalledOnce();
-	expect(f.iap.purchase).not.toHaveBeenCalled();
-	expect(f.pending.list()).toEqual([]);
-});
+it.each(["app.acode", "com.foxdebug.acodefree"])(
+	"recovers unfinished %s sponsorship on startup without visiting the page",
+	async (packageName) => {
+		const f = setup(packageName);
+		localStorage.clear();
+		const recovered = await f.service.default();
+		expect(recovered.has("crystal")).toBe(true);
+		expect(f.recoverDetails).toHaveBeenCalledOnce();
+		expect(f.fetch).toHaveBeenCalledOnce();
+		expect(f.iap.consume).toHaveBeenCalledOnce();
+		expect(f.iap.purchase).not.toHaveBeenCalled();
+		expect(f.pending.list()).toEqual([]);
+	},
+);
 
-it.each([
-	"resume",
-	"online",
-])("retries a failed registration on %s, preserving the original profile", async (event) => {
-	const f = setup();
-	f.fetch.mockRejectedValueOnce(new Error("Offline"));
-	await f.service.default();
-	expect(f.pending.list()).toHaveLength(1);
-	(event === "resume" ? f.document : f.window).dispatchEvent(new Event(event));
-	await vi.waitFor(() => expect(f.pending.list()).toEqual([]));
-	expect(f.recoverDetails).not.toHaveBeenCalled();
-	expect(f.iap.consume).toHaveBeenCalledOnce();
-});
+it.each(["resume", "online"])(
+	"retries a failed registration on %s, preserving the original profile",
+	async (event) => {
+		const f = setup();
+		f.fetch.mockRejectedValueOnce(new Error("Offline"));
+		await f.service.default();
+		expect(f.pending.list()).toHaveLength(1);
+		(event === "resume" ? f.document : f.window).dispatchEvent(
+			new Event(event),
+		);
+		await vi.waitFor(() => expect(f.pending.list()).toEqual([]));
+		expect(f.recoverDetails).not.toHaveBeenCalled();
+		expect(f.iap.consume).toHaveBeenCalledOnce();
+	},
+);
 
 it("handles delayed approval through the persistent observer while the sponsor page is closed", async () => {
 	const f = setup();
@@ -179,62 +181,62 @@ it("includes a purchase delivered and finished while the store query is pending"
 	expect((await f.service.recoverSponsorPurchases()).size).toBe(0);
 });
 
-it.each([
-	false,
-	true,
-])("includes a purchase delivered during processing (registration succeeds: %s)", async (succeeds) => {
-	const f = setup();
-	let finishRegistration;
-	f.fetch.mockImplementationOnce(
-		() =>
-			new Promise((resolve) => {
-				finishRegistration = resolve;
-			}),
-	);
-	const recovery = f.service.default();
-	await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledOnce());
-	if (!succeeds) f.fetch.mockRejectedValueOnce(new Error("Offline"));
-	const delivery = f.iap.addPurchaseUpdatedListener.mock.calls[0][0]([
-		{ ...purchase, productIds: ["gold"], purchaseToken: "gold-token" },
-	]);
-	finishRegistration({ ok: true, json: async () => ({}) });
-	const [products] = await Promise.all([recovery, delivery]);
-	expect([...products]).toEqual(["crystal", "gold"]);
-	expect(f.pending.list()).toHaveLength(succeeds ? 0 : 1);
-	expect(f.iap.consume).toHaveBeenCalledTimes(succeeds ? 2 : 1);
-});
-
-it.each([
-	"timeout",
-	"error",
-])("shows registered status after store finalization %s and retries without re-registering", async (mode) => {
-	vi.useFakeTimers();
-	try {
+it.each([false, true])(
+	"includes a purchase delivered during processing (registration succeeds: %s)",
+	async (succeeds) => {
 		const f = setup();
-		const listener = vi.fn();
-		f.service.subscribeSponsorPurchases(listener);
-		f.iap.consume.mockImplementationOnce((token, success, failure) => {
-			if (mode === "error") failure(6);
-		});
-		const recovery = f.service.default();
-		await vi.advanceTimersByTimeAsync(5000);
-		await recovery;
-		expect(f.error).not.toHaveBeenCalled();
-		expect(f.dialog).toHaveBeenCalledWith(
-			"Info",
-			expect.stringContaining("Your sponsorship is registered"),
+		let finishRegistration;
+		f.fetch.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishRegistration = resolve;
+				}),
 		);
-		expect(listener).toHaveBeenCalledWith("pending");
-		expect(f.pending.list()).toHaveLength(1);
-		await f.service.recoverSponsorPurchases();
-		expect(f.fetch).toHaveBeenCalledOnce();
-		expect(f.iap.consume).toHaveBeenCalledTimes(2);
-		expect(f.pending.list()).toEqual([]);
-		expect(listener).toHaveBeenCalledWith("success");
-	} finally {
-		vi.useRealTimers();
-	}
-});
+		const recovery = f.service.default();
+		await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledOnce());
+		if (!succeeds) f.fetch.mockRejectedValueOnce(new Error("Offline"));
+		const delivery = f.iap.addPurchaseUpdatedListener.mock.calls[0][0]([
+			{ ...purchase, productIds: ["gold"], purchaseToken: "gold-token" },
+		]);
+		finishRegistration({ ok: true, json: async () => ({}) });
+		const [products] = await Promise.all([recovery, delivery]);
+		expect([...products]).toEqual(["crystal", "gold"]);
+		expect(f.pending.list()).toHaveLength(succeeds ? 0 : 1);
+		expect(f.iap.consume).toHaveBeenCalledTimes(succeeds ? 2 : 1);
+	},
+);
+
+it.each(["timeout", "error"])(
+	"shows registered status after store finalization %s and retries without re-registering",
+	async (mode) => {
+		vi.useFakeTimers();
+		try {
+			const f = setup();
+			const listener = vi.fn();
+			f.service.subscribeSponsorPurchases(listener);
+			f.iap.consume.mockImplementationOnce((token, success, failure) => {
+				if (mode === "error") failure(6);
+			});
+			const recovery = f.service.default();
+			await vi.advanceTimersByTimeAsync(5000);
+			await recovery;
+			expect(f.error).not.toHaveBeenCalled();
+			expect(f.dialog).toHaveBeenCalledWith(
+				"Info",
+				expect.stringContaining("Your sponsorship is registered"),
+			);
+			expect(listener).toHaveBeenCalledWith("pending");
+			expect(f.pending.list()).toHaveLength(1);
+			await f.service.recoverSponsorPurchases();
+			expect(f.fetch).toHaveBeenCalledOnce();
+			expect(f.iap.consume).toHaveBeenCalledTimes(2);
+			expect(f.pending.list()).toEqual([]);
+			expect(listener).toHaveBeenCalledWith("success");
+		} finally {
+			vi.useRealTimers();
+		}
+	},
+);
 
 function setup(packageName = "app.acode", available = true) {
 	const fixture = setupSponsorPurchases(packageName);

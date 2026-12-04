@@ -7,18 +7,18 @@ const template = readFileSync(
 	"utf8",
 );
 
-it.each([
-	false,
-	true,
-])("shows Android-only file actions when supported: %s", (androidIntents) => {
-	const menu = mustache.render(template, {
-		file_on_disk: true,
-		android_intents: androidIntents,
-	});
-	for (const action of ["edit-with", "pin-file-shortcut"]) {
-		expect(menu.includes(`action="${action}"`)).toBe(androidIntents);
-	}
-	for (const action of ["share", "open-with", "toggle-pin-tab"]) {
-		expect(menu).toContain(`action="${action}"`);
-	}
-});
+it.each([false, true])(
+	"shows Android-only file actions when supported: %s",
+	(androidIntents) => {
+		const menu = mustache.render(template, {
+			file_on_disk: true,
+			android_intents: androidIntents,
+		});
+		for (const action of ["edit-with", "pin-file-shortcut"]) {
+			expect(menu.includes(`action="${action}"`)).toBe(androidIntents);
+		}
+		for (const action of ["share", "open-with", "toggle-pin-tab"]) {
+			expect(menu).toContain(`action="${action}"`);
+		}
+	},
+);

@@ -15,17 +15,17 @@ it("hides unfulfillable iOS plugin purchases without offering Google Play billin
 	expect(fixture.platform.pluginPurchases).toBe(false);
 });
 
-it.each([
-	{ isPaid: false },
-	{ isPaid: true, purchased: true },
-])("keeps free and account-owned plugins installable on iOS: %j", async (props) => {
-	const fixture = setup("ios");
-	const install = vi.fn();
-	const view = await fixture.plugin({ ...props, install });
-	view.querySelector('[data-type="install"]').click();
-	expect(install).toHaveBeenCalledOnce();
-	expect(view.textContent).not.toContain("refund");
-});
+it.each([{ isPaid: false }, { isPaid: true, purchased: true }])(
+	"keeps free and account-owned plugins installable on iOS: %j",
+	async (props) => {
+		const fixture = setup("ios");
+		const install = vi.fn();
+		const view = await fixture.plugin({ ...props, install });
+		view.querySelector('[data-type="install"]').click();
+		expect(install).toHaveBeenCalledOnce();
+		expect(view.textContent).not.toContain("refund");
+	},
+);
 
 it("keeps installed plugin updates and removal available on iOS", async () => {
 	const fixture = setup("ios");
@@ -61,23 +61,23 @@ it("retains Android purchase and refund actions", async () => {
 	expect(refund).toHaveBeenCalledOnce();
 });
 
-it.each([
-	"ios",
-	"android",
-])("blocks incompatible plugins with a platform-appropriate version notice on %s", async (platformId) => {
-	const fixture = setup(platformId);
-	const view = await fixture.plugin({ minVersionCode: 2000 });
-	const notice = view.querySelector(".action-buttons .error");
-	expect(notice.textContent).toContain("Fixture");
-	expect(notice.textContent).toContain("2000");
-	expect(view.querySelector(".action-buttons button")).toBeNull();
-	if (platformId === "ios") {
-		expect(notice.querySelector("a")).toBeNull();
-		expect(notice.textContent).not.toContain("Click here");
-	} else {
-		expect(notice.querySelector("a").href).toContain("play.google.com");
-	}
-});
+it.each(["ios", "android"])(
+	"blocks incompatible plugins with a platform-appropriate version notice on %s",
+	async (platformId) => {
+		const fixture = setup(platformId);
+		const view = await fixture.plugin({ minVersionCode: 2000 });
+		const notice = view.querySelector(".action-buttons .error");
+		expect(notice.textContent).toContain("Fixture");
+		expect(notice.textContent).toContain("2000");
+		expect(view.querySelector(".action-buttons button")).toBeNull();
+		if (platformId === "ios") {
+			expect(notice.querySelector("a")).toBeNull();
+			expect(notice.textContent).not.toContain("Click here");
+		} else {
+			expect(notice.querySelector("a").href).toContain("play.google.com");
+		}
+	},
+);
 
 function setup(platformId) {
 	const platform = loadSourceModule(

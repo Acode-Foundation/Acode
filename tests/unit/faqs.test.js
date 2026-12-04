@@ -71,43 +71,41 @@ it("renders API FAQs in the app, sanitizes answers, and searches questions and a
 	expect(page.querySelectorAll("details")).toHaveLength(2);
 });
 
-it.each([
-	"offline",
-	"empty cache",
-	"http",
-	"malformed",
-])("shows feedback after %s failure and supports retry", async (failure) => {
-	vi.spyOn(console, "error").mockImplementation(() => {});
-	const fetch = vi.fn();
-	if (failure === "empty cache")
-		localStorage.setItem("faqs:https://acode.app/api:android", "[]");
-	if (failure === "offline" || failure === "empty cache")
-		fetch.mockRejectedValueOnce(new TypeError("Network unavailable"));
-	else
-		fetch.mockResolvedValueOnce(
-			failure === "http"
-				? { ok: false, status: 503 }
-				: response({ error: "Invalid" }),
+it.each(["offline", "empty cache", "http", "malformed"])(
+	"shows feedback after %s failure and supports retry",
+	async (failure) => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const fetch = vi.fn();
+		if (failure === "empty cache")
+			localStorage.setItem("faqs:https://acode.app/api:android", "[]");
+		if (failure === "offline" || failure === "empty cache")
+			fetch.mockRejectedValueOnce(new TypeError("Network unavailable"));
+		else
+			fetch.mockResolvedValueOnce(
+				failure === "http"
+					? { ok: false, status: 503 }
+					: response({ error: "Invalid" }),
+			);
+		fetch.mockResolvedValue(response([{ q: "Recovered?", a: "Yes." }]));
+		const { page } = setup(fetch, {
+			...strings,
+			retry: undefined,
+			"faqs load failed": undefined,
+		});
+		const retry = page.querySelector(".faq-retry");
+		expect(retry.textContent.trim()).toBe(strings.retry);
+		await vi.waitFor(() => expect(retry.hidden).toBe(false));
+		expect(page.textContent).toContain(strings["faqs load failed"]);
+		retry.click();
+		expect(retry.hidden).toBe(true);
+		await vi.waitFor(() =>
+			expect(page.querySelector("summary")?.textContent.trim()).toBe(
+				"Recovered?",
+			),
 		);
-	fetch.mockResolvedValue(response([{ q: "Recovered?", a: "Yes." }]));
-	const { page } = setup(fetch, {
-		...strings,
-		retry: undefined,
-		"faqs load failed": undefined,
-	});
-	const retry = page.querySelector(".faq-retry");
-	expect(retry.textContent.trim()).toBe(strings.retry);
-	await vi.waitFor(() => expect(retry.hidden).toBe(false));
-	expect(page.textContent).toContain(strings["faqs load failed"]);
-	retry.click();
-	expect(retry.hidden).toBe(true);
-	await vi.waitFor(() =>
-		expect(page.querySelector("summary")?.textContent.trim()).toBe(
-			"Recovered?",
-		),
-	);
-	expect(fetch).toHaveBeenCalledTimes(2);
-});
+		expect(fetch).toHaveBeenCalledTimes(2);
+	},
+);
 
 it("shows an empty response without leaving the loading indicator", async () => {
 	const { page } = setup(vi.fn().mockResolvedValue(response([])), {
@@ -246,72 +244,71 @@ it("keeps the saved copy when a refresh response is invalid", async () => {
 	expect(localStorage.getItem(key)).toBe(saved);
 });
 
-it.each([
-	"[]",
-	"broken json",
-	'[{"q":null,"a":"Invalid"}]',
-])("still renders fresh FAQs when the cache is empty or invalid (%s) and storage is full", async (cached) => {
-	localStorage.setItem("faqs:https://acode.app/api:android", cached);
-	vi.spyOn(console, "warn").mockImplementation(() => {});
-	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-		throw new DOMException("Storage full", "QuotaExceededError");
-	});
-	const { page } = setup(
-		vi.fn().mockResolvedValue(response([{ q: "Fresh FAQ?", a: "Answer." }])),
-	);
-	await vi.waitFor(() =>
-		expect(page.querySelector("summary")?.textContent.trim()).toBe(
-			"Fresh FAQ?",
-		),
-	);
-	expect(page.querySelector(".faq-retry").hidden).toBe(true);
-});
+it.each(["[]", "broken json", '[{"q":null,"a":"Invalid"}]'])(
+	"still renders fresh FAQs when the cache is empty or invalid (%s) and storage is full",
+	async (cached) => {
+		localStorage.setItem("faqs:https://acode.app/api:android", cached);
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+			throw new DOMException("Storage full", "QuotaExceededError");
+		});
+		const { page } = setup(
+			vi.fn().mockResolvedValue(response([{ q: "Fresh FAQ?", a: "Answer." }])),
+		);
+		await vi.waitFor(() =>
+			expect(page.querySelector("summary")?.textContent.trim()).toBe(
+				"Fresh FAQ?",
+			),
+		);
+		expect(page.querySelector(".faq-retry").hidden).toBe(true);
+	},
+);
 
-it.each([
-	false,
-	true,
-])("requests the platform and caches the server response for offline use (%s)", async (isIOS) => {
-	const platform = isIOS ? "ios" : "android";
-	const key = `faqs:https://acode.app/api:${platform}`;
-	const expected = [
-		{ q: "Shared?", a: "Yes.", platform: "both" },
-		{ q: "Storage?", a: "Platform instructions.", platform },
-	];
-	// Ignore the old unfiltered cache and a cache belonging to another platform.
-	localStorage.setItem(
-		"faqs:https://acode.app/api",
-		JSON.stringify([{ q: "Old cache?", a: "Old." }]),
-	);
-	localStorage.setItem(
-		`faqs:https://acode.app/api:${isIOS ? "android" : "ios"}`,
-		JSON.stringify([{ q: "Other platform?", a: "Wrong." }]),
-	);
-	const fetch = vi.fn().mockResolvedValue(response(expected));
-	const { page } = setup(fetch, strings, isIOS);
-	expect(page.querySelectorAll("details")).toHaveLength(0);
-	await vi.waitFor(() =>
-		expect(page.querySelectorAll("details")).toHaveLength(expected.length),
-	);
-	expect(fetch).toHaveBeenCalledWith(
-		`https://acode.app/api/faqs?platform=${platform}`,
-		expect.any(Object),
-	);
-	expect(JSON.parse(localStorage.getItem(key))).toEqual(expected);
-	page.hide();
-	const offline = setup(
-		vi.fn().mockRejectedValue(new Error("Offline")),
-		strings,
-		isIOS,
-	).page;
-	await vi.waitFor(() =>
-		expect(offline.querySelectorAll("summary")).toHaveLength(expected.length),
-	);
-	expect(
-		[...offline.querySelectorAll("summary")].map((item) =>
-			item.textContent.trim(),
-		),
-	).toEqual(expected.map((faq) => faq.q));
-});
+it.each([false, true])(
+	"requests the platform and caches the server response for offline use (%s)",
+	async (isIOS) => {
+		const platform = isIOS ? "ios" : "android";
+		const key = `faqs:https://acode.app/api:${platform}`;
+		const expected = [
+			{ q: "Shared?", a: "Yes.", platform: "both" },
+			{ q: "Storage?", a: "Platform instructions.", platform },
+		];
+		// Ignore the old unfiltered cache and a cache belonging to another platform.
+		localStorage.setItem(
+			"faqs:https://acode.app/api",
+			JSON.stringify([{ q: "Old cache?", a: "Old." }]),
+		);
+		localStorage.setItem(
+			`faqs:https://acode.app/api:${isIOS ? "android" : "ios"}`,
+			JSON.stringify([{ q: "Other platform?", a: "Wrong." }]),
+		);
+		const fetch = vi.fn().mockResolvedValue(response(expected));
+		const { page } = setup(fetch, strings, isIOS);
+		expect(page.querySelectorAll("details")).toHaveLength(0);
+		await vi.waitFor(() =>
+			expect(page.querySelectorAll("details")).toHaveLength(expected.length),
+		);
+		expect(fetch).toHaveBeenCalledWith(
+			`https://acode.app/api/faqs?platform=${platform}`,
+			expect.any(Object),
+		);
+		expect(JSON.parse(localStorage.getItem(key))).toEqual(expected);
+		page.hide();
+		const offline = setup(
+			vi.fn().mockRejectedValue(new Error("Offline")),
+			strings,
+			isIOS,
+		).page;
+		await vi.waitFor(() =>
+			expect(offline.querySelectorAll("summary")).toHaveLength(expected.length),
+		);
+		expect(
+			[...offline.querySelectorAll("summary")].map((item) =>
+				item.textContent.trim(),
+			),
+		).toEqual(expected.map((faq) => faq.q));
+	},
+);
 
 function response(data) {
 	return { ok: true, json: async () => data };
