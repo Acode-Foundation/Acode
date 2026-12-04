@@ -102,6 +102,13 @@ describe("isValidColor", () => {
 		expect(isValidColor("hsl(120, 50%, 50%)")).toBe(true);
 	});
 
+	it("accepts fractional hues across the whole range", () => {
+		expect(isValidColor("hsl(339.6, 82.2%, 51.6%)")).toBe(true);
+		expect(isValidColor("hsla(359.9, 100%, 50%, 0.5)")).toBe(true);
+		expect(isValidColor("hsl(299.5, 50%, 50%)")).toBe(true);
+		expect(isValidColor("hsl(360.5, 50%, 50%)")).toBe(false);
+	});
+
 	it("accepts named colors", () => {
 		expect(isValidColor("red")).toBe(true);
 		expect(isValidColor("rebeccapurple")).toBe(true);

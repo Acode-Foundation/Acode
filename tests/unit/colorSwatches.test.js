@@ -15,6 +15,7 @@ const colorSwatches = loadSourceModule(
 	{
 		"utils/color": toColor,
 		"utils/color/regex": { isValidColor },
+		"utils/helpers": { parseJSON },
 	},
 	{ tag, document, localStorage },
 ).default;
@@ -55,8 +56,16 @@ describe("colorSwatches", () => {
 
 	it("survives corrupt stored data", () => {
 		localStorage.setItem("__picker_recent", "{broken");
-		vi.spyOn(console, "error").mockImplementation(() => {});
 		expect(createSwatches().lastUsed).toBeUndefined();
+	});
+
+	it("uses the legacy color's format when none was saved", () => {
+		toColor.mockReturnValue({ hex: Hex.fromRgb(new Rgb(18, 52, 86, 0.5)) });
+		localStorage.setItem("__picker_last_picked", "rgba(18, 52, 86, 0.5)");
+		expect(createSwatches().lastRepresentation).toBe("rgba(18, 52, 86, 0.5)");
+
+		localStorage.setItem("__picker_representation", "HSLA");
+		expect(createSwatches().lastRepresentation).toBe("HSLA");
 	});
 
 	it("moves a confirmed color to the front and remembers its format", () => {
@@ -114,4 +123,13 @@ function getSwatchColors(swatches) {
 	return [...swatches.$element.querySelectorAll(".swatch")].map(
 		($swatch) => $swatch.dataset.color,
 	);
+}
+
+function parseJSON(value) {
+	if (!value) return null;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return null;
+	}
 }

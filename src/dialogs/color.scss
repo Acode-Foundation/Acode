@@ -13,7 +13,10 @@ $swatch-size: 24px;
   &::after {
     content: "";
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     border-radius: inherit;
   }
 
@@ -204,6 +207,7 @@ $swatch-size: 24px;
         font-size: 14px;
         letter-spacing: 0.02em;
         text-align: center;
+        text-indent: 0;
         color: var(--popup-text-color);
         background: $surface;
         user-select: text;

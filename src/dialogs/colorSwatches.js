@@ -1,5 +1,6 @@
 import Color from "utils/color";
 import { isValidColor } from "utils/color/regex";
+import helpers from "utils/helpers";
 
 const RECENT_COLORS_KEY = "__picker_recent";
 const REPRESENTATION_KEY = "__picker_representation";
@@ -31,7 +32,8 @@ export default function colorSwatches({ getColor, onSelect }) {
 	return {
 		$element,
 		lastUsed: recentColors[0],
-		lastRepresentation: readValue(REPRESENTATION_KEY),
+		lastRepresentation:
+			readValue(REPRESENTATION_KEY) ?? readValue(LEGACY_LAST_PICKED_KEY),
 		update,
 		addRecent,
 	};
@@ -85,16 +87,11 @@ function getRecentColors() {
  * @returns {string[]}
  */
 function readColors(key) {
-	try {
-		const colors = JSON.parse(readValue(key) || "[]");
-		if (!Array.isArray(colors)) return [];
-		return colors.filter(
-			(color) => typeof color === "string" && isValidColor(color),
-		);
-	} catch (error) {
-		console.error(error);
-		return [];
-	}
+	const colors = helpers.parseJSON(readValue(key));
+	if (!Array.isArray(colors)) return [];
+	return colors.filter(
+		(color) => typeof color === "string" && isValidColor(color),
+	);
 }
 
 /**

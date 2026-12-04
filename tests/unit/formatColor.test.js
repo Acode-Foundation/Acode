@@ -32,6 +32,16 @@ describe("formatColor", () => {
 		}
 	});
 
+	it("keeps one decimal in HSL so the color round-trips", () => {
+		const color = {
+			a: 1,
+			toHEXA: () => ["12", "34", "56"],
+			toRGBA: () => [18, 52, 86, 1],
+			toHSLA: () => [210, 65.38461538461539, 20.392156862745097, 1],
+		};
+		expect(formatColor(color, "HSLA")).toBe("hsl(210, 65.4%, 20.4%)");
+	});
+
 	it("snaps typed alpha to its 8-bit channel", () => {
 		expect(formatColor(createColor(0.0055), "RGBA")).toBe(
 			"rgba(255, 0, 0, 0.004)",

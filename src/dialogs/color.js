@@ -4,9 +4,11 @@ import Pickr from "@simonwep/pickr";
 import actionStack from "lib/actionStack";
 import restoreTheme from "lib/restoreTheme";
 import colorSwatches from "./colorSwatches";
+import dismissKeyboard from "./dismissKeyboard";
 import formatColor from "./formatColor";
 
 const FORMATS = ["HEX", "RGB", "HSL"];
+let nextColorPickerId = 0;
 
 /**
  * Choose color
@@ -16,13 +18,18 @@ const FORMATS = ["HEX", "RGB", "HSL"];
  */
 function color(defaultColor, onhide) {
 	return new Promise((resolve, reject) => {
-		const $previousFocus = getFocusedElement();
+		const actionId = `color-picker-${++nextColorPickerId}`;
+		let isReady = false;
 		let isHidden = false;
+		let formatIndex = 0;
 		const swatches = colorSwatches({
 			getColor: getHexColor,
 			onSelect: selectColor,
 		});
-		const initialColor = defaultColor || swatches.lastUsed || "#ffffff";
+		const seedColor = normalizeSeed(defaultColor);
+		const representation = getRepresentation(
+			seedColor || swatches.lastRepresentation,
+		);
 		const $formatLabel = <span></span>;
 		const $pickerHost = <span></span>;
 		const $mask = <span className="mask" onclick={cancel}></span>;
@@ -43,7 +50,7 @@ function color(defaultColor, onhide) {
 			</div>
 		);
 
-		$previousFocus?.blur();
+		const restoreFocus = dismissKeyboard();
 		document.body.append($box, $mask);
 
 		const pickr = Pickr.create({
@@ -53,10 +60,8 @@ function color(defaultColor, onhide) {
 			useAsButton: true,
 			showAlways: true,
 			closeWithKey: "",
-			default: initialColor,
-			defaultRepresentation: defaultColor
-				? getRepresentation(defaultColor)
-				: getRepresentation(swatches.lastRepresentation),
+			default: swatches.lastUsed || "#ffffff",
+			defaultRepresentation: representation,
 			components: {
 				preview: true,
 				opacity: true,
@@ -77,18 +82,29 @@ function color(defaultColor, onhide) {
 		pickr.on("init", onInit).on("change", syncColor).on("cancel", syncColor);
 
 		actionStack.push({
-			id: "box",
+			id: actionId,
 			action: cancel,
 		});
 
 		restoreTheme(true);
 
 		function onInit() {
+			if (seedColor && pickr.setColor(seedColor)) {
+				pickr.setColorRepresentation(representation);
+			}
 			pickr.getRoot().interaction.result.after(swatches.$element);
+			isReady = true;
 			syncColor();
 		}
 
 		function syncColor() {
+			const typedFormatIndex = getFormatIndex();
+			if (typedFormatIndex < 0) {
+				pickr.setColorRepresentation(FORMATS[formatIndex]);
+			} else {
+				formatIndex = typedFormatIndex;
+			}
+
 			const [red, green, blue, alpha] = pickr.getColor().toRGBA();
 			const channels = [red, green, blue].map(Math.round).join(", ");
 			const { app, interaction } = pickr.getRoot();
@@ -97,7 +113,7 @@ function color(defaultColor, onhide) {
 			if (document.activeElement !== interaction.result) {
 				interaction.result.value = getFormattedColor();
 			}
-			$formatLabel.textContent = FORMATS[getFormatIndex()];
+			$formatLabel.textContent = FORMATS[formatIndex];
 			swatches.update();
 		}
 
@@ -110,17 +126,14 @@ function color(defaultColor, onhide) {
 		}
 
 		function cycleFormat() {
-			const next = (getFormatIndex() + 1) % FORMATS.length;
-			pickr.setColorRepresentation(FORMATS[next]);
+			if (!isReady) return;
+			pickr.setColorRepresentation(FORMATS[(formatIndex + 1) % FORMATS.length]);
 			syncColor();
 		}
 
 		function getFormatIndex() {
-			const representation = pickr.getColorRepresentation();
-			return Math.max(
-				FORMATS.findIndex((format) => representation.startsWith(format)),
-				0,
-			);
+			const current = pickr.getColorRepresentation() || "";
+			return FORMATS.findIndex((format) => current.startsWith(format));
 		}
 
 		function selectColor(value) {
@@ -131,7 +144,7 @@ function color(defaultColor, onhide) {
 		}
 
 		function confirm() {
-			if (!hide()) return;
+			if (!isReady || !hide()) return;
 			const value = getFormattedColor();
 			const hexColor = getHexColor();
 			const representation = pickr.getColorRepresentation();
@@ -147,15 +160,16 @@ function color(defaultColor, onhide) {
 		function hide() {
 			if (isHidden) return false;
 			isHidden = true;
-			actionStack.remove("box");
+			actionStack.remove(actionId);
 			$box.style.height = `${$box.clientHeight}px`;
 			$box.classList.add("hide");
 			restoreTheme();
 			setTimeout(() => {
+				endActiveDrag();
 				pickr.destroyAndRemove();
 				$box.remove();
 				$mask.remove();
-				restoreFocus($previousFocus);
+				restoreFocus();
 				if (typeof onhide === "function") onhide();
 			}, 300);
 			return true;
@@ -164,23 +178,24 @@ function color(defaultColor, onhide) {
 }
 
 /**
- * Blurring the focused element dismisses the on-screen keyboard
- * @returns {HTMLElement | null}
+ * Pickr only detaches its document drag listeners when a drag ends, so a
+ * dialog closed mid-drag would leave them throwing after destroy
  */
-function getFocusedElement() {
-	let $focused = document.activeElement;
-	while ($focused?.shadowRoot?.activeElement) {
-		$focused = $focused.shadowRoot.activeElement;
-	}
-	return $focused === document.body ? null : $focused;
+function endActiveDrag() {
+	document.dispatchEvent(new Event("mouseup"));
+	document.dispatchEvent(new Event("touchcancel"));
 }
 
 /**
- * @param {HTMLElement | null} $element
+ * Pickr's parser rejects padding and reads leading-dot numbers like ".5%" as 5
+ * @param {unknown} value
+ * @returns {string}
  */
-function restoreFocus($element) {
-	if (!$element?.isConnected || getFocusedElement()) return;
-	$element.focus({ preventScroll: true });
+function normalizeSeed(value) {
+	if (typeof value !== "string") return "";
+	return value
+		.trim()
+		.replace(/(^|[^\d.])\.(?=\d)/g, (match, prefix) => `${prefix}0.`);
 }
 
 /**

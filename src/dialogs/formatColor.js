@@ -18,9 +18,9 @@ export default function formatColor(hsva, representation) {
 	const isHsl = representation.startsWith("HSL");
 	const unit = isHsl ? "%" : "";
 	const name = isHsl ? "hsl" : "rgb";
-	const [first, second, third] = (isHsl ? hsva.toHSLA() : hsva.toRGBA()).map(
-		Math.round,
-	);
+	const [first, second, third] = isHsl
+		? hsva.toHSLA().map((value) => Number(value.toFixed(1)))
+		: hsva.toRGBA().map(Math.round);
 	const channels = `${first}, ${second}${unit}, ${third}${unit}`;
 
 	if (alphaChannel >= 255) return `${name}(${channels})`;
