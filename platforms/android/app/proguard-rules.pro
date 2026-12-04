@@ -21,5 +21,9 @@
 # never reached on Android, so ignore the missing Java SE classes.
 -dontwarn java.lang.management.**
 
+# Tink (via androidx.security-crypto) references compile-time-only Error Prone
+# annotations. The store flavor gets them through Play services; F-Droid does not.
+-dontwarn com.google.errorprone.annotations.**
+
 # Keep Javascript Interface attributes
 -keepattributes *Annotation*,EnclosingMethod,InnerClasses,Signature
