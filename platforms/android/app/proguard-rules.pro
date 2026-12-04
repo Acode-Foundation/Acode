@@ -25,5 +25,10 @@
 # annotations. The store flavor gets them through Play services; F-Droid does not.
 -dontwarn com.google.errorprone.annotations.**
 
+# Room instantiates generated databases (e.g. WorkManager's WorkDatabase_Impl,
+# pulled in by play-services-ads) reflectively. The consumer rule shipped with
+# Room 2.2.x keeps only the class, so R8 full mode strips its constructor.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+
 # Keep Javascript Interface attributes
 -keepattributes *Annotation*,EnclosingMethod,InnerClasses,Signature
