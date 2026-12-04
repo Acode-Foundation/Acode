@@ -45,17 +45,17 @@ it("cancels a touch pointer the page never saw released, at its last position", 
 	expect(cancels).toHaveBeenCalledOnce();
 });
 
-it.each([
-	"pointerup",
-	"pointercancel",
-])("leaves a touch alone once the page received %s", async (type) => {
-	pointer(target, "pointerdown");
-	pointer(target, type);
-	cancels.mockClear();
-	window.acodeNativeTouchEnd();
-	await settle();
-	expect(cancels).not.toHaveBeenCalled();
-});
+it.each(["pointerup", "pointercancel"])(
+	"leaves a touch alone once the page received %s",
+	async (type) => {
+		pointer(target, "pointerdown");
+		pointer(target, type);
+		cancels.mockClear();
+		window.acodeNativeTouchEnd();
+		await settle();
+		expect(cancels).not.toHaveBeenCalled();
+	},
+);
 
 it("leaves a touch alone when WebKit's real pointerup arrives after the native touch end", async () => {
 	pointer(target, "pointerdown");
@@ -68,14 +68,17 @@ it("leaves a touch alone when WebKit's real pointerup arrives after the native t
 it.each([
 	["a new pointer", { pointerId: 2 }],
 	["a reused pointer id", { pointerId: 1 }],
-])("does not cancel %s that starts while the stale touch settles", async (_, options) => {
-	pointer(target, "pointerdown");
-	window.acodeNativeTouchEnd();
-	pointer(target, "pointerup");
-	pointer(target, "pointerdown", options);
-	await settle();
-	expect(cancels).not.toHaveBeenCalled();
-});
+])(
+	"does not cancel %s that starts while the stale touch settles",
+	async (_, options) => {
+		pointer(target, "pointerdown");
+		window.acodeNativeTouchEnd();
+		pointer(target, "pointerup");
+		pointer(target, "pointerdown", options);
+		await settle();
+		expect(cancels).not.toHaveBeenCalled();
+	},
+);
 
 it("cancels only the stale touch when another starts after the native touch end", async () => {
 	pointer(target, "pointerdown");

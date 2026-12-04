@@ -31,17 +31,17 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
-test.each([
-	false,
-	true,
-])("iOS Ctrl+Right moves by word with Shift=%s", (shiftKey) => {
-	const view = createView();
-	expect(runQuickToolKey(view, 39, { ctrlKey: true, shiftKey })).toBe(true);
-	expect(view.state.selection.main.head).toBe(3);
-	expect(view.state.selection.main.anchor).toBe(shiftKey ? 0 : 3);
-	expect(runQuickToolKey(view, 37, { ctrlKey: true, shiftKey })).toBe(true);
-	expect(view.state.selection.main.head).toBe(0);
-});
+test.each([false, true])(
+	"iOS Ctrl+Right moves by word with Shift=%s",
+	(shiftKey) => {
+		const view = createView();
+		expect(runQuickToolKey(view, 39, { ctrlKey: true, shiftKey })).toBe(true);
+		expect(view.state.selection.main.head).toBe(3);
+		expect(view.state.selection.main.anchor).toBe(shiftKey ? 0 : 3);
+		expect(runQuickToolKey(view, 37, { ctrlKey: true, shiftKey })).toBe(true);
+		expect(view.state.selection.main.head).toBe(0);
+	},
+);
 
 test("unbound F1 does not run a letter shortcut on iOS", () => {
 	const view = createView();
@@ -65,21 +65,24 @@ test.each([
 	["Ctrl", {}],
 	["Ctrl-Shift", { shiftKey: true }],
 	["Ctrl-Alt", { altKey: true }],
-] as const)("%s+arrows honor registered commands on iOS", (prefix, modifiers) => {
-	for (const [keyCode, key] of [
-		[37, "ArrowLeft"],
-		[39, "ArrowRight"],
-	] as const) {
-		const run = vi.fn(() => true);
-		const view = createView([{ key: `${prefix}-${key}`, run }]);
-		expect(
-			runQuickToolKey(view, keyCode, { ctrlKey: true, ...modifiers }),
-		).toBe(true);
-		expect(run).toHaveBeenCalledOnce();
-		expect(view.state.selection.main.head).toBe(0);
-		expect(view.state.selection.main.anchor).toBe(0);
-	}
-});
+] as const)(
+	"%s+arrows honor registered commands on iOS",
+	(prefix, modifiers) => {
+		for (const [keyCode, key] of [
+			[37, "ArrowLeft"],
+			[39, "ArrowRight"],
+		] as const) {
+			const run = vi.fn(() => true);
+			const view = createView([{ key: `${prefix}-${key}`, run }]);
+			expect(
+				runQuickToolKey(view, keyCode, { ctrlKey: true, ...modifiers }),
+			).toBe(true);
+			expect(run).toHaveBeenCalledOnce();
+			expect(view.state.selection.main.head).toBe(0);
+			expect(view.state.selection.main.anchor).toBe(0);
+		}
+	},
+);
 
 test("a declined Ctrl+Right command falls back to word movement", () => {
 	const run = vi.fn(() => false);

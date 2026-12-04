@@ -326,67 +326,67 @@ it("opens one complete grid and closes only after native success, preserving the
 	expect(document.activeElement).toBe(h.trigger);
 });
 
-it.each([
-	"success",
-	"failure",
-])("keeps a reopened picker's loader active across old cleanup until %s", async (outcome) => {
-	mocks.config.HAS_PRO = true;
-	const h = dialogHarness();
-	const first = h.click();
-	confirmSelection();
-	await first;
-	const previousLoader = document.querySelector("#__loader");
-	expect(previousLoader.classList.contains("hide")).toBe(true);
-	await vi.advanceTimersByTimeAsync(180);
-	await h.closed;
-
-	const closed = h.open();
-	const dialog = app.querySelector(".app-icon-dialog");
-	let finish;
-	system.setAppIcon.mockImplementationOnce((id, success, failure) => {
-		finish = () => (outcome === "success" ? success() : failure("Failed"));
-	});
-	const pending = h.click("solar_flare");
-	confirmSelection();
-	await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-	try {
-		const currentLoader = document.querySelector("#__loader");
-		expect(currentLoader).not.toBeNull();
-		expect(currentLoader).not.toBe(previousLoader);
-		expect(currentLoader.classList.contains("hide")).toBe(false);
-		await vi.advanceTimersByTimeAsync(120);
-		expect(document.querySelector("#__loader")).toBe(currentLoader);
-		expect(document.querySelectorAll("#__loader-mask")).toHaveLength(1);
-		expect(dialog.inert).toBe(true);
-		await actionStack.pop();
-		dialog
-			.querySelector(".button-container button")
-			.dispatchEvent(
-				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-			);
-		expect(h.selection.signal.aborted).toBe(false);
-		expect(actionStack.length).toBe(1);
-	} finally {
-		finish();
-		await pending;
-	}
-	await vi.advanceTimersByTimeAsync(300);
-	expect(document.querySelector("#__loader, #__loader-mask")).toBeNull();
-	if (outcome === "failure") {
-		expect(dialog.inert).toBe(false);
-		expect(
-			[...dialog.querySelectorAll("button")].every(
-				(button) => !button.disabled,
-			),
-		).toBe(true);
-		expect(mocks.error).toHaveBeenCalledExactlyOnceWith("Failed");
-		await actionStack.pop();
+it.each(["success", "failure"])(
+	"keeps a reopened picker's loader active across old cleanup until %s",
+	async (outcome) => {
+		mocks.config.HAS_PRO = true;
+		const h = dialogHarness();
+		const first = h.click();
+		confirmSelection();
+		await first;
+		const previousLoader = document.querySelector("#__loader");
+		expect(previousLoader.classList.contains("hide")).toBe(true);
 		await vi.advanceTimersByTimeAsync(180);
-	}
-	await closed;
-	expect(actionStack.length).toBe(0);
-	expect(mocks.toast).toHaveBeenCalledTimes(outcome === "success" ? 2 : 1);
-});
+		await h.closed;
+
+		const closed = h.open();
+		const dialog = app.querySelector(".app-icon-dialog");
+		let finish;
+		system.setAppIcon.mockImplementationOnce((id, success, failure) => {
+			finish = () => (outcome === "success" ? success() : failure("Failed"));
+		});
+		const pending = h.click("solar_flare");
+		confirmSelection();
+		await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+		try {
+			const currentLoader = document.querySelector("#__loader");
+			expect(currentLoader).not.toBeNull();
+			expect(currentLoader).not.toBe(previousLoader);
+			expect(currentLoader.classList.contains("hide")).toBe(false);
+			await vi.advanceTimersByTimeAsync(120);
+			expect(document.querySelector("#__loader")).toBe(currentLoader);
+			expect(document.querySelectorAll("#__loader-mask")).toHaveLength(1);
+			expect(dialog.inert).toBe(true);
+			await actionStack.pop();
+			dialog
+				.querySelector(".button-container button")
+				.dispatchEvent(
+					new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+				);
+			expect(h.selection.signal.aborted).toBe(false);
+			expect(actionStack.length).toBe(1);
+		} finally {
+			finish();
+			await pending;
+		}
+		await vi.advanceTimersByTimeAsync(300);
+		expect(document.querySelector("#__loader, #__loader-mask")).toBeNull();
+		if (outcome === "failure") {
+			expect(dialog.inert).toBe(false);
+			expect(
+				[...dialog.querySelectorAll("button")].every(
+					(button) => !button.disabled,
+				),
+			).toBe(true);
+			expect(mocks.error).toHaveBeenCalledExactlyOnceWith("Failed");
+			await actionStack.pop();
+			await vi.advanceTimersByTimeAsync(180);
+		}
+		await closed;
+		expect(actionStack.length).toBe(0);
+		expect(mocks.toast).toHaveBeenCalledTimes(outcome === "success" ? 2 : 1);
+	},
+);
 
 it("replaces loader content and cancellation without breaking hide and show", async () => {
 	const h = dialogHarness();
@@ -488,117 +488,119 @@ it("never shows a loader when the picker closes during confirmation", async () =
 	expect(actionStack.length).toBe(0);
 });
 
-it.each([
-	"back",
-	"outside",
-	"close",
-	"escape",
-])("dismisses through %s once and preserves a reopened picker's handler", async (method) => {
-	const h = dialogHarness();
-	const id = h.dialog.getAttribute("aria-labelledby").replace(/-title$/, "");
-	const staleClose = actionStack.get(id).action;
-	if (method === "back") await actionStack.pop();
-	if (method === "outside") h.dialog.nextElementSibling.click();
-	if (method === "close") h.close.click();
-	if (method === "escape")
-		h.close.dispatchEvent(
-			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-		);
-	staleClose();
-	vi.runAllTimers();
-	await h.closed;
-	expect(actionStack.length).toBe(0);
-	expect(document.querySelectorAll(".prompt, .mask")).toHaveLength(0);
-	expect(restoreTheme.mock.calls).toEqual([[true], []]);
-	expect(document.activeElement).toBe(h.trigger);
-	const next = h.open();
-	staleClose();
-	expect(actionStack.length).toBe(1);
-	expect(
-		app.querySelector(".app-icon-dialog").getAttribute("aria-labelledby"),
-	).not.toBe(`${id}-title`);
-	await actionStack.pop();
-	vi.runAllTimers();
-	await next;
-});
-
-it.each([
-	"back",
-	"cancel",
-	"reward failure",
-	"native failure",
-	"purchase",
-])("keeps the picker and images usable after %s", async (outcome) => {
-	if (outcome === "reward failure")
-		mocks.reward.mockRejectedValueOnce(new Error("Unavailable"));
-	if (outcome === "native failure")
-		system.setAppIcon.mockImplementationOnce((id, ok, fail) => fail("Failed"));
-	const h = dialogHarness();
-	const images = [...h.dialog.querySelectorAll("img")];
-	const pending = h.click(outcome === "purchase" ? "pro" : "pixel_party");
-	// Every selection first confirms the exit warning.
-	expect(actionStack.length).toBe(2);
-	expect(h.loader.create).not.toHaveBeenCalled();
-	if (outcome === "back") {
+it.each(["back", "outside", "close", "escape"])(
+	"dismisses through %s once and preserves a reopened picker's handler",
+	async (method) => {
+		const h = dialogHarness();
+		const id = h.dialog.getAttribute("aria-labelledby").replace(/-title$/, "");
+		const staleClose = actionStack.get(id).action;
+		if (method === "back") await actionStack.pop();
+		if (method === "outside") h.dialog.nextElementSibling.click();
+		if (method === "close") h.close.click();
+		if (method === "escape")
+			h.close.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+		staleClose();
+		vi.runAllTimers();
+		await h.closed;
+		expect(actionStack.length).toBe(0);
+		expect(document.querySelectorAll(".prompt, .mask")).toHaveLength(0);
+		expect(restoreTheme.mock.calls).toEqual([[true], []]);
+		expect(document.activeElement).toBe(h.trigger);
+		const next = h.open();
+		staleClose();
+		expect(actionStack.length).toBe(1);
+		expect(
+			app.querySelector(".app-icon-dialog").getAttribute("aria-labelledby"),
+		).not.toBe(`${id}-title`);
 		await actionStack.pop();
-	} else {
-		confirmSelection(outcome !== "cancel");
-		if (outcome === "reward failure" || outcome === "native failure") {
-			// Rewarded-ad icons ask for the ad after the exit warning.
-			await vi.waitFor(() => expect(pendingConfirm()).toBeTruthy());
-			confirmSelection();
-		}
-	}
-	await pending;
-	vi.runAllTimers();
-	const loaderCount = ["back", "cancel", "purchase"].includes(outcome) ? 0 : 1;
-	expect(h.loader.create).toHaveBeenCalledTimes(loaderCount);
-	expect(h.loader.destroy).toHaveBeenCalledTimes(loaderCount);
-	expect(actionStack.length).toBe(1);
-	expect(h.dialog.classList.contains("hide")).toBe(false);
-	expect(h.dialog.inert).toBe(false);
-	expect(document.querySelector("#__loader, #__loader-mask")).toBeNull();
-	expect(
-		[...h.dialog.querySelectorAll("button")].every((b) => !b.disabled),
-	).toBe(true);
-	expect(mocks.settings.value.appIcon).toBe("default");
-	for (const [i, image] of [...h.dialog.querySelectorAll("img")].entries())
-		expect(image).toBe(images[i]);
-	mocks.config.HAS_PRO = true;
-	const applied = h.click();
-	confirmSelection();
-	await applied;
-	vi.runAllTimers();
-	await h.closed;
-	expect(mocks.settings.value.appIcon).toBe("pixel_party");
-});
+		vi.runAllTimers();
+		await next;
+	},
+);
 
-it.each([
-	false,
-	true,
-])("leaves the Pro flow's loader under its own control with external checkout %s", async (external) => {
-	mocks.external = external;
-	const h = dialogHarness();
-	const title = external ? "Login" : "Remove ads";
-	mocks.purchase.mockImplementation(async () => {
-		h.loader.create(title, "Loading...");
-	});
-	const pending = h.click("pro");
-	confirmSelection();
-	await pending;
-	expect(h.loader.create).toHaveBeenCalledExactlyOnceWith(title, "Loading...");
-	expect(h.loader.destroy).not.toHaveBeenCalled();
-	expect(h.dialog.inert).toBe(false);
-	expect(document.querySelector("#__loader .title").textContent.trim()).toBe(
-		title,
-	);
-	h.loader.destroy();
-	vi.runAllTimers();
-	await actionStack.pop();
-	vi.runAllTimers();
-	await h.closed;
-	expect(h.loader.destroy).toHaveBeenCalledOnce();
-});
+it.each(["back", "cancel", "reward failure", "native failure", "purchase"])(
+	"keeps the picker and images usable after %s",
+	async (outcome) => {
+		if (outcome === "reward failure")
+			mocks.reward.mockRejectedValueOnce(new Error("Unavailable"));
+		if (outcome === "native failure")
+			system.setAppIcon.mockImplementationOnce((id, ok, fail) =>
+				fail("Failed"),
+			);
+		const h = dialogHarness();
+		const images = [...h.dialog.querySelectorAll("img")];
+		const pending = h.click(outcome === "purchase" ? "pro" : "pixel_party");
+		// Every selection first confirms the exit warning.
+		expect(actionStack.length).toBe(2);
+		expect(h.loader.create).not.toHaveBeenCalled();
+		if (outcome === "back") {
+			await actionStack.pop();
+		} else {
+			confirmSelection(outcome !== "cancel");
+			if (outcome === "reward failure" || outcome === "native failure") {
+				// Rewarded-ad icons ask for the ad after the exit warning.
+				await vi.waitFor(() => expect(pendingConfirm()).toBeTruthy());
+				confirmSelection();
+			}
+		}
+		await pending;
+		vi.runAllTimers();
+		const loaderCount = ["back", "cancel", "purchase"].includes(outcome)
+			? 0
+			: 1;
+		expect(h.loader.create).toHaveBeenCalledTimes(loaderCount);
+		expect(h.loader.destroy).toHaveBeenCalledTimes(loaderCount);
+		expect(actionStack.length).toBe(1);
+		expect(h.dialog.classList.contains("hide")).toBe(false);
+		expect(h.dialog.inert).toBe(false);
+		expect(document.querySelector("#__loader, #__loader-mask")).toBeNull();
+		expect(
+			[...h.dialog.querySelectorAll("button")].every((b) => !b.disabled),
+		).toBe(true);
+		expect(mocks.settings.value.appIcon).toBe("default");
+		for (const [i, image] of [...h.dialog.querySelectorAll("img")].entries())
+			expect(image).toBe(images[i]);
+		mocks.config.HAS_PRO = true;
+		const applied = h.click();
+		confirmSelection();
+		await applied;
+		vi.runAllTimers();
+		await h.closed;
+		expect(mocks.settings.value.appIcon).toBe("pixel_party");
+	},
+);
+
+it.each([false, true])(
+	"leaves the Pro flow's loader under its own control with external checkout %s",
+	async (external) => {
+		mocks.external = external;
+		const h = dialogHarness();
+		const title = external ? "Login" : "Remove ads";
+		mocks.purchase.mockImplementation(async () => {
+			h.loader.create(title, "Loading...");
+		});
+		const pending = h.click("pro");
+		confirmSelection();
+		await pending;
+		expect(h.loader.create).toHaveBeenCalledExactlyOnceWith(
+			title,
+			"Loading...",
+		);
+		expect(h.loader.destroy).not.toHaveBeenCalled();
+		expect(h.dialog.inert).toBe(false);
+		expect(document.querySelector("#__loader .title").textContent.trim()).toBe(
+			title,
+		);
+		h.loader.destroy();
+		vi.runAllTimers();
+		await actionStack.pop();
+		vi.runAllTimers();
+		await h.closed;
+		expect(h.loader.destroy).toHaveBeenCalledOnce();
+	},
+);
 
 it("cleans up a pending reward and ignores late callbacks after reopening", async () => {
 	let reward;

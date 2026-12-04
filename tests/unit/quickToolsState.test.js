@@ -31,15 +31,14 @@ describe("shouldCaptureModifierInput", () => {
 		);
 	});
 
-	it.each([
-		"ctrl",
-		"alt",
-		"meta",
-	])("captures CodeMirror input when %s is active", (key) => {
-		expect(shouldCaptureModifierInput(modifiers({ [key]: true }), true)).toBe(
-			true,
-		);
-	});
+	it.each(["ctrl", "alt", "meta"])(
+		"captures CodeMirror input when %s is active",
+		(key) => {
+			expect(shouldCaptureModifierInput(modifiers({ [key]: true }), true)).toBe(
+				true,
+			);
+		},
+	);
 
 	it("captures Shift combined with a command modifier", () => {
 		expect(

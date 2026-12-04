@@ -28,34 +28,34 @@ const setup = source.slice(
 const commonPackages = "bash command-not-found tzdata wget curl libstdc++";
 const iosPackages = `${commonPackages} procps-ng tar gzip`;
 
-test.each([
-	false,
-	true,
-])("complete Alpine setup avoids network operations (iOS: %s)", (ios) => {
-	const result = runSetup({
-		ios,
-		installed: ios ? iosPackages : commonPackages,
-	});
-	expect(result.status).toBe(0);
-	expect(result.configured).toBe(true);
-	expect(result.calls).not.toMatch(/^(update|upgrade|add)(?: |$)/m);
-});
+test.each([false, true])(
+	"complete Alpine setup avoids network operations (iOS: %s)",
+	(ios) => {
+		const result = runSetup({
+			ios,
+			installed: ios ? iosPackages : commonPackages,
+		});
+		expect(result.status).toBe(0);
+		expect(result.configured).toBe(true);
+		expect(result.calls).not.toMatch(/^(update|upgrade|add)(?: |$)/m);
+	},
+);
 
-test.each([
-	false,
-	true,
-])("missing Alpine packages are installed and verified (iOS: %s)", (ios) => {
-	const result = runSetup({ ios });
-	expect(result.status).toBe(0);
-	expect(result.configured).toBe(true);
-	expect(result.calls).toContain(
-		`add curl libstdc++${ios ? " procps-ng tar gzip" : ""}\n`,
-	);
-	expect(result.calls.trim().split("\n").at(-1)).toBe(
-		`info -e ${ios ? iosPackages : commonPackages}`,
-	);
-	expect(result.stdout).toContain("Successfully installed");
-});
+test.each([false, true])(
+	"missing Alpine packages are installed and verified (iOS: %s)",
+	(ios) => {
+		const result = runSetup({ ios });
+		expect(result.status).toBe(0);
+		expect(result.configured).toBe(true);
+		expect(result.calls).toContain(
+			`add curl libstdc++${ios ? " procps-ng tar gzip" : ""}\n`,
+		);
+		expect(result.calls.trim().split("\n").at(-1)).toBe(
+			`info -e ${ios ? iosPackages : commonPackages}`,
+		);
+		expect(result.stdout).toContain("Successfully installed");
+	},
+);
 
 test.each([
 	["--installing", "fail"],
@@ -113,30 +113,34 @@ test("iOS migrates Alpine's global npm settings before adding missing defaults",
 	);
 });
 
-test.each([
-	"--prepare",
-	"--installing",
-])("%s continues when optional npm defaults cannot be written", (flag) => {
-	const result = runSetup({ flag, blockConfig: true, errexit: true });
-	expect(result.status).toBe(0);
-	expect(result.stderr).toContain("Unable to configure optional npm defaults");
-	expect(result.calls).toContain("add curl libstdc++ procps-ng tar gzip");
-});
+test.each(["--prepare", "--installing"])(
+	"%s continues when optional npm defaults cannot be written",
+	(flag) => {
+		const result = runSetup({ flag, blockConfig: true, errexit: true });
+		expect(result.status).toBe(0);
+		expect(result.stderr).toContain(
+			"Unable to configure optional npm defaults",
+		);
+		expect(result.calls).toContain("add curl libstdc++ procps-ng tar gzip");
+	},
+);
 
-test.each([
-	"--prepare",
-	"--installing",
-])("%s continues when legacy npm migration fails", (flag) => {
-	const result = runSetup({
-		flag,
-		copyFails: true,
-		legacyNpmConfig: "audit=true\n",
-		errexit: true,
-	});
-	expect(result.status).toBe(0);
-	expect(result.stderr).toContain("Unable to configure optional npm defaults");
-	expect(result.npmConfig).toBeNull();
-});
+test.each(["--prepare", "--installing"])(
+	"%s continues when legacy npm migration fails",
+	(flag) => {
+		const result = runSetup({
+			flag,
+			copyFails: true,
+			legacyNpmConfig: "audit=true\n",
+			errexit: true,
+		});
+		expect(result.status).toBe(0);
+		expect(result.stderr).toContain(
+			"Unable to configure optional npm defaults",
+		);
+		expect(result.npmConfig).toBeNull();
+	},
+);
 
 test("migrates prefix-global npm settings once, preferring Alpine's system config", () => {
 	const prefixNpmConfig = "registry=https://example.test\n";

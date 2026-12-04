@@ -14,32 +14,33 @@ function createList() {
 }
 
 describe("VariableVirtualList", () => {
-	it.each([
-		0, 360,
-	])("covers jumps, reversals, and list edges with %i pixel overscan", (overscan) => {
-		const container = document.createElement("div");
-		Object.defineProperties(container, {
-			clientHeight: { value: 200 },
-			scrollHeight: { value: 52000 },
-		});
-		document.body.append(container);
-		const list = new VariableVirtualList(container, { overscan });
-		for (let i = 0; i < 1000; i++) list.append(document.createElement("div"));
-		for (const offset of [0, 10, 10000, 12000, 11999, 500, 51800, 40000, 0]) {
-			container.scrollTop = offset;
-			list.onScroll();
-			expect(list.offsets[list.renderedRange.start]).toBeLessThanOrEqual(
-				container.scrollTop,
-			);
-			expect(list.offsets[list.renderedRange.end]).toBeGreaterThanOrEqual(
-				container.scrollTop + 200,
-			);
-		}
-		list.clear();
-		expect(list.scrollDirection).toBe(0);
-		list.destroy();
-		container.remove();
-	});
+	it.each([0, 360])(
+		"covers jumps, reversals, and list edges with %i pixel overscan",
+		(overscan) => {
+			const container = document.createElement("div");
+			Object.defineProperties(container, {
+				clientHeight: { value: 200 },
+				scrollHeight: { value: 52000 },
+			});
+			document.body.append(container);
+			const list = new VariableVirtualList(container, { overscan });
+			for (let i = 0; i < 1000; i++) list.append(document.createElement("div"));
+			for (const offset of [0, 10, 10000, 12000, 11999, 500, 51800, 40000, 0]) {
+				container.scrollTop = offset;
+				list.onScroll();
+				expect(list.offsets[list.renderedRange.start]).toBeLessThanOrEqual(
+					container.scrollTop,
+				);
+				expect(list.offsets[list.renderedRange.end]).toBeGreaterThanOrEqual(
+					container.scrollTop + 200,
+				);
+			}
+			list.clear();
+			expect(list.scrollDirection).toBe(0);
+			list.destroy();
+			container.remove();
+		},
+	);
 
 	it("extends clean offsets without reading previous message heights", () => {
 		const { container, list } = createList();

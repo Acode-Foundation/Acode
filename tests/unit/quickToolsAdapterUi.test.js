@@ -164,25 +164,25 @@ function hostCommands(manager, exec) {
 	);
 }
 
-it.each([
-	true,
-	false,
-])("routes the stock Save button through the host with canHandle=%s", async (supported) => {
-	const f = await adaptedSetup();
-	f.adapter.canHandle = () => supported;
-	const save = vi.fn();
-	f.manager.activeFile.save = save;
-	const exec = vi.fn(() => f.manager.activeFile.save());
-	const { executeCommand } = await import("cm/commandRegistry");
-	executeCommand.mockImplementation(
-		hostCommands(f.manager, exec).executeCommand,
-	);
-	f.tools.$footer.querySelector('[data-id="save"]').click();
-	await vi.advanceTimersByTimeAsync(0);
-	expect(exec).toHaveBeenCalledExactlyOnceWith("save");
-	expect(save).toHaveBeenCalledOnce();
-	expect(f.adapter.execute).not.toHaveBeenCalled();
-});
+it.each([true, false])(
+	"routes the stock Save button through the host with canHandle=%s",
+	async (supported) => {
+		const f = await adaptedSetup();
+		f.adapter.canHandle = () => supported;
+		const save = vi.fn();
+		f.manager.activeFile.save = save;
+		const exec = vi.fn(() => f.manager.activeFile.save());
+		const { executeCommand } = await import("cm/commandRegistry");
+		executeCommand.mockImplementation(
+			hostCommands(f.manager, exec).executeCommand,
+		);
+		f.tools.$footer.querySelector('[data-id="save"]').click();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(exec).toHaveBeenCalledExactlyOnceWith("save");
+		expect(save).toHaveBeenCalledOnce();
+		expect(f.adapter.execute).not.toHaveBeenCalled();
+	},
+);
 
 it.each([
 	["saveFileAs", "save-as"],
@@ -269,26 +269,24 @@ it("cancels only outgoing tabs through the switch handler and preserves incoming
 	expect(next.cancel).toHaveBeenCalledOnce();
 });
 
-it.each([
-	"busy",
-	"disabled",
-	"overlay",
-	"disposal",
-])("does not repeat registry cancellation during %s UI cleanup", async (transition) => {
-	const f = await adaptedSetup();
-	f.actions("ctrl");
-	if (transition === "busy") f.setState({ busy: true });
-	if (transition === "disabled") f.setState({ enabled: false });
-	if (transition === "disposal") f.dispose();
-	if (transition === "overlay") {
-		const overlay = document.createElement("div");
-		overlay.className = "prompt";
-		document.body.append(overlay);
-	}
-	await vi.advanceTimersByTimeAsync(0);
-	expect(f.adapter.cancel).toHaveBeenCalledOnce();
-	expect(f.key.ctrl).toBe(false);
-});
+it.each(["busy", "disabled", "overlay", "disposal"])(
+	"does not repeat registry cancellation during %s UI cleanup",
+	async (transition) => {
+		const f = await adaptedSetup();
+		f.actions("ctrl");
+		if (transition === "busy") f.setState({ busy: true });
+		if (transition === "disabled") f.setState({ enabled: false });
+		if (transition === "disposal") f.dispose();
+		if (transition === "overlay") {
+			const overlay = document.createElement("div");
+			overlay.className = "prompt";
+			document.body.append(overlay);
+		}
+		await vi.advanceTimersByTimeAsync(0);
+		expect(f.adapter.cancel).toHaveBeenCalledOnce();
+		expect(f.key.ctrl).toBe(false);
+	},
+);
 
 it("keeps stock items and preferences intact through adapter state and tab changes", async () => {
 	const { tools, registry, settings, syncQuickToolsVisibility, switchTab } =
@@ -393,66 +391,65 @@ async function adaptedSetup(triggerMode) {
 	};
 }
 
-it.each([
-	"keydown",
-	"beforeinput",
-	"input",
-	"compositionend",
-	"composition",
-])("finishes %s shortcut capture, absorbs trailing events, and resumes normal typing", async (type) => {
-	const f = await adaptedSetup();
-	f.actions("ctrl");
-	const input = f.tools.$input;
-	if (type === "composition") {
-		input.dispatchEvent(
-			new KeyboardEvent("keydown", { key: "Process", isComposing: true }),
-		);
-	}
-	input.value = "c";
-	const event =
-		type === "keydown"
-			? new KeyboardEvent(type, { key: "c", cancelable: true })
-			: new InputEvent(type === "composition" ? "beforeinput" : type, {
-					data: "c",
-					inputType:
-						type === "composition" ? "insertCompositionText" : "insertText",
-					isComposing: type === "composition",
-					cancelable: true,
-				});
-	input.dispatchEvent(event);
-	await vi.advanceTimersByTimeAsync(0);
-	expect(f.adapter.execute).toHaveBeenCalledExactlyOnceWith(
-		expect.objectContaining({ type: "key", key: "c", ctrlKey: true }),
-		expect.any(Object),
-	);
-	expect(f.key.ctrl).toBe(false);
-	expect(document.activeElement).toBe(f.editor);
-	for (const type of ["beforeinput", "input", "compositionend"]) {
-		input.value = "c";
-		input.dispatchEvent(new InputEvent(type, { data: "c", cancelable: true }));
-	}
-	for (const text of ["x", "y"]) {
-		const target = document.activeElement;
-		if (
-			target.dispatchEvent(
-				new InputEvent("beforeinput", {
-					data: text,
-					inputType: "insertText",
-					cancelable: true,
-				}),
-			)
-		) {
-			const caret = target.selectionStart + text.length;
-			target.setRangeText(text);
-			target.setSelectionRange(caret, caret);
+it.each(["keydown", "beforeinput", "input", "compositionend", "composition"])(
+	"finishes %s shortcut capture, absorbs trailing events, and resumes normal typing",
+	async (type) => {
+		const f = await adaptedSetup();
+		f.actions("ctrl");
+		const input = f.tools.$input;
+		if (type === "composition") {
+			input.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Process", isComposing: true }),
+			);
 		}
-	}
-	await vi.advanceTimersByTimeAsync(0);
-	expect(f.editor.value).toBe("012xy3456789");
-	expect(input.value).toBe("");
-	expect(f.adapter.execute).toHaveBeenCalledOnce();
-	expect(f.adapter.cancel).not.toHaveBeenCalled();
-});
+		input.value = "c";
+		const event =
+			type === "keydown"
+				? new KeyboardEvent(type, { key: "c", cancelable: true })
+				: new InputEvent(type === "composition" ? "beforeinput" : type, {
+						data: "c",
+						inputType:
+							type === "composition" ? "insertCompositionText" : "insertText",
+						isComposing: type === "composition",
+						cancelable: true,
+					});
+		input.dispatchEvent(event);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(f.adapter.execute).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ type: "key", key: "c", ctrlKey: true }),
+			expect.any(Object),
+		);
+		expect(f.key.ctrl).toBe(false);
+		expect(document.activeElement).toBe(f.editor);
+		for (const type of ["beforeinput", "input", "compositionend"]) {
+			input.value = "c";
+			input.dispatchEvent(
+				new InputEvent(type, { data: "c", cancelable: true }),
+			);
+		}
+		for (const text of ["x", "y"]) {
+			const target = document.activeElement;
+			if (
+				target.dispatchEvent(
+					new InputEvent("beforeinput", {
+						data: text,
+						inputType: "insertText",
+						cancelable: true,
+					}),
+				)
+			) {
+				const caret = target.selectionStart + text.length;
+				target.setRangeText(text);
+				target.setSelectionRange(caret, caret);
+			}
+		}
+		await vi.advanceTimersByTimeAsync(0);
+		expect(f.editor.value).toBe("012xy3456789");
+		expect(input.value).toBe("");
+		expect(f.adapter.execute).toHaveBeenCalledOnce();
+		expect(f.adapter.cancel).not.toHaveBeenCalled();
+	},
+);
 
 it("completes special keys and toolbar input while preserving modifier arrow repeats", async () => {
 	const f = await adaptedSetup();
@@ -499,26 +496,29 @@ it.each([
 	"busy",
 	"disabled",
 	"disposal",
-])("releases shortcut input without stale focus after %s", async (transition) => {
-	const f = await adaptedSetup();
-	f.actions("ctrl");
-	f.tools.$input.dispatchEvent(
-		new InputEvent("beforeinput", { data: "c", cancelable: true }),
-	);
-	if (transition === "no focus callback") delete f.adapter.focus;
-	if (transition === "tab switch") f.switchTab({ type: "editor" });
-	if (transition === "overlay") {
-		const overlay = document.createElement("div");
-		overlay.className = "prompt";
-		document.body.append(overlay);
-	}
-	if (transition === "busy") f.setState({ busy: true });
-	if (transition === "disabled") f.setState({ enabled: false });
-	if (transition === "disposal") f.dispose();
-	await vi.advanceTimersByTimeAsync(0);
-	expect(document.activeElement).not.toBe(f.tools.$input);
-	if (f.adapter.focus) expect(f.adapter.focus).not.toHaveBeenCalled();
-});
+])(
+	"releases shortcut input without stale focus after %s",
+	async (transition) => {
+		const f = await adaptedSetup();
+		f.actions("ctrl");
+		f.tools.$input.dispatchEvent(
+			new InputEvent("beforeinput", { data: "c", cancelable: true }),
+		);
+		if (transition === "no focus callback") delete f.adapter.focus;
+		if (transition === "tab switch") f.switchTab({ type: "editor" });
+		if (transition === "overlay") {
+			const overlay = document.createElement("div");
+			overlay.className = "prompt";
+			document.body.append(overlay);
+		}
+		if (transition === "busy") f.setState({ busy: true });
+		if (transition === "disabled") f.setState({ enabled: false });
+		if (transition === "disposal") f.dispose();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(document.activeElement).not.toBe(f.tools.$input);
+		if (f.adapter.focus) expect(f.adapter.focus).not.toHaveBeenCalled();
+	},
+);
 
 it.each([
 	"pointercancel",
@@ -527,24 +527,28 @@ it.each([
 	"outside focus",
 	"unsupported",
 	"unused gesture",
-])("drops selection after %s without disturbing queued edits", async (transition) => {
-	const f = await adaptedSetup();
-	f.pointer("pointerdown");
-	if (transition === "pointercancel") f.pointer("pointercancel");
-	if (transition === "scroll") f.tools.$row1.dispatchEvent(new Event("scroll"));
-	if (transition === "outside pointer") f.pointer("pointerdown", f.editor);
-	if (transition === "outside focus") {
-		f.button.focus();
-		f.editor.focus();
-	}
-	if (transition === "unsupported") f.actions("command", "unsupported");
-	f.editor.setSelectionRange(8, 8);
-	f.pointer("pointerdown");
-	f.click();
-	await vi.advanceTimersByTimeAsync(0);
-	expect(f.editor.value).toBe("01234567x89");
-	expect(f.adapter.cancel).not.toHaveBeenCalled();
-});
+])(
+	"drops selection after %s without disturbing queued edits",
+	async (transition) => {
+		const f = await adaptedSetup();
+		f.pointer("pointerdown");
+		if (transition === "pointercancel") f.pointer("pointercancel");
+		if (transition === "scroll")
+			f.tools.$row1.dispatchEvent(new Event("scroll"));
+		if (transition === "outside pointer") f.pointer("pointerdown", f.editor);
+		if (transition === "outside focus") {
+			f.button.focus();
+			f.editor.focus();
+		}
+		if (transition === "unsupported") f.actions("command", "unsupported");
+		f.editor.setSelectionRange(8, 8);
+		f.pointer("pointerdown");
+		f.click();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(f.editor.value).toBe("01234567x89");
+		expect(f.adapter.cancel).not.toHaveBeenCalled();
+	},
+);
 
 it("retains touch selection until dispatch and drops a cancelled touch", async () => {
 	const f = await adaptedSetup("touch");

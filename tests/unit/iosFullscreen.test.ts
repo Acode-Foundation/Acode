@@ -186,33 +186,33 @@ test("adapts fullscreen CSS in place without changing attribute values or dynami
 	expect(target.hasAttribute("data-acode-fullscreen")).toBe(false);
 });
 
-test.each([
-	false,
-	true,
-])("Back consumes a native dialog close request, including cancellation: %s", async (prevented) => {
-	const target = document.createElement("div");
-	const dialog = document.createElement("dialog");
-	target.append(dialog);
-	document.body.append(target);
-	await target.requestFullscreen();
-	dialog.showModal();
-	const cancel = vi.fn((event: Event) => {
-		if (prevented) event.preventDefault();
-	});
-	dialog.addEventListener("cancel", cancel);
-	const back = vi.fn();
-	document.addEventListener("fullscreenbackbutton", back);
-	try {
-		document.dispatchEvent(new Event("fullscreenbackbutton"));
-		expect(cancel).toHaveBeenCalledOnce();
-		expect(dialog.open).toBe(prevented);
-		expect(back).not.toHaveBeenCalled();
-		expect(document.fullscreenElement).toBe(target);
-	} finally {
-		document.removeEventListener("fullscreenbackbutton", back);
-		dialog.close();
-	}
-});
+test.each([false, true])(
+	"Back consumes a native dialog close request, including cancellation: %s",
+	async (prevented) => {
+		const target = document.createElement("div");
+		const dialog = document.createElement("dialog");
+		target.append(dialog);
+		document.body.append(target);
+		await target.requestFullscreen();
+		dialog.showModal();
+		const cancel = vi.fn((event: Event) => {
+			if (prevented) event.preventDefault();
+		});
+		dialog.addEventListener("cancel", cancel);
+		const back = vi.fn();
+		document.addEventListener("fullscreenbackbutton", back);
+		try {
+			document.dispatchEvent(new Event("fullscreenbackbutton"));
+			expect(cancel).toHaveBeenCalledOnce();
+			expect(dialog.open).toBe(prevented);
+			expect(back).not.toHaveBeenCalled();
+			expect(document.fullscreenElement).toBe(target);
+		} finally {
+			document.removeEventListener("fullscreenbackbutton", back);
+			dialog.close();
+		}
+	},
+);
 afterAll(() => {
 	descriptors.forEach(([target, key], index) => {
 		const descriptor = saved[index];
@@ -295,38 +295,37 @@ test("rolls back a failed native entry and rejects disconnected elements", async
 	await vi.waitFor(() => expect(document.fullscreenElement).toBeNull());
 });
 
-test.each([
-	"menu",
-	"body",
-	"game",
-])("Back closes a shadow menu when focus is on %s", async (focus) => {
-	const owner = document.createElement("div");
-	document.body.append(owner);
-	const shadow = owner.attachShadow({ mode: "open" });
-	const menu = document.createElement("div");
-	menu.setAttribute("role", "dialog");
-	menu.setAttribute("aria-modal", "true");
-	const resume = document.createElement("button");
-	const game = document.createElement("button");
-	menu.append(resume);
-	shadow.append(menu, game);
-	await owner.requestFullscreen();
-	resume.focus();
-	if (focus === "body") resume.blur();
-	if (focus === "game") game.focus();
-	const back = vi.fn();
-	document.addEventListener("fullscreenbackbutton", back);
-	menu.addEventListener("keydown", (event) => {
-		if (event.key !== "Escape") return;
-		menu.hidden = true;
-		event.preventDefault();
-	});
-	document.dispatchEvent(new Event("fullscreenbackbutton"));
-	expect(menu.hidden).toBe(true);
-	expect(back).not.toHaveBeenCalled();
-	expect(document.fullscreenElement).toBe(owner);
-	document.removeEventListener("fullscreenbackbutton", back);
-});
+test.each(["menu", "body", "game"])(
+	"Back closes a shadow menu when focus is on %s",
+	async (focus) => {
+		const owner = document.createElement("div");
+		document.body.append(owner);
+		const shadow = owner.attachShadow({ mode: "open" });
+		const menu = document.createElement("div");
+		menu.setAttribute("role", "dialog");
+		menu.setAttribute("aria-modal", "true");
+		const resume = document.createElement("button");
+		const game = document.createElement("button");
+		menu.append(resume);
+		shadow.append(menu, game);
+		await owner.requestFullscreen();
+		resume.focus();
+		if (focus === "body") resume.blur();
+		if (focus === "game") game.focus();
+		const back = vi.fn();
+		document.addEventListener("fullscreenbackbutton", back);
+		menu.addEventListener("keydown", (event) => {
+			if (event.key !== "Escape") return;
+			menu.hidden = true;
+			event.preventDefault();
+		});
+		document.dispatchEvent(new Event("fullscreenbackbutton"));
+		expect(menu.hidden).toBe(true);
+		expect(back).not.toHaveBeenCalled();
+		expect(document.fullscreenElement).toBe(owner);
+		document.removeEventListener("fullscreenbackbutton", back);
+	},
+);
 
 test("Back retains callback delivery when a menu does not handle Escape or belongs to another owner", async () => {
 	const owner = document.createElement("div");

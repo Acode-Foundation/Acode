@@ -66,17 +66,17 @@ describe("touch selection menu tap guard", () => {
 		expect(view.state.selection.main).toMatchObject({ from: 0, to: 5 });
 	});
 
-	it.each([
-		"pointercancel",
-		"lostpointercapture",
-	])("drops the guard when a press ends with %s before release", (type) => {
-		const { view, menu } = createMenu();
-		pressMenu(menu.$menu, ["pointerdown", type]);
+	it.each(["pointercancel", "lostpointercapture"])(
+		"drops the guard when a press ends with %s before release",
+		(type) => {
+			const { view, menu } = createMenu();
+			pressMenu(menu.$menu, ["pointerdown", type]);
 
-		nativeTap(view, menu, 9);
+			nativeTap(view, menu, 9);
 
-		expect(view.state.selection.main).toMatchObject({ from: 9, to: 9 });
-	});
+			expect(view.state.selection.main).toMatchObject({ from: 9, to: 9 });
+		},
+	);
 
 	it("restores the selection behind a tap WebKit reports only with a late mousedown", () => {
 		const { view, menu } = createMenu();

@@ -47,28 +47,26 @@ it("keeps successful native selection unchanged and installs only once", () => {
 	expect(setBaseAndExtent).toHaveBeenCalledOnce();
 });
 
-it.each([
-	"unfocused",
-	"detached",
-	"light DOM",
-	"noncollapsed",
-])("does not retarget a rejected %s selection", (reason) => {
-	const { editor, range, selection } = fixture();
-	if (reason === "unfocused") {
-		const input = window.document.createElement("input");
-		window.document.body.append(input);
-		input.focus();
-	}
-	if (reason === "detached") editor.getRootNode().host.remove();
-	if (reason === "light DOM") window.document.body.append(editor);
-	if (reason === "noncollapsed") {
-		editor.textContent = "xy";
-		range.selectNodeContents(editor);
-	}
-	selection.addRange(range);
-	expect(setBaseAndExtent).not.toHaveBeenCalled();
-	expect(selection.rangeCount).toBe(0);
-});
+it.each(["unfocused", "detached", "light DOM", "noncollapsed"])(
+	"does not retarget a rejected %s selection",
+	(reason) => {
+		const { editor, range, selection } = fixture();
+		if (reason === "unfocused") {
+			const input = window.document.createElement("input");
+			window.document.body.append(input);
+			input.focus();
+		}
+		if (reason === "detached") editor.getRootNode().host.remove();
+		if (reason === "light DOM") window.document.body.append(editor);
+		if (reason === "noncollapsed") {
+			editor.textContent = "xy";
+			range.selectNodeContents(editor);
+		}
+		selection.addRange(range);
+		expect(setBaseAndExtent).not.toHaveBeenCalled();
+		expect(selection.rangeCount).toBe(0);
+	},
+);
 
 function fixture() {
 	const host = window.document.createElement("div");

@@ -175,71 +175,69 @@ it("saves files with a location concurrently behind a progress dialog", async ()
 	expect(f.progress.setMessage).toHaveBeenCalledTimes(files.length);
 	expect(f.progress.destroy).toHaveBeenCalledOnce();
 });
-it.each([
-	false,
-	true,
-	"failure",
-])("save-and-close keeps edits after an unsuccessful save (%s)", async (outcome) => {
-	const file = tab("one"),
-		f = setup([file]);
-	if (outcome === "failure")
-		file.save.mockRejectedValueOnce(Error("disk full"));
-	else file.save.mockResolvedValueOnce(outcome);
-	expect(await f.default["close-all-tabs"]()).toBe(false);
-	expect(f.error).toHaveBeenCalledTimes(outcome === "failure" ? 1 : 0);
-	expect(file.remove).not.toHaveBeenCalled();
-	expect(file.isUnsaved).toBe(true);
-});
+it.each([false, true, "failure"])(
+	"save-and-close keeps edits after an unsuccessful save (%s)",
+	async (outcome) => {
+		const file = tab("one"),
+			f = setup([file]);
+		if (outcome === "failure")
+			file.save.mockRejectedValueOnce(Error("disk full"));
+		else file.save.mockResolvedValueOnce(outcome);
+		expect(await f.default["close-all-tabs"]()).toBe(false);
+		expect(f.error).toHaveBeenCalledTimes(outcome === "failure" ? 1 : 0);
+		expect(file.remove).not.toHaveBeenCalled();
+		expect(file.isUnsaved).toBe(true);
+	},
+);
 
-it.each([
-	"terminal",
-	"editor",
-])("skips an unsavable dirty %s while saving eligible tabs", async (type) => {
-	for (const command of ["save-all-changes", "close-all-tabs"]) {
-		const unsupported = tab("unsupported", type),
-			one = tab("one"),
-			two = tab("two", "editor");
-		unsupported.canSave = false;
-		const files = [unsupported, one, two];
-		const f = setup(files);
-		expect(await f.default[command]()).toBe(false);
-		expect(unsupported.save).not.toHaveBeenCalled();
-		expect(unsupported.remove).not.toHaveBeenCalled();
-		expect(unsupported.isUnsaved).toBe(true);
-		for (const file of [one, two]) {
-			expect(file.save).toHaveBeenCalledOnce();
-			expect(file.isUnsaved).toBe(false);
-			expect(file.remove).toHaveBeenCalledTimes(
+it.each(["terminal", "editor"])(
+	"skips an unsavable dirty %s while saving eligible tabs",
+	async (type) => {
+		for (const command of ["save-all-changes", "close-all-tabs"]) {
+			const unsupported = tab("unsupported", type),
+				one = tab("one"),
+				two = tab("two", "editor");
+			unsupported.canSave = false;
+			const files = [unsupported, one, two];
+			const f = setup(files);
+			expect(await f.default[command]()).toBe(false);
+			expect(unsupported.save).not.toHaveBeenCalled();
+			expect(unsupported.remove).not.toHaveBeenCalled();
+			expect(unsupported.isUnsaved).toBe(true);
+			for (const file of [one, two]) {
+				expect(file.save).toHaveBeenCalledOnce();
+				expect(file.isUnsaved).toBe(false);
+				expect(file.remove).toHaveBeenCalledTimes(
+					command === "close-all-tabs" ? 1 : 0,
+				);
+			}
+		}
+	},
+);
+
+it.each([false, true, "failure"])(
+	"keeps a failed file open and still saves the rest (%s)",
+	async (outcome) => {
+		for (const command of ["save-all-changes", "close-all-tabs"]) {
+			const unsupported = tab("unsupported", "terminal"),
+				failed = tab("failed"),
+				later = tab("later", "editor");
+			const f = setup([unsupported, failed, later]);
+			if (outcome === "failure")
+				failed.save.mockRejectedValueOnce(Error("disk full"));
+			else failed.save.mockResolvedValueOnce(outcome);
+			expect(await f.default[command]()).toBe(false);
+			expect(f.error).toHaveBeenCalledTimes(outcome === "failure" ? 1 : 0);
+			expect(failed.remove).not.toHaveBeenCalled();
+			expect(failed.isUnsaved).toBe(true);
+			expect(later.save).toHaveBeenCalledOnce();
+			expect(later.isUnsaved).toBe(false);
+			expect(later.remove).toHaveBeenCalledTimes(
 				command === "close-all-tabs" ? 1 : 0,
 			);
 		}
-	}
-});
-
-it.each([
-	false,
-	true,
-	"failure",
-])("keeps a failed file open and still saves the rest (%s)", async (outcome) => {
-	for (const command of ["save-all-changes", "close-all-tabs"]) {
-		const unsupported = tab("unsupported", "terminal"),
-			failed = tab("failed"),
-			later = tab("later", "editor");
-		const f = setup([unsupported, failed, later]);
-		if (outcome === "failure")
-			failed.save.mockRejectedValueOnce(Error("disk full"));
-		else failed.save.mockResolvedValueOnce(outcome);
-		expect(await f.default[command]()).toBe(false);
-		expect(f.error).toHaveBeenCalledTimes(outcome === "failure" ? 1 : 0);
-		expect(failed.remove).not.toHaveBeenCalled();
-		expect(failed.isUnsaved).toBe(true);
-		expect(later.save).toHaveBeenCalledOnce();
-		expect(later.isUnsaved).toBe(false);
-		expect(later.remove).toHaveBeenCalledTimes(
-			command === "close-all-tabs" ? 1 : 0,
-		);
-	}
-});
+	},
+);
 
 it("keeps pinned tabs untouched by save-and-close and reports complete success for eligible tabs", async () => {
 	const pinned = tab("pinned"),
@@ -292,16 +290,16 @@ it("saves remote files one at a time after local files and reports the result", 
 	expect(f.toast).toHaveBeenLastCalledWith("Files not saved: 1");
 });
 
-it.each([
-	false,
-	true,
-])("exposes Android file commands only when supported: %s", (androidIntents) => {
-	const commands = setup([], { ...platform, androidIntents }).default;
-	for (const action of ["edit-with", "pin-file-shortcut"]) {
-		expect(typeof commands[action]).toBe(
-			androidIntents ? "function" : "undefined",
-		);
-	}
-	expect(commands.share).toBeTypeOf("function");
-	expect(commands["open-with"]).toBeTypeOf("function");
-});
+it.each([false, true])(
+	"exposes Android file commands only when supported: %s",
+	(androidIntents) => {
+		const commands = setup([], { ...platform, androidIntents }).default;
+		for (const action of ["edit-with", "pin-file-shortcut"]) {
+			expect(typeof commands[action]).toBe(
+				androidIntents ? "function" : "undefined",
+			);
+		}
+		expect(commands.share).toBeTypeOf("function");
+		expect(commands["open-with"]).toBeTypeOf("function");
+	},
+);

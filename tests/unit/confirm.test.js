@@ -31,24 +31,23 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	document.body.replaceChildren();
 });
-it.each([
-	"back",
-	"cancel",
-	"abort",
-])("settles %s as cancellation and cleans the dialog", async (method) => {
-	const controller = new AbortController();
-	const result = confirm("Icon", "Watch?", false, {
-		signal: controller.signal,
-	});
-	expect(document.querySelector(".confirm").className).toBe("prompt confirm");
-	if (method === "back") await actionStack.pop();
-	if (method === "cancel") document.querySelector("button").click();
-	if (method === "abort") controller.abort();
-	await expect(result).resolves.toBe(false);
-	vi.runAllTimers();
-	expect(app.children.length).toBe(0);
-	expect(actionStack.length).toBe(0);
-});
+it.each(["back", "cancel", "abort"])(
+	"settles %s as cancellation and cleans the dialog",
+	async (method) => {
+		const controller = new AbortController();
+		const result = confirm("Icon", "Watch?", false, {
+			signal: controller.signal,
+		});
+		expect(document.querySelector(".confirm").className).toBe("prompt confirm");
+		if (method === "back") await actionStack.pop();
+		if (method === "cancel") document.querySelector("button").click();
+		if (method === "abort") controller.abort();
+		await expect(result).resolves.toBe(false);
+		vi.runAllTimers();
+		expect(app.children.length).toBe(0);
+		expect(actionStack.length).toBe(0);
+	},
+);
 it("applies the overlay layer without losing RTL and resolves true", async () => {
 	const result = confirm("Delete", "Delete this review?", false, {
 		direction: "rtl",
@@ -81,35 +80,33 @@ it("preserves checkbox response and ignores subsequent dismissals", async () => 
 	expect(actionStack.length).toBe(0);
 });
 
-it.each([
-	"back",
-	"cancel",
-	"ok",
-	"abort",
-])("preserves the lower confirmation's Back handler after %s dismisses the top", async (method) => {
-	const firstClosed = vi.fn();
-	confirm("First", "First confirmation").then(firstClosed);
-	const controller = new AbortController();
-	const second = confirm("Second", "Second confirmation", false, {
-		signal: controller.signal,
-	});
-	const top = document.querySelectorAll(".confirm")[1];
-	if (method === "back") await actionStack.pop();
-	if (method === "cancel") top.querySelector("button").click();
-	if (method === "ok") top.querySelectorAll("button")[1].click();
-	if (method === "abort") controller.abort();
-	await expect(second).resolves.toBe(method === "ok");
-	vi.runAllTimers();
-	expect(document.querySelectorAll(".confirm")).toHaveLength(1);
-	expect(actionStack.length).toBe(1);
-	expect(firstClosed).not.toHaveBeenCalled();
+it.each(["back", "cancel", "ok", "abort"])(
+	"preserves the lower confirmation's Back handler after %s dismisses the top",
+	async (method) => {
+		const firstClosed = vi.fn();
+		confirm("First", "First confirmation").then(firstClosed);
+		const controller = new AbortController();
+		const second = confirm("Second", "Second confirmation", false, {
+			signal: controller.signal,
+		});
+		const top = document.querySelectorAll(".confirm")[1];
+		if (method === "back") await actionStack.pop();
+		if (method === "cancel") top.querySelector("button").click();
+		if (method === "ok") top.querySelectorAll("button")[1].click();
+		if (method === "abort") controller.abort();
+		await expect(second).resolves.toBe(method === "ok");
+		vi.runAllTimers();
+		expect(document.querySelectorAll(".confirm")).toHaveLength(1);
+		expect(actionStack.length).toBe(1);
+		expect(firstClosed).not.toHaveBeenCalled();
 
-	await actionStack.pop();
-	expect(firstClosed).toHaveBeenCalledExactlyOnceWith(false);
-	vi.runAllTimers();
-	expect(app.children.length).toBe(0);
-	expect(actionStack.length).toBe(0);
-});
+		await actionStack.pop();
+		expect(firstClosed).toHaveBeenCalledExactlyOnceWith(false);
+		vi.runAllTimers();
+		expect(app.children.length).toBe(0);
+		expect(actionStack.length).toBe(0);
+	},
+);
 
 it("preserves the top confirmation when the lower one is aborted", async () => {
 	const controller = new AbortController();

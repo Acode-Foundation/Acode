@@ -119,46 +119,46 @@ describe("fullscreen Back ownership", () => {
 		expect(old).toHaveBeenCalledOnce();
 	});
 
-	it.each([
-		"throw",
-		"reject",
-	])("exits the original session when a callback fails: %s", async (kind) => {
-		change({});
-		await api.setBackHandler(() => {
-			if (kind === "throw") throw new Error("pause failed");
-			return Promise.reject(new Error("pause failed"));
-		});
-		back();
-		await flush();
-		expect(doc.exitFullscreen).toHaveBeenCalledOnce();
-	});
+	it.each(["throw", "reject"])(
+		"exits the original session when a callback fails: %s",
+		async (kind) => {
+			change({});
+			await api.setBackHandler(() => {
+				if (kind === "throw") throw new Error("pause failed");
+				return Promise.reject(new Error("pause failed"));
+			});
+			back();
+			await flush();
+			expect(doc.exitFullscreen).toHaveBeenCalledOnce();
+		},
+	);
 
-	it.each([
-		"replace",
-		"reenter",
-	])("ignores an async callback failure after %s", async (kind) => {
-		const owner = {};
-		change(owner);
-		let reject;
-		await api.setBackHandler(
-			() =>
-				new Promise((_resolve, failure) => {
-					reject = failure;
-				}),
-		);
-		back();
-		if (kind === "reenter") {
-			change(null);
+	it.each(["replace", "reenter"])(
+		"ignores an async callback failure after %s",
+		async (kind) => {
+			const owner = {};
 			change(owner);
-		}
-		const next = vi.fn();
-		await api.setBackHandler(next);
-		reject(new Error("obsolete callback"));
-		await flush();
-		expect(doc.exitFullscreen).not.toHaveBeenCalled();
-		back();
-		expect(next).toHaveBeenCalledOnce();
-	});
+			let reject;
+			await api.setBackHandler(
+				() =>
+					new Promise((_resolve, failure) => {
+						reject = failure;
+					}),
+			);
+			back();
+			if (kind === "reenter") {
+				change(null);
+				change(owner);
+			}
+			const next = vi.fn();
+			await api.setBackHandler(next);
+			reject(new Error("obsolete callback"));
+			await flush();
+			expect(doc.exitFullscreen).not.toHaveBeenCalled();
+			back();
+			expect(next).toHaveBeenCalledOnce();
+		},
+	);
 
 	it("clears callbacks on owner changes including nested shadow fullscreen", async () => {
 		const child = {};
@@ -175,40 +175,41 @@ describe("fullscreen Back ownership", () => {
 		expect(doc.exitFullscreen).toHaveBeenCalledOnce();
 	});
 
-	it.each([
-		"resolve",
-		"reject",
-	])("cleans up pending registration after exit and %s, before a new owner registers", async (result) => {
-		change({});
-		const old = vi.fn(),
-			queued = vi.fn(),
-			next = vi.fn();
-		let complete;
-		exec.mockImplementationOnce((resolve, reject) => {
-			complete = result === "resolve" ? resolve : reject;
-		});
-		const pending = api.setBackHandler(old);
-		const failure = expect(pending).rejects.toThrow();
-		const obsolete = api.setBackHandler(queued);
-		const obsoleteFailure = expect(obsolete).rejects.toThrow(/session changed/);
-		await flush();
-		change(null);
-		change({});
-		const fresh = api.setBackHandler(next);
-		complete("old request");
-		await failure;
-		await obsoleteFailure;
-		await fresh;
-		expect(exec.mock.calls.map((call) => call[4][0])).toEqual([
-			true,
-			false,
-			true,
-		]);
-		back();
-		expect(next).toHaveBeenCalledOnce();
-		expect(old).not.toHaveBeenCalled();
-		expect(queued).not.toHaveBeenCalled();
-	});
+	it.each(["resolve", "reject"])(
+		"cleans up pending registration after exit and %s, before a new owner registers",
+		async (result) => {
+			change({});
+			const old = vi.fn(),
+				queued = vi.fn(),
+				next = vi.fn();
+			let complete;
+			exec.mockImplementationOnce((resolve, reject) => {
+				complete = result === "resolve" ? resolve : reject;
+			});
+			const pending = api.setBackHandler(old);
+			const failure = expect(pending).rejects.toThrow();
+			const obsolete = api.setBackHandler(queued);
+			const obsoleteFailure =
+				expect(obsolete).rejects.toThrow(/session changed/);
+			await flush();
+			change(null);
+			change({});
+			const fresh = api.setBackHandler(next);
+			complete("old request");
+			await failure;
+			await obsoleteFailure;
+			await fresh;
+			expect(exec.mock.calls.map((call) => call[4][0])).toEqual([
+				true,
+				false,
+				true,
+			]);
+			back();
+			expect(next).toHaveBeenCalledOnce();
+			expect(old).not.toHaveBeenCalled();
+			expect(queued).not.toHaveBeenCalled();
+		},
+	);
 
 	it("invalidates a queued release on exit so it cannot release the next session", async () => {
 		change({});

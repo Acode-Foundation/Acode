@@ -8,25 +8,23 @@ const require = createRequire(import.meta.url);
 const filename = path.resolve(import.meta.dirname, "../../dev/scripts/ios.js");
 const source = fs.readFileSync(filename, "utf8");
 
-test.each([
-	{ args: [] },
-	{ args: ["--device"] },
-])("iOS run $args opens Xcode without requiring a booted simulator", ({
-	args,
-}) => {
-	const result = runScript(["run", ...args]);
-	expect(result.process.exitCode).toBeUndefined();
-	expect(result.spawn.mock.calls.map(([command]) => command)).toEqual([
-		process.execPath,
-		"open",
-	]);
-	expect(result.spawn.mock.calls[1][1]).toEqual([
-		"-b",
-		"com.apple.dt.Xcode",
-		expect.stringMatching(/runner\.xcodeproj$/),
-	]);
-	expect(result.log.mock.calls.flat().join("\n")).toContain("Xcode");
-});
+test.each([{ args: [] }, { args: ["--device"] }])(
+	"iOS run $args opens Xcode without requiring a booted simulator",
+	({ args }) => {
+		const result = runScript(["run", ...args]);
+		expect(result.process.exitCode).toBeUndefined();
+		expect(result.spawn.mock.calls.map(([command]) => command)).toEqual([
+			process.execPath,
+			"open",
+		]);
+		expect(result.spawn.mock.calls[1][1]).toEqual([
+			"-b",
+			"com.apple.dt.Xcode",
+			expect.stringMatching(/runner\.xcodeproj$/),
+		]);
+		expect(result.log.mock.calls.flat().join("\n")).toContain("Xcode");
+	},
+);
 
 test("iPhone development always prepares advertising metadata before opening Xcode", () => {
 	const result = runScript(["run", "--device", "--skip-web"]);

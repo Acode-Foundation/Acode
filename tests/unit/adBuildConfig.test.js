@@ -31,38 +31,41 @@ test.each([
 	["ios", "production"],
 	["android", "development"],
 	["android", "production"],
-])("%s %s compiles platform flags and IDs from ads.json", async (platform, mode) => {
-	vi.stubEnv("ACODE_PLATFORM", platform);
-	const [config] = buildConfig({}, { mode });
-	const filename = `${platform}-${mode}.cjs`;
-	const compiler = rspack({
-		mode,
-		devtool: false,
-		entry,
-		output: { path: directory, filename, library: { type: "commonjs2" } },
-		plugins: config.plugins.filter(
-			(plugin) => plugin instanceof rspack.DefinePlugin,
-		),
-	});
-	await new Promise((resolve, reject) => {
-		compiler.run((error, stats) =>
-			compiler.close((closeError) => {
-				if (error || closeError || stats.hasErrors()) {
-					reject(error || closeError || new Error(stats.toString()));
-				} else resolve();
-			}),
-		);
-	});
-	const ids = ads[platform][mode === "production" ? "production" : "test"];
-	expect(require(path.join(directory, filename))).toEqual({
-		IS_IOS: platform === "ios",
-		IS_ANDROID: platform === "android",
-		PLATFORM: platform,
-		...ids,
-	});
-	const bundle = fs.readFileSync(path.join(directory, filename), "utf8");
-	const otherPlatform = platform === "ios" ? "android" : "ios";
-	for (const id of Object.values(ads[otherPlatform].production)) {
-		expect(bundle).not.toContain(id);
-	}
-});
+])(
+	"%s %s compiles platform flags and IDs from ads.json",
+	async (platform, mode) => {
+		vi.stubEnv("ACODE_PLATFORM", platform);
+		const [config] = buildConfig({}, { mode });
+		const filename = `${platform}-${mode}.cjs`;
+		const compiler = rspack({
+			mode,
+			devtool: false,
+			entry,
+			output: { path: directory, filename, library: { type: "commonjs2" } },
+			plugins: config.plugins.filter(
+				(plugin) => plugin instanceof rspack.DefinePlugin,
+			),
+		});
+		await new Promise((resolve, reject) => {
+			compiler.run((error, stats) =>
+				compiler.close((closeError) => {
+					if (error || closeError || stats.hasErrors()) {
+						reject(error || closeError || new Error(stats.toString()));
+					} else resolve();
+				}),
+			);
+		});
+		const ids = ads[platform][mode === "production" ? "production" : "test"];
+		expect(require(path.join(directory, filename))).toEqual({
+			IS_IOS: platform === "ios",
+			IS_ANDROID: platform === "android",
+			PLATFORM: platform,
+			...ids,
+		});
+		const bundle = fs.readFileSync(path.join(directory, filename), "utf8");
+		const otherPlatform = platform === "ios" ? "android" : "ios";
+		for (const id of Object.values(ads[otherPlatform].production)) {
+			expect(bundle).not.toContain(id);
+		}
+	},
+);

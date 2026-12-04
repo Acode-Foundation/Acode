@@ -31,26 +31,26 @@ it("keeps the CTA with IAP and shows the loader before synchronous purchase call
 	expect(document.body.classList.contains("loading")).toBe(false);
 });
 
-it.each([
-	true,
-	false,
-])("opens the native image chooser with all sources on iOS=%s", async (isIOS) => {
-	const fixture = setup(true, isIOS);
-	const { result, field, finish } = openDetails(fixture);
-	expect(field.readOnly).toBe(true);
-	field.onclick();
-	const picker = document.querySelector('input[type="file"]');
-	expect(picker.accept).toBe("image/*");
-	expect(picker.multiple).toBe(false);
-	expect(picker.hasAttribute("capture")).toBe(!isIOS);
-	field.onclick();
-	expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
-	picker.dispatchEvent(new Event("cancel"));
-	finish({ name: "Sponsor" });
-	expect(await result).toEqual({ name: "Sponsor" });
-	expect(picker.isConnected).toBe(false);
-	expect(fixture.helpers.error).not.toHaveBeenCalled();
-});
+it.each([true, false])(
+	"opens the native image chooser with all sources on iOS=%s",
+	async (isIOS) => {
+		const fixture = setup(true, isIOS);
+		const { result, field, finish } = openDetails(fixture);
+		expect(field.readOnly).toBe(true);
+		field.onclick();
+		const picker = document.querySelector('input[type="file"]');
+		expect(picker.accept).toBe("image/*");
+		expect(picker.multiple).toBe(false);
+		expect(picker.hasAttribute("capture")).toBe(!isIOS);
+		field.onclick();
+		expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+		picker.dispatchEvent(new Event("cancel"));
+		finish({ name: "Sponsor" });
+		expect(await result).toEqual({ name: "Sponsor" });
+		expect(picker.isConnected).toBe(false);
+		expect(fixture.helpers.error).not.toHaveBeenCalled();
+	},
+);
 
 it("waits for the selected image before saving details and returning them for purchase", async () => {
 	const fixture = setup();
@@ -74,24 +74,24 @@ it("waits for the selected image before saving details and returning them for pu
 	expect(field.setError).toHaveBeenLastCalledWith("");
 });
 
-it.each([
-	false,
-	true,
-])("settles the form without a picker cancel event (form cancelled: %s)", async (cancelled) => {
-	const fixture = setup();
-	const { result, field, finish } = openDetails(fixture);
-	field.onclick();
-	const picker = document.querySelector('input[type="file"]');
-	finish(cancelled ? null : { name: "Sponsor" });
-	expect(await result).toEqual(cancelled ? undefined : { name: "Sponsor" });
-	expect(picker.isConnected).toBe(false);
-	expect(picker.onchange).toBeNull();
-	expect(picker.oncancel).toBeNull();
-	expect(localStorage.getItem("sponsor_gold")).toBe(
-		cancelled ? null : '{"name":"Sponsor"}',
-	);
-	expect(fixture.helpers.error).not.toHaveBeenCalled();
-});
+it.each([false, true])(
+	"settles the form without a picker cancel event (form cancelled: %s)",
+	async (cancelled) => {
+		const fixture = setup();
+		const { result, field, finish } = openDetails(fixture);
+		field.onclick();
+		const picker = document.querySelector('input[type="file"]');
+		finish(cancelled ? null : { name: "Sponsor" });
+		expect(await result).toEqual(cancelled ? undefined : { name: "Sponsor" });
+		expect(picker.isConnected).toBe(false);
+		expect(picker.onchange).toBeNull();
+		expect(picker.oncancel).toBeNull();
+		expect(localStorage.getItem("sponsor_gold")).toBe(
+			cancelled ? null : '{"name":"Sponsor"}',
+		);
+		expect(fixture.helpers.error).not.toHaveBeenCalled();
+	},
+);
 
 it("owns purchase errors without replacing legacy listeners and ignores late errors after close", async () => {
 	const fixture = setup();
@@ -124,49 +124,48 @@ it("owns purchase errors without replacing legacy listeners and ignores late err
 	expect(document.body.classList.contains("loading")).toBe(true);
 });
 
-it.each([
-	"recovery",
-	"details",
-	"products",
-])("closing the page prevents late %s callbacks from changing UI or charging", async (phase) => {
-	const fixture = setup();
-	let settle;
-	if (phase === "products")
-		fixture.iap.getProducts.mockImplementationOnce((ids, success) => {
-			settle = () => success([]);
-		});
-	else if (phase === "recovery")
-		fixture.recover.mockImplementationOnce(
-			() =>
-				new Promise((resolve) => {
-					settle = () => resolve(new Set());
-				}),
-		);
-	else
-		fixture.prompt.mockImplementationOnce(
-			() =>
-				new Promise((resolve) => {
-					settle = () => resolve({ name: "Sponsor" });
-				}),
-		);
-	fixture.Sponsor();
-	if (phase !== "products") {
-		await vi.waitFor(() =>
-			expect(document.querySelector(".purchase-btn")).not.toBeNull(),
-		);
-		document.querySelector(".purchase-btn").click();
-		await vi.waitFor(() => expect(settle).toEqual(expect.any(Function)));
-	}
-	document.querySelector("section").hide();
-	fixture.loader.showTitleLoader();
-	fixture.loader.removeTitleLoader.mockClear();
-	settle();
-	await new Promise((resolve) => setTimeout(resolve, 0));
-	expect(fixture.iap.purchase).not.toHaveBeenCalled();
-	expect(fixture.helpers.error).not.toHaveBeenCalled();
-	expect(fixture.loader.removeTitleLoader).not.toHaveBeenCalled();
-	expect(document.body.classList.contains("loading")).toBe(true);
-});
+it.each(["recovery", "details", "products"])(
+	"closing the page prevents late %s callbacks from changing UI or charging",
+	async (phase) => {
+		const fixture = setup();
+		let settle;
+		if (phase === "products")
+			fixture.iap.getProducts.mockImplementationOnce((ids, success) => {
+				settle = () => success([]);
+			});
+		else if (phase === "recovery")
+			fixture.recover.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						settle = () => resolve(new Set());
+					}),
+			);
+		else
+			fixture.prompt.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						settle = () => resolve({ name: "Sponsor" });
+					}),
+			);
+		fixture.Sponsor();
+		if (phase !== "products") {
+			await vi.waitFor(() =>
+				expect(document.querySelector(".purchase-btn")).not.toBeNull(),
+			);
+			document.querySelector(".purchase-btn").click();
+			await vi.waitFor(() => expect(settle).toEqual(expect.any(Function)));
+		}
+		document.querySelector("section").hide();
+		fixture.loader.showTitleLoader();
+		fixture.loader.removeTitleLoader.mockClear();
+		settle();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(fixture.iap.purchase).not.toHaveBeenCalled();
+		expect(fixture.helpers.error).not.toHaveBeenCalled();
+		expect(fixture.loader.removeTitleLoader).not.toHaveBeenCalled();
+		expect(document.body.classList.contains("loading")).toBe(true);
+	},
+);
 
 it("keeps the 500KB limit and allows reopening the picker after rejecting a large image", async () => {
 	const fixture = setup();
@@ -207,22 +206,24 @@ it("explains recovery, stores the supplied profile and does not start another pu
 	expect(localStorage.getItem("sponsor_crystal")).toBeNull();
 });
 
-it.each([
-	new Set(["gold"]),
-	null,
-])("does not start a second charge when recovery finds an existing purchase or cannot query ownership", async (recovered) => {
-	const fixture = setup();
-	fixture.recover.mockResolvedValue(recovered);
-	fixture.Sponsor();
-	await vi.waitFor(() =>
-		expect(document.querySelector(".purchase-btn")).not.toBeNull(),
-	);
-	document.querySelector(".purchase-btn").click();
-	await vi.waitFor(() => expect(fixture.recover).toHaveBeenCalledOnce());
-	await vi.waitFor(() => expect(fixture.helpers.error).toHaveBeenCalledOnce());
-	expect(fixture.prompt).not.toHaveBeenCalled();
-	expect(fixture.iap.purchase).not.toHaveBeenCalled();
-});
+it.each([new Set(["gold"]), null])(
+	"does not start a second charge when recovery finds an existing purchase or cannot query ownership",
+	async (recovered) => {
+		const fixture = setup();
+		fixture.recover.mockResolvedValue(recovered);
+		fixture.Sponsor();
+		await vi.waitFor(() =>
+			expect(document.querySelector(".purchase-btn")).not.toBeNull(),
+		);
+		document.querySelector(".purchase-btn").click();
+		await vi.waitFor(() => expect(fixture.recover).toHaveBeenCalledOnce());
+		await vi.waitFor(() =>
+			expect(fixture.helpers.error).toHaveBeenCalledOnce(),
+		);
+		expect(fixture.prompt).not.toHaveBeenCalled();
+		expect(fixture.iap.purchase).not.toHaveBeenCalled();
+	},
+);
 
 it("skips incomplete products and sorts tiers independently of localized prices or missing micros", async () => {
 	const fixture = setup();
@@ -256,38 +257,44 @@ it.each(
 	[[], [{}], null, [{ productId: "gold", title: "Gold", price: " " }]].map(
 		(products) => [products],
 	),
-)("reports unavailable products for an unusable catalog: %j", async (products) => {
-	const fixture = setup();
-	fixture.iap.getProducts.mockImplementation((ids, success) =>
-		success(products),
-	);
-	fixture.Sponsor();
-	await vi.waitFor(() =>
-		expect(fixture.helpers.error).toHaveBeenCalledWith(
-			expect.objectContaining({ message: "product not available" }),
-		),
-	);
-	expect(document.querySelector(".purchase-btn")).toBeNull();
-});
+)(
+	"reports unavailable products for an unusable catalog: %j",
+	async (products) => {
+		const fixture = setup();
+		fixture.iap.getProducts.mockImplementation((ids, success) =>
+			success(products),
+		);
+		fixture.Sponsor();
+		await vi.waitFor(() =>
+			expect(fixture.helpers.error).toHaveBeenCalledWith(
+				expect.objectContaining({ message: "product not available" }),
+			),
+		);
+		expect(document.querySelector(".purchase-btn")).toBeNull();
+	},
+);
 
 it.each([
 	[3, "purchase restrictions"],
 	[undefined, "store could not complete"],
 	[null, "store could not complete"],
-])("explains catalog failures even when the store supplies no error: %s", async (error, message) => {
-	const fixture = setup();
-	fixture.iap.getProducts.mockImplementation((ids, success, failure) =>
-		failure(error),
-	);
-	fixture.Sponsor();
-	await vi.waitFor(() =>
-		expect(fixture.helpers.error).toHaveBeenCalledWith(
-			expect.objectContaining({
-				message: expect.stringContaining(message),
-			}),
-		),
-	);
-});
+])(
+	"explains catalog failures even when the store supplies no error: %s",
+	async (error, message) => {
+		const fixture = setup();
+		fixture.iap.getProducts.mockImplementation((ids, success, failure) =>
+			failure(error),
+		);
+		fixture.Sponsor();
+		await vi.waitFor(() =>
+			expect(fixture.helpers.error).toHaveBeenCalledWith(
+				expect.objectContaining({
+					message: expect.stringContaining(message),
+				}),
+			),
+		);
+	},
+);
 
 it("closes only the sponsor page when its catalog fails beneath a recovery prompt", async () => {
 	const fixture = setup();

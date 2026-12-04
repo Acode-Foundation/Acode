@@ -237,25 +237,27 @@ describe("built-in theme function colours", () => {
 		return null;
 	}
 
-	it.each(
-		getThemes().map((theme) => [theme.id]),
-	)("%s colours methods like functions", (id) => {
-		const state = EditorState.create({ extensions: getThemeExtensions(id) });
-		const expected = colorOf(state, t.function(t.variableName));
-		expect(expected).toBeTruthy();
-		for (const tag of functionTags) {
-			expect(colorOf(state, tag)).toBe(expected);
-		}
-	});
+	it.each(getThemes().map((theme) => [theme.id]))(
+		"%s colours methods like functions",
+		(id) => {
+			const state = EditorState.create({ extensions: getThemeExtensions(id) });
+			const expected = colorOf(state, t.function(t.variableName));
+			expect(expected).toBeTruthy();
+			for (const tag of functionTags) {
+				expect(colorOf(state, tag)).toBe(expected);
+			}
+		},
+	);
 
-	it.each(
-		getThemes().map((theme) => [theme.id]),
-	)("%s colours JS properties differently from methods", (id) => {
-		// VS Code's Solarized colours them alike too.
-		if (id.startsWith("solarized")) return;
-		const state = EditorState.create({ extensions: getThemeExtensions(id) });
-		const method = colorOf(state, t.function(t.propertyName));
-		expect(colorOf(state, memberProperty)).not.toBe(method);
-		expect(colorOf(state, t.definition(memberProperty))).not.toBe(method);
-	});
+	it.each(getThemes().map((theme) => [theme.id]))(
+		"%s colours JS properties differently from methods",
+		(id) => {
+			// VS Code's Solarized colours them alike too.
+			if (id.startsWith("solarized")) return;
+			const state = EditorState.create({ extensions: getThemeExtensions(id) });
+			const method = colorOf(state, t.function(t.propertyName));
+			expect(colorOf(state, memberProperty)).not.toBe(method);
+			expect(colorOf(state, t.definition(memberProperty))).not.toBe(method);
+		},
+	);
 });

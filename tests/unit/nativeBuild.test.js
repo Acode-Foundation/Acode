@@ -24,35 +24,38 @@ test.each([
 	[["run", "android"], "android", "Debug"],
 	[["test", "ios", "--target=simulator"], "ios", "Debug"],
 	[["run", "ios", "prod"], "ios", "Release"],
-])("native command %j selects %s %s and its matching ad IDs", (args, platform, mode) => {
-	const spawn = vi.fn(() => ({ status: 0 }));
-	const scriptProcess = {
-		argv: [process.execPath, filename, ...args],
-		execPath: process.execPath,
-	};
+])(
+	"native command %j selects %s %s and its matching ad IDs",
+	(args, platform, mode) => {
+		const spawn = vi.fn(() => ({ status: 0 }));
+		const scriptProcess = {
+			argv: [process.execPath, filename, ...args],
+			execPath: process.execPath,
+		};
 
-	vm.runInNewContext(
-		source,
-		{
-			require: (name) =>
-				name === "node:child_process" ? { spawnSync: spawn } : require(name),
-			process: scriptProcess,
-			__dirname: path.dirname(filename),
-		},
-		{ filename },
-	);
+		vm.runInNewContext(
+			source,
+			{
+				require: (name) =>
+					name === "node:child_process" ? { spawnSync: spawn } : require(name),
+				process: scriptProcess,
+				__dirname: path.dirname(filename),
+			},
+			{ filename },
+		);
 
-	expect(spawn).toHaveBeenCalledOnce();
-	const [command, [script, ...forwardedArgs]] = spawn.mock.calls[0];
-	expect(command).toBe(process.execPath);
-	expect(script).toBe(path.join(path.dirname(filename), `${platform}.js`));
-	expect(forwardedArgs).toEqual(expect.arrayContaining(args));
-	const options = require(script).parseOptions(forwardedArgs);
-	expect(options.mode).toBe(
-		platform === "ios" ? mode : mode === "Release" ? "p" : "d",
-	);
-	expect(getAdConfig(platform, mode)).toEqual(
-		ads[platform][mode === "Release" ? "production" : "test"],
-	);
-	expect(scriptProcess.exitCode).toBe(0);
-});
+		expect(spawn).toHaveBeenCalledOnce();
+		const [command, [script, ...forwardedArgs]] = spawn.mock.calls[0];
+		expect(command).toBe(process.execPath);
+		expect(script).toBe(path.join(path.dirname(filename), `${platform}.js`));
+		expect(forwardedArgs).toEqual(expect.arrayContaining(args));
+		const options = require(script).parseOptions(forwardedArgs);
+		expect(options.mode).toBe(
+			platform === "ios" ? mode : mode === "Release" ? "p" : "d",
+		);
+		expect(getAdConfig(platform, mode)).toEqual(
+			ads[platform][mode === "Release" ? "production" : "test"],
+		);
+		expect(scriptProcess.exitCode).toBe(0);
+	},
+);

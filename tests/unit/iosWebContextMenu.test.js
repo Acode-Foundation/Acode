@@ -21,32 +21,29 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
-it.each([
-	"button",
-	"li",
-	"a",
-	"input",
-	"plugin-control",
-])("dispatches a bubbling, cancelable contextmenu on any %s element with touch coordinates", (type) => {
-	const f = fixture(type);
-	pointer(f.target, "pointerdown");
-	now = 500;
-	window.acodeNativeContextMenu();
-	expect(f.menu).toHaveBeenCalledOnce();
-	const event = f.menu.mock.calls[0][0];
-	expect(event.target).toBe(f.target);
-	expect(event).toMatchObject({
-		button: 2,
-		buttons: 2,
-		clientX: 20,
-		clientY: 30,
-		bubbles: true,
-		cancelable: true,
-		composed: true,
-	});
-	window.acodeNativeContextMenu();
-	expect(f.menu).toHaveBeenCalledOnce();
-});
+it.each(["button", "li", "a", "input", "plugin-control"])(
+	"dispatches a bubbling, cancelable contextmenu on any %s element with touch coordinates",
+	(type) => {
+		const f = fixture(type);
+		pointer(f.target, "pointerdown");
+		now = 500;
+		window.acodeNativeContextMenu();
+		expect(f.menu).toHaveBeenCalledOnce();
+		const event = f.menu.mock.calls[0][0];
+		expect(event.target).toBe(f.target);
+		expect(event).toMatchObject({
+			button: 2,
+			buttons: 2,
+			clientX: 20,
+			clientY: 30,
+			bubbles: true,
+			cancelable: true,
+			composed: true,
+		});
+		window.acodeNativeContextMenu();
+		expect(f.menu).toHaveBeenCalledOnce();
+	},
+);
 
 it("keeps programmatic activation working and blocks the trusted release click, including a menu overlay", () => {
 	const f = fixture();
@@ -82,32 +79,41 @@ it.each([
 	"recycled",
 	"pointer-prevented",
 	"touch-prevented",
-])("ignores a native notification after %s cancels the original touch", async (reason) => {
-	const f = fixture();
-	if (reason === "pointer-prevented")
-		f.target.addEventListener("pointerdown", (event) => event.preventDefault());
-	pointer(f.target, "pointerdown");
-	if (reason === "release") pointer(f.target, "pointerup");
-	if (reason === "movement") pointer(f.target, "pointermove", { clientX: 40 });
-	if (reason === "scroll") f.parent.dispatchEvent(new window.Event("scroll"));
-	if (reason === "cancel") pointer(f.target, "pointercancel");
-	if (reason === "multitouch")
-		pointer(f.parent, "pointerdown", { pointerId: 2, isPrimary: false });
-	if (reason === "blur" || reason === "pagehide")
-		window.dispatchEvent(new window.Event(reason));
-	if (reason === "removed") f.target.remove();
-	if (reason === "recycled") f.target.setAttribute("data-url", "file:///other");
-	if (reason === "touch-prevented") {
-		f.target.addEventListener("touchstart", (event) => event.preventDefault());
-		f.target.dispatchEvent(
-			new window.Event("touchstart", { bubbles: true, cancelable: true }),
-		);
-	}
-	await Promise.resolve();
-	now = 500;
-	window.acodeNativeContextMenu();
-	expect(f.menu).not.toHaveBeenCalled();
-});
+])(
+	"ignores a native notification after %s cancels the original touch",
+	async (reason) => {
+		const f = fixture();
+		if (reason === "pointer-prevented")
+			f.target.addEventListener("pointerdown", (event) =>
+				event.preventDefault(),
+			);
+		pointer(f.target, "pointerdown");
+		if (reason === "release") pointer(f.target, "pointerup");
+		if (reason === "movement")
+			pointer(f.target, "pointermove", { clientX: 40 });
+		if (reason === "scroll") f.parent.dispatchEvent(new window.Event("scroll"));
+		if (reason === "cancel") pointer(f.target, "pointercancel");
+		if (reason === "multitouch")
+			pointer(f.parent, "pointerdown", { pointerId: 2, isPrimary: false });
+		if (reason === "blur" || reason === "pagehide")
+			window.dispatchEvent(new window.Event(reason));
+		if (reason === "removed") f.target.remove();
+		if (reason === "recycled")
+			f.target.setAttribute("data-url", "file:///other");
+		if (reason === "touch-prevented") {
+			f.target.addEventListener("touchstart", (event) =>
+				event.preventDefault(),
+			);
+			f.target.dispatchEvent(
+				new window.Event("touchstart", { bubbles: true, cancelable: true }),
+			);
+		}
+		await Promise.resolve();
+		now = 500;
+		window.acodeNativeContextMenu();
+		expect(f.menu).not.toHaveBeenCalled();
+	},
+);
 
 it("preserves the real target inside Shadow DOM and cancels a shadow-root scroll", () => {
 	const f = fixture();
