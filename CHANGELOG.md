@@ -1,5 +1,22 @@
 # Change Log
 
+## v1.13.8
+
+- Cursor controller: a new quick tools knob for moving the caret precisely by dragging, with settings to configure it. Its settings are disabled while quick tools are off.
+- Color picker: rebuilt on Pickr, with recent color swatches and format cycling. Stored colors are validated and migrated.
+- Quick tools: on screens 1024px and wider, both button groups now sit side by side in one row.
+- Editor: line endings are tracked per file and preserved across reloads, including pending EOL choices.
+- Editor: an opened file's language loads while the file is read, so text no longer appears uncolored at first on slow devices.
+- Editor: `.xhtml` files open as HTML.
+- Editor: "Insert color" from the selection menu now targets the pane whose menu was tapped in split view.
+- LSP: Escape closes hover tooltips, from both the quick tools Esc key and a hardware keyboard.
+- Plugins: installing a plugin whose dependencies have their own dependencies no longer fails and rolls back.
+- iOS: text selection and the selection menu work reliably after native gestures such as dragging selection handles or double-tapping a word; copying shows a confirmation.
+- iOS: the app uses the space under the home indicator and beside the Dynamic Island, and keeps content clear of the camera cutout in landscape.
+- iOS: files with malformed text decode like on Android instead of failing to open.
+- iOS on Mac: removed a phantom keyboard inset that hid the bottom quick tools row.
+- Translations: updated Spanish (es-sv).
+
 ## v1.13.7
 
 - iOS sign-in now shares one account across Acode subdomain APIs. Existing production sessions stay signed in; users with only a legacy development session need to sign in again.
