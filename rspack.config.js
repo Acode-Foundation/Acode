@@ -179,7 +179,7 @@ module.exports = (env, options) => {
     ignoreWarnings: [
       {
         module: /typescript[\\/]lib[\\/]typescript\.js$/,
-        message: /Critical dependency/,
+        message: /Critical dependency|Dynamic module path/,
       },
     ],
     module: {

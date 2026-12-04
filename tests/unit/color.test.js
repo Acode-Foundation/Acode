@@ -44,6 +44,19 @@ describe("Hex", () => {
 		expect(rgb).toBeInstanceOf(Rgb);
 		expect([rgb.r, rgb.g, rgb.b, rgb.a]).toEqual([10, 20, 30, 40]);
 	});
+
+	it("rounds fractional alpha when converting from Rgb", () => {
+		const cases = [
+			[new Rgb(255, 0, 0, 0.5), "#FF000080"],
+			[new Rgb(0, 128, 255, 1), "#0080FF"],
+			[new Rgb(18, 52, 86, 0), "#12345600"],
+			[new Rgb(10, 20, 30, 1 / 255), "#0A141E01"],
+			[new Rgb(200, 100, 50, 0.333), "#C8643255"],
+		];
+		for (const [rgb, expected] of cases) {
+			expect(Hex.fromRgb(rgb).toString()).toBe(expected);
+		}
+	});
 });
 
 describe("Hsl", () => {
@@ -88,6 +101,13 @@ describe("isValidColor", () => {
 		expect(isValidColor("rgb(255, 0, 0)")).toBe(true);
 		expect(isValidColor("rgba(255, 0, 0, 0.5)")).toBe(true);
 		expect(isValidColor("hsl(120, 50%, 50%)")).toBe(true);
+	});
+
+	it("accepts fractional hues across the whole range", () => {
+		expect(isValidColor("hsl(339.6, 82.2%, 51.6%)")).toBe(true);
+		expect(isValidColor("hsla(359.9, 100%, 50%, 0.5)")).toBe(true);
+		expect(isValidColor("hsl(299.5, 50%, 50%)")).toBe(true);
+		expect(isValidColor("hsl(360.5, 50%, 50%)")).toBe(false);
 	});
 
 	it("accepts named colors", () => {
