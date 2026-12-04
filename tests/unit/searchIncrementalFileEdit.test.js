@@ -366,6 +366,277 @@ describe("search in files incremental file edit", () => {
 		expect(harness.context.fileNames[1].count).toBe(lineCount);
 		expect(harness.context.results).toHaveLength(lineCount + 3);
 	});
+
+	it("re-searches native-eligible files with sdcard.workspaceSearch and preserves the per-file match cap", async () => {
+		const sixMatches = Array.from(
+			{ length: 6 },
+			(_, idx) => `needle line ${idx}`,
+		).join("\n");
+		const fileContents = {
+			"file:///big.js": sixMatches,
+			"file:///other.js": "const other = needle;",
+		};
+		const openFiles = [
+			{
+				uri: "file:///big.js",
+				name: "big.js",
+				loaded: true,
+				session: {
+					doc: {
+						get text() {
+							return fileContents["file:///big.js"];
+						},
+					},
+				},
+			},
+			{
+				uri: "file:///other.js",
+				name: "other.js",
+				loaded: true,
+				session: {
+					doc: {
+						get text() {
+							return fileContents["file:///other.js"];
+						},
+					},
+				},
+			},
+		];
+		const harness = createIncrementalHarness({
+			fileContents,
+			openFiles,
+			nativeSearch: true,
+			maxMatchesPerFile: 3,
+		});
+
+		harness.seedFileResult(
+			{ name: "big.js", url: "file:///big.js" },
+			[
+				makeMatch(0, "needle line 0"),
+				makeMatch(1, "needle line 1"),
+				makeMatch(2, "needle line 2"),
+			],
+			true,
+		);
+		harness.seedFileResult({ name: "other.js", url: "file:///other.js" }, [
+			makeMatch(0, "const other = needle;"),
+		]);
+		await vi.advanceTimersByTimeAsync(20);
+
+		fileContents["file:///big.js"] = `${sixMatches}\nunrelated edit`;
+		harness.triggerContentChanged(openFiles[0]);
+		await vi.advanceTimersByTimeAsync(300);
+		await Promise.resolve();
+
+		expect(harness.workerRuns).toEqual([]);
+		expect(harness.nativeSearchSpy).not.toHaveBeenCalled();
+		expect(harness.nativeCalls).toHaveLength(1);
+		expect(harness.nativeCalls[0].roots).toEqual([]);
+		expect(harness.nativeCalls[0].files.map((file) => file.url)).toEqual([
+			"file:///big.js",
+		]);
+		expect(harness.nativeCalls[0].overlays).toEqual({
+			"file:///big.js": `${sixMatches}\nunrelated edit`,
+		});
+		expect(harness.context.resultOverview).toEqual({
+			filesCount: 2,
+			matchesCount: 4,
+		});
+		expect(harness.getText()).toBe(
+			"big.js\n\t1: needle line 0\n\t2: needle line 1\n\t3: needle line 2\n\t... result limit reached for this file\nother.js\n\t1: const other = needle;",
+		);
+
+		fileContents["file:///big.js"] = "needle line 0\nneedle line 1";
+		harness.triggerContentChanged(openFiles[0]);
+		await vi.advanceTimersByTimeAsync(300);
+		await Promise.resolve();
+
+		expect(harness.context.resultOverview).toEqual({
+			filesCount: 2,
+			matchesCount: 3,
+		});
+		expect(harness.getText()).toBe(
+			"big.js\n\t1: needle line 0\n\t2: needle line 1\nother.js\n\t1: const other = needle;",
+		);
+	});
+
+	it("splits mixed native and non-native edited files across their respective engines", async () => {
+		const fileContents = {
+			"file:///local.js": "local needle",
+			"sftp://remote.js": "remote needle",
+		};
+		const openFiles = [
+			{
+				uri: "file:///local.js",
+				name: "local.js",
+				loaded: true,
+				session: {
+					doc: {
+						get text() {
+							return fileContents["file:///local.js"];
+						},
+					},
+				},
+			},
+			{ uri: "sftp://remote.js", name: "remote.js" },
+		];
+		const harness = createIncrementalHarness({
+			fileContents,
+			openFiles,
+			nativeSearch: true,
+		});
+
+		harness.seedFileResult({ name: "local.js", url: "file:///local.js" }, [
+			makeMatch(0, "local needle"),
+		]);
+		harness.seedFileResult({ name: "remote.js", url: "sftp://remote.js" }, [
+			makeMatch(0, "remote needle"),
+		]);
+		await vi.advanceTimersByTimeAsync(20);
+
+		fileContents["file:///local.js"] = "local needle updated";
+		fileContents["sftp://remote.js"] = "remote needle updated";
+		harness.triggerContentChanged(openFiles[0]);
+		harness.triggerContentChanged(openFiles[1]);
+		await vi.advanceTimersByTimeAsync(300);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(harness.nativeCalls).toHaveLength(1);
+		expect(harness.nativeCalls[0].files.map((file) => file.url)).toEqual([
+			"file:///local.js",
+		]);
+		expect(harness.workerRuns).toEqual([["sftp://remote.js"]]);
+		expect(harness.getText()).toBe(
+			"local.js\n\t1: local needle updated\nremote.js\n\t1: remote needle updated",
+		);
+	});
+
+	it("cancels an in-flight native incremental search on a subsequent edit and ignores stale events", async () => {
+		const fileContents = {
+			"file:///local.js": "first needle",
+		};
+		const openFiles = [
+			{
+				uri: "file:///local.js",
+				name: "local.js",
+				loaded: true,
+				session: {
+					doc: {
+						get text() {
+							return fileContents["file:///local.js"];
+						},
+					},
+				},
+			},
+		];
+		const callbacks = [];
+		const harness = createIncrementalHarness({
+			fileContents,
+			openFiles,
+			nativeSearch: true,
+			nativeHandler(params, onEvent) {
+				callbacks.push({ params, onEvent });
+			},
+		});
+
+		harness.seedFileResult({ name: "local.js", url: "file:///local.js" }, [
+			makeMatch(0, "first needle"),
+		]);
+		await vi.advanceTimersByTimeAsync(20);
+
+		fileContents["file:///local.js"] = "stale needle";
+		harness.triggerContentChanged(openFiles[0]);
+		await vi.advanceTimersByTimeAsync(300);
+		expect(callbacks).toHaveLength(1);
+
+		fileContents["file:///local.js"] = "final needle";
+		harness.triggerContentChanged(openFiles[0]);
+		expect(harness.sdcard.workspaceCancel).toHaveBeenCalledWith(
+			callbacks[0].params.id,
+		);
+
+		callbacks[0].onEvent({
+			id: callbacks[0].params.id,
+			type: "search-results",
+			data: [
+				{
+					file: { name: "local.js", url: "file:///local.js" },
+					matches: [makeMatch(0, "stale needle")],
+					limited: false,
+				},
+			],
+		});
+		callbacks[0].onEvent({
+			id: callbacks[0].params.id,
+			type: "done-searching",
+		});
+		expect(harness.getText()).toBe("local.js\n\t1: first needle");
+
+		await vi.advanceTimersByTimeAsync(300);
+		expect(callbacks).toHaveLength(2);
+		callbacks[1].onEvent({
+			id: callbacks[1].params.id,
+			type: "search-results",
+			data: [
+				{
+					file: { name: "local.js", url: "file:///local.js" },
+					matches: [makeMatch(0, "final needle")],
+					limited: false,
+				},
+			],
+		});
+		callbacks[1].onEvent({
+			id: callbacks[1].params.id,
+			type: "done-searching",
+		});
+
+		expect(harness.getText()).toBe("local.js\n\t1: final needle");
+	});
+
+	it("preserves existing results when native incremental search emits an error", async () => {
+		const fileContents = {
+			"file:///local.js": "initial needle",
+		};
+		const openFiles = [
+			{
+				uri: "file:///local.js",
+				name: "local.js",
+				loaded: true,
+				session: {
+					doc: {
+						get text() {
+							return fileContents["file:///local.js"];
+						},
+					},
+				},
+			},
+		];
+		const harness = createIncrementalHarness({
+			fileContents,
+			openFiles,
+			nativeSearch: true,
+			nativeHandler(params, onEvent) {
+				onEvent({
+					id: params.id,
+					type: "error",
+					error: "disk read error",
+				});
+			},
+		});
+
+		harness.seedFileResult({ name: "local.js", url: "file:///local.js" }, [
+			makeMatch(0, "initial needle"),
+		]);
+		await vi.advanceTimersByTimeAsync(20);
+
+		fileContents["file:///local.js"] = "edited needle";
+		harness.triggerContentChanged(openFiles[0]);
+		await vi.advanceTimersByTimeAsync(300);
+
+		expect(harness.context.$error.value).toBe("disk read error");
+		expect(harness.getText()).toBe("local.js\n\t1: initial needle");
+	});
 });
 
 function createIncrementalHarness({
@@ -377,6 +648,9 @@ function createIncrementalHarness({
 	searching = false,
 	replacing = false,
 	useRealResultView = false,
+	nativeSearch = false,
+	nativeHandler = null,
+	maxMatchesPerFile = 5000,
 } = {}) {
 	vi.useFakeTimers();
 
@@ -385,10 +659,69 @@ function createIncrementalHarness({
 	let container = null;
 	let resultView = null;
 	const workerRuns = [];
+	const nativeCalls = [];
+	const cancelledNativeIds = new Set();
 	const dirtyMarks = [];
 	const fullSearchSpy = vi.fn();
 	const nativeSearchSpy = vi.fn();
 	const sendMessageSpy = vi.fn();
+	const sdcard = nativeSearch
+		? {
+				workspaceSearch: vi.fn((params, onEvent, onError) => {
+					nativeCalls.push(params);
+					if (nativeHandler) {
+						nativeHandler(params, onEvent, onError, cancelledNativeIds);
+						return;
+					}
+					queueMicrotask(() => {
+						if (cancelledNativeIds.has(params.id)) return;
+						for (const file of params.files) {
+							const content =
+								params.overlays?.[file.url] ?? fileContents[file.url] ?? "";
+							const regex = new RegExp(
+								query,
+								params.options?.caseSensitive ? "gm" : "gim",
+							);
+							const matches = [];
+							let limited = false;
+							const lines = content.split("\n");
+							for (let row = 0; row < lines.length; row += 1) {
+								regex.lastIndex = 0;
+								let match;
+								while ((match = regex.exec(lines[row]))) {
+									if (matches.length >= maxMatchesPerFile) {
+										limited = true;
+										break;
+									}
+									matches.push({
+										match: match[0],
+										renderText: match[0],
+										line: lines[row],
+										position: {
+											start: { row, column: match.index },
+											end: { row, column: match.index + match[0].length },
+										},
+									});
+									if (!regex.global) break;
+								}
+								if (limited) break;
+							}
+							if (matches.length) {
+								onEvent({
+									id: params.id,
+									type: "search-results",
+									data: [{ file, matches, limited }],
+								});
+							}
+						}
+						onEvent({ id: params.id, type: "done-searching" });
+					});
+				}),
+				workspaceCancel: vi.fn((id) => {
+					cancelledNativeIds.add(id);
+				}),
+			}
+		: undefined;
 	const replaceLinesSpy = vi.fn((startLine, endLine, replacement = "") => {
 		if (ghostText !== null) {
 			ghostText = null;
@@ -437,6 +770,7 @@ function createIncrementalHarness({
 		pendingEditedFiles: new Set(),
 		activeIncrementalFiles: new Set(),
 		incrementalWorker: null,
+		incrementalNativeSearchId: null,
 		incrementalSearchVersion: 0,
 		TIMEOUT: Symbol("timeout"),
 		$search: { value: query },
@@ -494,6 +828,13 @@ function createIncrementalHarness({
 		},
 		files: (uri) => (typeof uri === "string" ? listedFiles[uri] || null : []),
 		addedFolder: folders,
+		settings: { value: { defaultFileEncoding: "utf-8" } },
+		fileIndex: {
+			supports: (url) =>
+				nativeSearch && (/^file:/.test(url) || /^content:/.test(url)),
+		},
+		sdcard,
+		getDocText: (doc) => doc.text,
 		editorManager: {
 			files: openFiles,
 			getFile: (uri) => openFiles.find((file) => file.uri === uri) || null,
@@ -639,6 +980,14 @@ function createIncrementalHarness({
 			"async function finishReplaceTask(",
 		),
 		sliceBetween("function onInput(", "async function searchAll("),
+		sliceBetween(
+			"function getSearchEditorDocument(",
+			"function sendNativeSearch(",
+		),
+		sliceBetween(
+			"function getOpenFileOverlays(",
+			"async function waitForFileListIfReady(",
+		),
 		sliceBetween("function appendSearchResultText(", "function withTimeout("),
 		sliceBetween("function searchResultText(", "function Textarea("),
 		sliceBetween("function toRegex(", "/**\n * On cursor change"),
@@ -650,6 +999,8 @@ function createIncrementalHarness({
 	return {
 		context,
 		workerRuns,
+		nativeCalls,
+		sdcard,
 		dirtyMarks,
 		fullSearchSpy,
 		nativeSearchSpy,

@@ -134,6 +134,7 @@ let editedFileSearchTimer = 0;
 const pendingEditedFiles = new Set();
 let activeIncrementalFiles = new Set();
 let incrementalWorker = null;
+let incrementalNativeSearchId = null;
 let incrementalSearchVersion = 0;
 
 addEventListener($regExp, "change", onInput);
@@ -867,15 +868,16 @@ function sendNativeSearch(
 	);
 }
 
-function getOpenFileOverlays() {
+function getOpenFileOverlays(targetUrls = null) {
 	const overlays = {};
 	editorManager.files.forEach((file) => {
 		if (!file.uri || !supportsNativeSearch(file.uri)) return;
+		if (targetUrls && !targetUrls.has(file.uri)) return;
 		const editorDocument = getSearchEditorDocument(file);
 		if (!editorDocument) return;
 		try {
 			overlays[file.uri] = getDocText(editorDocument);
-		} catch (_) {
+		} catch {
 			// ignore invalid editor docs
 		}
 	});
@@ -1251,11 +1253,14 @@ function onEditorFileContentChanged(file) {
 }
 
 function scheduleIncrementalSearch() {
-	if (incrementalWorker) {
+	if (incrementalWorker || incrementalNativeSearchId) {
 		for (const uri of activeIncrementalFiles) {
 			pendingEditedFiles.add(uri);
 		}
+		incrementalSearchVersion += 1;
 		terminateIncrementalWorker();
+		cancelIncrementalNativeSearch();
+		activeIncrementalFiles.clear();
 	}
 	clearTimeout(editedFileSearchTimer);
 	editedFileSearchTimer = setTimeout(() => {
@@ -1271,6 +1276,7 @@ function cancelIncrementalSearch() {
 	activeIncrementalFiles.clear();
 	incrementalSearchVersion += 1;
 	terminateIncrementalWorker();
+	cancelIncrementalNativeSearch();
 }
 
 function terminateIncrementalWorker() {
@@ -1278,6 +1284,16 @@ function terminateIncrementalWorker() {
 	clearTimeout(incrementalWorker.searchWatchdog);
 	incrementalWorker.terminate();
 	incrementalWorker = null;
+}
+
+function cancelIncrementalNativeSearch() {
+	if (!incrementalNativeSearchId || typeof sdcard === "undefined") return;
+	try {
+		sdcard.workspaceCancel(incrementalNativeSearchId);
+	} catch {
+		// ignore cancellation failures
+	}
+	incrementalNativeSearchId = null;
 }
 
 async function handleWorkerGetFile(worker, id, uri, isCurrent) {
@@ -1356,9 +1372,162 @@ async function runIncrementalSearch() {
 	const version = searchVersion;
 	const incVersion = ++incrementalSearchVersion;
 	const collectedResults = new Map();
+	const nativeFiles = targetFiles.filter((file) =>
+		supportsNativeSearch(file.url),
+	);
+	const workerFiles = targetFiles.filter(
+		(file) => !supportsNativeSearch(file.url),
+	);
+	const completedFiles = [];
+	let remainingTasks =
+		(nativeFiles.length ? 1 : 0) + (workerFiles.length ? 1 : 0);
+	activeIncrementalFiles = new Set(targetFiles.map((file) => file.url));
+
+	function finishIncrementalTask(filesDone = []) {
+		if (version !== searchVersion || incVersion !== incrementalSearchVersion) {
+			return;
+		}
+		completedFiles.push(...filesDone);
+		remainingTasks -= 1;
+		if (remainingTasks > 0) return;
+		activeIncrementalFiles.clear();
+		if (!replacing && completedFiles.length) {
+			applyIncrementalSearchResults(completedFiles, collectedResults);
+		}
+		if (pendingEditedFiles.size && !editedFileSearchTimer) {
+			void runIncrementalSearch();
+		}
+	}
+
+	if (nativeFiles.length) {
+		runIncrementalNativeSearch(
+			nativeFiles,
+			search,
+			options,
+			version,
+			incVersion,
+			collectedResults,
+			finishIncrementalTask,
+		);
+	}
+	if (workerFiles.length) {
+		runIncrementalWorkerSearch(
+			workerFiles,
+			regex,
+			options,
+			version,
+			incVersion,
+			collectedResults,
+			finishIncrementalTask,
+		);
+	}
+}
+
+function collectIncrementalResult(collectedResults, data) {
+	if (!data?.file) return;
+	const { file, matches = [], limited = false } = data;
+	const existing = collectedResults.get(file.url);
+	if (existing) {
+		for (let i = 0; i < matches.length; i += ROW_SPLICE_CHUNK_SIZE) {
+			existing.matches.push(...matches.slice(i, i + ROW_SPLICE_CHUNK_SIZE));
+		}
+		existing.limited = existing.limited || Boolean(limited);
+		return;
+	}
+	collectedResults.set(file.url, {
+		file,
+		matches: [...matches],
+		limited: Boolean(limited),
+	});
+}
+
+function runIncrementalNativeSearch(
+	nativeFiles,
+	search,
+	options,
+	version,
+	incVersion,
+	collectedResults,
+	finishTask,
+) {
+	const id = `search-inc-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+	const targetUrls = new Set(nativeFiles.map((file) => file.url));
+	incrementalNativeSearchId = id;
+	sdcard.workspaceSearch(
+		{
+			id,
+			mode: "search",
+			files: nativeFiles.map((file) => file.toJSON()),
+			roots: [],
+			search,
+			options,
+			overlays: getOpenFileOverlays(targetUrls),
+			defaultEncoding: settings.value.defaultFileEncoding,
+			useIndex: store.useIndex,
+			batchResults: true,
+		},
+		(event) => {
+			if (
+				!event ||
+				event.id !== id ||
+				version !== searchVersion ||
+				incVersion !== incrementalSearchVersion ||
+				incrementalNativeSearchId !== id
+			) {
+				return;
+			}
+			switch (event.type || event.action) {
+				case "search-result":
+					collectIncrementalResult(collectedResults, event.data);
+					break;
+				case "search-results":
+					if (Array.isArray(event.data)) {
+						for (const item of event.data) {
+							collectIncrementalResult(collectedResults, item);
+						}
+					}
+					break;
+				case "done-searching":
+					incrementalNativeSearchId = null;
+					finishTask(nativeFiles);
+					break;
+				case "error":
+					console.error(event.error);
+					$error.value = event.error || "Native search failed";
+					incrementalNativeSearchId = null;
+					finishTask();
+					break;
+				default:
+					break;
+			}
+		},
+		(error) => {
+			if (
+				version !== searchVersion ||
+				incVersion !== incrementalSearchVersion ||
+				incrementalNativeSearchId !== id
+			) {
+				return;
+			}
+			console.error(error);
+			$error.value = error?.message || String(error);
+			incrementalNativeSearchId = null;
+			finishTask();
+		},
+	);
+}
+
+function runIncrementalWorkerSearch(
+	workerFiles,
+	regex,
+	options,
+	version,
+	incVersion,
+	collectedResults,
+	finishTask,
+) {
 	const worker = getWorker();
 	incrementalWorker = worker;
-	activeIncrementalFiles = new Set(targetFiles.map((file) => file.url));
 
 	worker.onmessage = async (e) => {
 		if (
@@ -1389,7 +1558,7 @@ async function runIncrementalSearch() {
 					}
 					$error.value = "Search timed out; simplify the expression";
 					terminateIncrementalWorker();
-					activeIncrementalFiles.clear();
+					finishTask();
 				}, 2000);
 				break;
 
@@ -1412,30 +1581,14 @@ async function runIncrementalSearch() {
 
 			case "search-result": {
 				clearTimeout(worker.searchWatchdog);
-				const { file, matches, limited } = data;
-				const existing = collectedResults.get(file.url);
-				if (existing) {
-					existing.matches.push(...matches);
-					existing.limited = existing.limited || Boolean(limited);
-				} else {
-					collectedResults.set(file.url, {
-						file,
-						matches: [...matches],
-						limited: Boolean(limited),
-					});
-				}
+				collectIncrementalResult(collectedResults, data);
 				worker.postMessage({ action: "result-ack", id });
 				break;
 			}
 
 			case "done-searching":
 				terminateIncrementalWorker();
-				activeIncrementalFiles.clear();
-				if (replacing) break;
-				applyIncrementalSearchResults(targetFiles, collectedResults);
-				if (pendingEditedFiles.size && !editedFileSearchTimer) {
-					void runIncrementalSearch();
-				}
+				finishTask(workerFiles);
 				break;
 
 			default:
@@ -1454,13 +1607,13 @@ async function runIncrementalSearch() {
 		}
 		$error.value = e.message || "Search worker failed";
 		terminateIncrementalWorker();
-		activeIncrementalFiles.clear();
+		finishTask();
 	};
 
 	worker.postMessage({
 		action: "search-files",
 		data: {
-			files: targetFiles.map((file) => file.toJSON()),
+			files: workerFiles.map((file) => file.toJSON()),
 			search: regex,
 			options,
 		},
@@ -1493,29 +1646,6 @@ function findFileResultRanges(fileIndex) {
 		ranges.push({ start, end: i });
 	}
 	return ranges;
-}
-
-function renderFullSearchResults() {
-	if (!results.length) {
-		searchResult.setGhostText(strings["no result"], { row: 0, column: 0 });
-		return;
-	}
-	const lines = [];
-	for (const entry of results) {
-		if (entry.position) {
-			const row = entry.position.start?.row;
-			const lineNumber = Number.isInteger(row) ? `${row + 1}: ` : "";
-			const preview = String(
-				entry.line || entry.text || entry.renderText || entry.match || "",
-			).trim();
-			lines.push(`\t${lineNumber}${preview}`);
-		} else if (entry.notice) {
-			lines.push("\t... result limit reached for this file");
-		} else {
-			lines.push(fileNames[entry.file]?.name || "");
-		}
-	}
-	searchResult.setValue(lines.join("\n"));
 }
 
 function updateFileSearchResults(file, matches, limited) {
@@ -1553,25 +1683,19 @@ function updateFileSearchResults(file, matches, limited) {
 	if (!ranges.length) {
 		const prevLineCount = results.length;
 		appendResultRows(rows);
-		insertResultBlock(prevLineCount, text);
+		searchResult.replaceLines(prevLineCount, prevLineCount, text);
 		return;
 	}
 
 	for (let i = ranges.length - 1; i >= 1; i -= 1) {
 		const { start, end } = ranges[i];
 		results.splice(start, end - start);
-		if (searchResult.replaceLines) {
-			searchResult.replaceLines(start, end, "");
-		}
+		searchResult.replaceLines(start, end, "");
 	}
 
 	const { start, end } = ranges[0];
 	replaceResultRows(start, end - start, rows);
-	if (searchResult.replaceLines) {
-		searchResult.replaceLines(start, end, text);
-	} else {
-		renderFullSearchResults();
-	}
+	searchResult.replaceLines(start, end, text);
 }
 
 function addNewFileSearchResult(file, matches, limited) {
@@ -1595,7 +1719,7 @@ function addNewFileSearchResult(file, matches, limited) {
 	const prevLineCount = results.length;
 	appendResultRows(rows);
 	const text = formatSearchResultText(file, displayRows, limited, false);
-	insertResultBlock(prevLineCount, text);
+	searchResult.replaceLines(prevLineCount, prevLineCount, text);
 }
 
 function removeFileSearchResults(index) {
@@ -1604,9 +1728,7 @@ function removeFileSearchResults(index) {
 	for (let i = ranges.length - 1; i >= 0; i -= 1) {
 		const { start, end } = ranges[i];
 		results.splice(start, end - start);
-		if (searchResult.replaceLines) {
-			searchResult.replaceLines(start, end, "");
-		}
+		searchResult.replaceLines(start, end, "");
 	}
 	filesSearched.splice(index, 1);
 	fileNames.splice(index, 1);
@@ -1621,16 +1743,6 @@ function removeFileSearchResults(index) {
 	updateResultOverview();
 	if (!results.length) {
 		searchResult.setGhostText(strings["no result"], { row: 0, column: 0 });
-	} else if (!searchResult.replaceLines) {
-		renderFullSearchResults();
-	}
-}
-
-function insertResultBlock(prevLineCount, text) {
-	if (searchResult.replaceLines) {
-		searchResult.replaceLines(prevLineCount, prevLineCount, text);
-	} else {
-		searchResult.insert(`${prevLineCount ? "\n" : ""}${text}`);
 	}
 }
 
