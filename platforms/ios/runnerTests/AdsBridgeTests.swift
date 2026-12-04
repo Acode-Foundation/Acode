@@ -95,14 +95,14 @@ final class AdsBridgeTests: BridgeTestCase {
         }
         top.show(context(plugin, id: top.id))
         bottom.show(context(plugin, id: bottom.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 100, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, editorHeight(controller, top: 50, bottom: 50), accuracy: 1)
         let topView = try XCTUnwrap(top.bannerView)
         let bottomView = try XCTUnwrap(bottom.bannerView)
         XCTAssertLessThan(topView.frame.minY, bottomView.frame.minY)
         top.show(context(plugin, id: top.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 100, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, editorHeight(controller, top: 50, bottom: 50), accuracy: 1)
         top.hide(context(plugin, id: top.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 50, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, editorHeight(controller, bottom: 50), accuracy: 1)
         bottom.destroy()
         XCTAssertNil(bottomView.superview)
         XCTAssertEqual(controller.webView.frame.height, initial, accuracy: 1)
@@ -177,10 +177,7 @@ final class AdsBridgeTests: BridgeTestCase {
     }
 
     func host() async throws -> (WebViewController, AMBPlugin) {
-        let webView = try await appWebView()
-        var responder: UIResponder? = webView
-        while responder != nil, !(responder is WebViewController) { responder = responder?.next }
-        let controller = try XCTUnwrap(responder as? WebViewController)
+        let controller = try webViewController(for: try await appWebView())
         return (controller, try XCTUnwrap(controller.bridge.adsService))
     }
 
@@ -198,6 +195,13 @@ final class AdsBridgeTests: BridgeTestCase {
         ad.load(ctx)
         if loaded { ad.bannerViewDidReceiveAd(try XCTUnwrap(ad.bannerView)) }
         return ad
+    }
+
+    func editorHeight(_ controller: WebViewController, top: CGFloat = 0, bottom: CGFloat = 0) -> CGFloat {
+        let view: UIView = controller.view
+        let resting = view.bounds.maxY - (bottom > 0 ? bottom + view.safeAreaInsets.bottom : 0)
+        let keyboard = controller.keyboardAvoidingGuide.layoutFrame.maxY - bottom
+        return min(resting, keyboard) - controller.systemTopInset - top
     }
 }
 

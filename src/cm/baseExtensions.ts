@@ -137,11 +137,12 @@ export default function createBaseExtensions(
 		tooltips({
 			tooltipSpace: (view) => {
 				const rect = view.dom.getBoundingClientRect();
+				const { paddingLeft, paddingRight } = getComputedStyle(view.dom);
 				return {
 					top: rect.top,
-					left: rect.left,
+					left: rect.left + (Number.parseFloat(paddingLeft) || 0),
 					bottom: window.innerHeight,
-					right: window.innerWidth,
+					right: window.innerWidth - (Number.parseFloat(paddingRight) || 0),
 				};
 			},
 		}),

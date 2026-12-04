@@ -194,9 +194,22 @@ export default function settingsPage(
 
 			$item.hidden = !visible;
 			$item.setAttribute("aria-hidden", String(!visible));
+			$item.dispatchEvent(new CustomEvent("settings-item-state-change"));
 			if ($item.hidden && document.activeElement === $item) {
 				$list.focus();
 			}
+			return true;
+		},
+		/**
+		 * Enable or disable one setting without rebuilding the page.
+		 * @param {string} key
+		 * @param {boolean} disabled
+		 */
+		setItemDisabled(key, disabled) {
+			const $item = state.itemElements.get(key);
+			if (!$item) return false;
+
+			setDisabled($item, disabled === true);
 			return true;
 		},
 		/**
@@ -227,6 +240,7 @@ export default function settingsPage(
  * @property {boolean} [checkbox]
  * @property {boolean} [chevron]
  * @property {boolean} [hidden]
+ * @property {boolean} [disabled]
  * @property {string} [prompt]
  * @property {string} [promptType]
  * @property {import('dialogs/prompt').PromptOptions} [promptOptions]
@@ -279,7 +293,11 @@ function listItems($list, items, callback, options = {}) {
 	 */
 	async function onclick(e) {
 		const $target = e.currentTarget;
-		if ($target.hidden) return;
+		if ($target.hidden || $target.classList.contains("disabled")) {
+			e.preventDefault();
+			dispatchItemInteractionEnd($target, false);
+			return;
+		}
 		const { key } = $target.dataset;
 
 		const item = itemByKey.get(key);
@@ -429,6 +447,7 @@ function createListItemElement(item, options, useInfoAsDescription) {
 		item.searchGroup || item.category || options.defaultSearchGroup;
 	$item.hidden = item.hidden === true;
 	$item.setAttribute("aria-hidden", String($item.hidden));
+	setDisabled($item, item.disabled === true);
 
 	if (searchGroup) {
 		$item.dataset.searchGroup = searchGroup;
@@ -839,6 +858,12 @@ function getSubtitleText(item, useInfoAsDescription) {
 	}
 
 	return item.value ?? item.info;
+}
+
+function setDisabled($item, disabled) {
+	$item.classList.toggle("disabled", disabled);
+	$item.setAttribute("aria-disabled", String(disabled));
+	$item.dispatchEvent(new CustomEvent("settings-item-state-change"));
 }
 
 /**

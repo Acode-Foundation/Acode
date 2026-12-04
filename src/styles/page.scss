@@ -383,7 +383,7 @@ wc-page {
     z-index: 98;
     background-color: rgb(153, 153, 255);
     background-color: var(--primary-color);
-    padding: 0 1px;
+    padding: 0 calc(1px + var(--safe-area-right)) 0 calc(1px + var(--safe-area-left));
     box-sizing: border-box;
     box-shadow: 0 -2px 4px rgba(0, 0, 0, 0.2);
     box-shadow: 0 -2px 4px var(--box-shadow-color);

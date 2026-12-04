@@ -83,13 +83,22 @@ final class AppBridgeTests: BridgeTestCase {
         XCTAssertEqual(opened, true)
     }
 
-    func testEditorAvoidsSystemSafeAreas() async throws {
+    func testEditorUsesSpaceAroundSystemBars() async throws {
         let webView = try await appWebView()
+        let controller = try webViewController(for: webView)
         let window = try XCTUnwrap(webView.window)
         window.layoutIfNeeded()
         let frame = webView.convert(webView.bounds, to: window)
-        XCTAssertGreaterThanOrEqual(frame.minY, window.safeAreaInsets.top)
-        XCTAssertLessThanOrEqual(frame.maxY, window.bounds.height - window.safeAreaInsets.bottom)
+        let safe = window.safeAreaInsets
+        XCTAssertLessThanOrEqual(frame.minY - 1, safe.top + controller.bannerInsets.top)
+        let statusBar = window.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
+        let systemTop = statusBar > 0 ? min(safe.top, statusBar) : safe.top
+        XCTAssertEqual(frame.minY, systemTop + controller.bannerInsets.top, accuracy: 1)
+
+        let banner = controller.bannerInsets.bottom
+        let keyboard = controller.view.convert(controller.keyboardAvoidingGuide.layoutFrame, to: window).maxY
+        let resting = window.bounds.height - (banner > 0 ? banner + safe.bottom : 0)
+        XCTAssertEqual(frame.maxY, min(resting, keyboard - banner), accuracy: 1)
     }
     func testEditorReadsEditsAndSavesAFile() async throws {
         let webView = try await appWebView()

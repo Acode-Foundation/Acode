@@ -1139,6 +1139,9 @@ class TouchSelectionMenuController {
 		const fitsAbove = topAbove >= minTop;
 		const fitsBelow = topBelow <= maxTop;
 		const placedAbove = fitsAbove || !fitsBelow;
+		const { paddingLeft, paddingRight } = getComputedStyle(this.#view.dom);
+		const safeLeft = Number.parseFloat(paddingLeft) || 0;
+		const safeRight = Number.parseFloat(paddingRight) || 0;
 		const clamped = clampMenuPosition(
 			{
 				left: preferredLeft,
@@ -1147,9 +1150,9 @@ class TouchSelectionMenuController {
 				height: menuRect.height,
 			},
 			{
-				left: containerRect.left,
+				left: containerRect.left + safeLeft,
 				top: containerRect.top,
-				width: containerRect.width,
+				width: containerRect.width - safeLeft - safeRight,
 				height: containerRect.height,
 			},
 		);

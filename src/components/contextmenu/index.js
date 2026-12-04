@@ -1,5 +1,8 @@
 import "./style.scss";
 import actionStack from "lib/actionStack";
+import platform from "lib/platform";
+
+const EDGE_MARGIN = "8px";
 
 /**
  * @typedef {object} ContextMenuObj
@@ -54,8 +57,8 @@ export default function Contextmenu(content, options) {
 		},
 		style: {
 			top: options.top || "auto",
-			left: options.left || "auto",
-			right: options.right || "auto",
+			left: options.left ? insetOffset(options.left, "left") : "auto",
+			right: options.right ? insetOffset(options.right, "right") : "auto",
 			bottom: options.bottom || "auto",
 			transformOrigin: options.transformOrigin,
 		},
@@ -309,4 +312,20 @@ export default function Contextmenu(content, options) {
 	$el.onhide = options.onhide || (() => {});
 
 	return $el;
+}
+
+/**
+ * Keeps an edge-anchored menu clear of the safe area on that side. A small
+ * margin from the screen edge moves inside the safe area, while a position
+ * measured from the viewport, which already clears it, stays where it is.
+ * Only iOS has side safe areas, and older Android WebViews drop the whole
+ * position when they meet max().
+ * @param {string|number} offset
+ * @param {"left"|"right"} side
+ * @returns {string}
+ */
+function insetOffset(offset, side) {
+	if (!platform.isIOS) return offset;
+	const length = Number(offset) === 0 ? "0px" : offset;
+	return `max(${length}, calc(var(--safe-area-${side}) + min(${length}, ${EDGE_MARGIN})))`;
 }

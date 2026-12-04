@@ -45,7 +45,8 @@ final class AMBBannerLayout {
         }
         let root = controller.view!
         let safe = root.safeAreaLayoutGuide.layoutFrame
-        let bottom = min(safe.maxY, root.keyboardLayoutGuide.layoutFrame.minY)
+        let top = controller.systemTopInset
+        let bottom = min(safe.maxY, controller.keyboardAvoidingGuide.layoutFrame.maxY)
         var topHeight: CGFloat = 0
         var bottomHeight: CGFloat = 0
         for banner in banners where banner.visible && banner.isActive && banner.isLoaded() {
@@ -59,7 +60,7 @@ final class AMBBannerLayout {
                 y = banner.position == "top" ? offset : root.bounds.height - offset - size.height
             } else if banner.position == "top" {
                 if topHeight == 0 { topHeight = marginTop }
-                y = safe.minY + topHeight
+                y = top + topHeight
                 topHeight += size.height
             } else {
                 if bottomHeight == 0 { bottomHeight = marginBottom }

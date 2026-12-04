@@ -19,7 +19,7 @@ extension AdsBridgeTests {
         ad.bannerViewDidReceiveAd(view)
         XCTAssertTrue(ad.isLoaded())
         XCTAssertNotNil(view.superview)
-        XCTAssertEqual(controller.webView.frame.height, initial - 50, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, editorHeight(controller, bottom: 50), accuracy: 1)
 
         ad.bannerView(view, didFailToReceiveAdWithError: NSError(domain: "AdMob", code: 1))
         XCTAssertFalse(ad.isLoaded())
@@ -35,7 +35,7 @@ extension AdsBridgeTests {
         ad.show(context(plugin, id: ad.id))
         XCTAssertEqual(controller.webView.frame.height, initial, accuracy: 1)
         ad.bannerViewDidReceiveAd(view)
-        XCTAssertEqual(controller.webView.frame.height, initial - 50, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, editorHeight(controller, bottom: 50), accuracy: 1)
     }
 
     func testHidingPendingBannerPreventsLateLoadFromRestoringSpace() async throws {
@@ -56,7 +56,7 @@ extension AdsBridgeTests {
         XCTAssertEqual(controller.webView.frame.height, initial, accuracy: 1)
 
         ad.show(context(plugin, id: ad.id))
-        XCTAssertEqual(controller.webView.frame.height, initial - 50, accuracy: 1)
+        XCTAssertEqual(controller.webView.frame.height, editorHeight(controller, bottom: 50), accuracy: 1)
         ad.hide(context(plugin, id: ad.id))
         XCTAssertEqual(controller.webView.frame.height, initial, accuracy: 1)
     }
