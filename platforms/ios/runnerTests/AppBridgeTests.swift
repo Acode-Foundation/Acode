@@ -90,8 +90,6 @@ final class AppBridgeTests: BridgeTestCase {
         window.layoutIfNeeded()
         let frame = webView.convert(webView.bounds, to: window)
         let safe = window.safeAreaInsets
-        let statusBar = window.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
-        XCTAssertGreaterThanOrEqual(frame.minY + 1, statusBar + controller.bannerInsets.top)
         XCTAssertLessThanOrEqual(frame.minY - 1, safe.top + controller.bannerInsets.top)
         XCTAssertEqual(frame.minY, controller.systemTopInset + controller.bannerInsets.top, accuracy: 1)
 

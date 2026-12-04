@@ -73,9 +73,8 @@ final class WebTouchEnd: UIGestureRecognizer, UIGestureRecognizerDelegate, WKScr
     private func release(_ touches: Set<UITouch>) {
         activeTouches.subtract(touches)
         guard activeTouches.isEmpty else { return }
-        // Failing here would leave this recognizer unreset, and blind to the next tap,
-        // while a multi-tap recognizer such as WebKit's double-tap is still pending.
         send()
+        state = .failed
     }
 
     static let script = """

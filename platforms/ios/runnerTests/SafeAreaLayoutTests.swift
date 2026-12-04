@@ -7,8 +7,16 @@ final class SafeAreaLayoutTests: BridgeTestCase {
     func testLandscapeBandsClearTheSideInsets() async throws {
         let webView = try await editorWebView()
         let scene = try XCTUnwrap(webView.window?.windowScene)
-        addTeardownBlock { @MainActor in try? await self.rotate(webView, scene, to: .portrait) }
-        try await rotate(webView, scene, to: .landscapeRight)
+        _ = try await webView.callAsyncJavaScript("""
+            window.safeAreaFile = new (acode.require('EditorFile'))('Safe area.txt', { text: 'safe area' });
+            safeAreaFile.makeActive();
+            """, arguments: [:], in: nil, contentWorld: .page)
+        addTeardownBlock { @MainActor in
+            _ = try? await webView.callAsyncJavaScript("await window.safeAreaFile.remove(true)", arguments: [:], in: nil, contentWorld: .page)
+        }
+        addTeardownBlock { @MainActor in _ = try? await self.rotate(webView, scene, to: .portrait) }
+        let rotated = try await rotate(webView, scene, to: .landscapeRight)
+        try XCTSkipUnless(rotated, "The scene did not rotate, as a resizable iPad window does not")
         let inset = try XCTUnwrap(webView.window).safeAreaInsets.right
         try XCTSkipIf(inset == 0, "This device has no side safe area in landscape")
 
@@ -42,13 +50,13 @@ final class SafeAreaLayoutTests: BridgeTestCase {
         XCTAssertEqual(layout["pageHeaderExtra"] ?? -1, 0, accuracy: 1)
     }
 
-    private func rotate(_ webView: WKWebView, _ scene: UIWindowScene, to orientation: UIInterfaceOrientationMask) async throws {
+    private func rotate(_ webView: WKWebView, _ scene: UIWindowScene, to orientation: UIInterfaceOrientationMask) async throws -> Bool {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation))
         let landscape = orientation != .portrait
         for _ in 0..<100 {
-            if (try? await webView.evaluateJavaScript("innerWidth > innerHeight")) as? Bool == landscape { return }
+            if (try? await webView.evaluateJavaScript("innerWidth > innerHeight")) as? Bool == landscape { return true }
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTFail("The web view did not rotate")
+        return false
     }
 }

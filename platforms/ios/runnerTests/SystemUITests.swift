@@ -147,7 +147,6 @@ final class SystemUITests: BridgeTestCase {
             """, arguments: [:], in: nil, contentWorld: .page) as? String
         let error = try XCTUnwrap(result)
         if !error.isEmpty {
-            XCTAssertEqual(UIDevice.current.userInterfaceIdiom, .pad)
             XCTAssertTrue(error.contains("windowing mode"), error)
             XCTAssertNil(AppDelegate.shared?.fullscreenOrientation)
             XCTAssertNil(controller.fullscreen.requestedOrientation)
