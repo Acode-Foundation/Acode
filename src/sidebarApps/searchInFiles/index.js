@@ -45,6 +45,7 @@ const $indexStatus = Reactive("");
 const FILE_LIST_WAIT_TIMEOUT = 250;
 const FILE_LIST_MAX_WAIT = 5000;
 const FILE_EDIT_DEBOUNCE_MS = 250;
+const ROW_SPLICE_CHUNK_SIZE = 10000;
 let pendingDiscoveryVersion = null;
 const SEARCH_WORKER_COUNT = 1;
 
@@ -1532,6 +1533,14 @@ function updateFileSearchResults(file, matches, limited) {
 
 	const oldCount = fileNames[index]?.count || 0;
 	const ranges = findFileResultRanges(index);
+	const { displayRows, rows } = buildFileResultRows(
+		index,
+		matches,
+		limited,
+		false,
+	);
+	const text = formatSearchResultText(file, displayRows, limited, false);
+
 	filesSearched[index] = Tree.fromJSON(file);
 	fileNames[index] = {
 		name: file.name,
@@ -1541,17 +1550,9 @@ function updateFileSearchResults(file, matches, limited) {
 	resultOverview.matchesCount += matches.length - oldCount;
 	updateResultOverview();
 
-	const { displayRows, rows } = buildFileResultRows(
-		index,
-		matches,
-		limited,
-		false,
-	);
-	const text = formatSearchResultText(file, displayRows, limited, false);
-
 	if (!ranges.length) {
 		const prevLineCount = results.length;
-		results.push(...rows);
+		appendResultRows(rows);
 		insertResultBlock(prevLineCount, text);
 		return;
 	}
@@ -1565,7 +1566,7 @@ function updateFileSearchResults(file, matches, limited) {
 	}
 
 	const { start, end } = ranges[0];
-	results.splice(start, end - start, ...rows);
+	replaceResultRows(start, end - start, rows);
 	if (searchResult.replaceLines) {
 		searchResult.replaceLines(start, end, text);
 	} else {
@@ -1592,7 +1593,7 @@ function addNewFileSearchResult(file, matches, limited) {
 		false,
 	);
 	const prevLineCount = results.length;
-	results.push(...rows);
+	appendResultRows(rows);
 	const text = formatSearchResultText(file, displayRows, limited, false);
 	insertResultBlock(prevLineCount, text);
 }
@@ -1630,6 +1631,19 @@ function insertResultBlock(prevLineCount, text) {
 		searchResult.replaceLines(prevLineCount, prevLineCount, text);
 	} else {
 		searchResult.insert(`${prevLineCount ? "\n" : ""}${text}`);
+	}
+}
+
+function appendResultRows(rows) {
+	for (let i = 0; i < rows.length; i += ROW_SPLICE_CHUNK_SIZE) {
+		results.push(...rows.slice(i, i + ROW_SPLICE_CHUNK_SIZE));
+	}
+}
+
+function replaceResultRows(start, deleteCount, rows) {
+	results.splice(start, deleteCount);
+	for (let i = 0; i < rows.length; i += ROW_SPLICE_CHUNK_SIZE) {
+		results.splice(start + i, 0, ...rows.slice(i, i + ROW_SPLICE_CHUNK_SIZE));
 	}
 }
 

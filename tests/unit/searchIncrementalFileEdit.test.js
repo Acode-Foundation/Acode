@@ -46,6 +46,7 @@ describe("search in files incremental file edit", () => {
 		await vi.advanceTimersByTimeAsync(300);
 		await Promise.resolve();
 
+		expect(harness.replaceLinesSpy).toHaveBeenCalledTimes(1);
 		expect(harness.fullSearchSpy).not.toHaveBeenCalled();
 		expect(harness.nativeSearchSpy).not.toHaveBeenCalled();
 		expect(harness.sendMessageSpy).not.toHaveBeenCalled();
@@ -330,6 +331,41 @@ describe("search in files incremental file edit", () => {
 			harness.cleanup();
 		}
 	});
+
+	it("handles large file updates without exceeding argument spread limits", async () => {
+		const lineCount = 130000;
+		const largeMatchContent = Array.from(
+			{ length: lineCount },
+			(_, idx) => `needle-${idx}`,
+		).join("\n");
+		const fileContents = {
+			"file:///a.js": "const a = needle;",
+			"file:///b.js": "const b = needle;",
+		};
+		const openFiles = [{ uri: "file:///b.js", name: "b.js" }];
+		const harness = createIncrementalHarness({ fileContents, openFiles });
+
+		harness.seedFileResult({ name: "a.js", url: "file:///a.js" }, [
+			makeMatch(0, "const a = needle;"),
+		]);
+		harness.seedFileResult({ name: "b.js", url: "file:///b.js" }, [
+			makeMatch(0, "const b = needle;"),
+		]);
+		await vi.advanceTimersByTimeAsync(20);
+
+		fileContents["file:///b.js"] = largeMatchContent;
+		harness.triggerContentChanged(openFiles[0]);
+		await vi.advanceTimersByTimeAsync(300);
+		await Promise.resolve();
+
+		expect(harness.replaceLinesSpy).toHaveBeenCalled();
+		expect(harness.context.resultOverview).toEqual({
+			filesCount: 2,
+			matchesCount: lineCount + 1,
+		});
+		expect(harness.context.fileNames[1].count).toBe(lineCount);
+		expect(harness.context.results).toHaveLength(lineCount + 3);
+	});
 });
 
 function createIncrementalHarness({
@@ -353,6 +389,31 @@ function createIncrementalHarness({
 	const fullSearchSpy = vi.fn();
 	const nativeSearchSpy = vi.fn();
 	const sendMessageSpy = vi.fn();
+	const replaceLinesSpy = vi.fn((startLine, endLine, replacement = "") => {
+		if (ghostText !== null) {
+			ghostText = null;
+			text = replacement || "";
+			return;
+		}
+		if (!text) {
+			text = replacement || "";
+			return;
+		}
+		const lines = text.split("\n");
+		const safeStart = Math.max(0, Math.min(startLine, lines.length));
+		const safeEnd = Math.max(safeStart, Math.min(endLine, lines.length));
+		const nextText = replacement || "";
+		if (!nextText && safeStart < safeEnd) {
+			text = lines.slice(0, safeStart).concat(lines.slice(safeEnd)).join("\n");
+			return;
+		}
+		if (safeStart === safeEnd && !nextText) return;
+		const inserted = nextText.split("\n");
+		text = lines
+			.slice(0, safeStart)
+			.concat(inserted, lines.slice(safeEnd))
+			.join("\n");
+	});
 
 	const context = vm.createContext({
 		filesSearched: [],
@@ -361,6 +422,7 @@ function createIncrementalHarness({
 		results: [],
 		MAX_HL_WORDS: 400,
 		FILE_EDIT_DEBOUNCE_MS: 250,
+		ROW_SPLICE_CHUNK_SIZE: 10000,
 		searchVersion: 1,
 		searching,
 		replacing,
@@ -547,6 +609,7 @@ function createIncrementalHarness({
 				ghostText = null;
 				text += value;
 			},
+			replaceLines: replaceLinesSpy,
 			setGhostText(value) {
 				ghostText = value;
 				text = value;
@@ -591,6 +654,7 @@ function createIncrementalHarness({
 		fullSearchSpy,
 		nativeSearchSpy,
 		sendMessageSpy,
+		replaceLinesSpy,
 		getText: () => (resultView ? resultView.view.state.doc.toString() : text),
 		getGhostText: () => ghostText,
 		resultView,
