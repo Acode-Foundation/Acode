@@ -654,10 +654,13 @@ async function searchAll() {
 
 	addEvents();
 	const allFiles = files().filter((file) => !helpers.isBinary(file));
-	const nativeRoots = addedFolder
+	const indexedRoots = addedFolder
 		.filter(({ listFiles }) => listFiles)
 		.map(({ url }) => url)
-		.filter((url) => canSearchNatively(url, options));
+		.filter((url) => supportsNativeSearch(url));
+	const nativeRoots = indexedRoots.filter((url) =>
+		canSearchNatively(url, options),
+	);
 	const nativeOpenFiles = [];
 	editorManager.files.forEach((file) => {
 		if (!file.uri || helpers.isBinary(file.uri)) return;
@@ -672,6 +675,24 @@ async function searchAll() {
 	});
 
 	const filesToSearch = allFiles;
+	if (options.regExp && indexedRoots.length) {
+		let indexedFiles = [];
+		try {
+			indexedFiles = await getNativeIndexedFiles(
+				indexedRoots,
+				filesToSearch,
+				version,
+			);
+		} catch (error) {
+			console.error(error);
+			if (version === searchVersion) {
+				$error.value =
+					"Unable to load indexed project files; search results may be incomplete.";
+			}
+		}
+		if (version !== searchVersion) return;
+		if (indexedFiles) filesToSearch.push(...indexedFiles);
+	}
 
 	if (!filesToSearch.length && !nativeRoots.length && !nativeOpenFiles.length) {
 		searchResult.setGhostText(strings["no result"], { row: 0, column: 0 });
@@ -860,6 +881,37 @@ function getOpenFileOverlays() {
 		}
 	});
 	return overlays;
+}
+
+async function getNativeIndexedFiles(roots, existingFiles, version) {
+	const indexedFiles = [];
+	const seen = new Set(existingFiles.map((file) => file.url));
+	let cursor = 0;
+
+	while (true) {
+		const page = await fileIndex.query({
+			roots,
+			includeDirectories: false,
+			limit: 1000,
+			cursor,
+		});
+		if (version !== searchVersion) return null;
+
+		for (const entry of page.entries || []) {
+			if (!entry?.url || seen.has(entry.url) || helpers.isBinary(entry)) {
+				continue;
+			}
+			seen.add(entry.url);
+			indexedFiles.push(Tree.fromJSON(entry));
+		}
+
+		if (!page.hasMore) break;
+		const nextCursor = Number(page.cursor);
+		if (!Number.isFinite(nextCursor) || nextCursor <= cursor) break;
+		cursor = nextCursor;
+	}
+
+	return indexedFiles;
 }
 
 async function waitForFileListIfReady(version) {

@@ -9,7 +9,19 @@ const source = readFileSync(
 
 describe("search in files regex restarts", () => {
 	it("starts a repeated regex search when the previous search never finishes", async () => {
-		const context = createSearchContext({ regExp: true });
+		const context = createSearchContext(
+			{ regExp: true },
+			{
+				indexedEntries: [
+					{
+						url: "file:///workspace/a.js",
+						name: "a.js",
+						path: "a.js",
+						isDirectory: false,
+					},
+				],
+			},
+		);
 
 		await vm.runInContext("searchAll()", context);
 		context.searchVersion += 1;
@@ -121,6 +133,10 @@ function createSearchContext(
 			source.indexOf("async function searchAll()"),
 			source.indexOf("async function readSearchFileContent"),
 		) +
+			source.slice(
+				source.indexOf("async function getNativeIndexedFiles"),
+				source.indexOf("async function waitForFileListIfReady"),
+			) +
 			source.slice(
 				source.indexOf("function canSearchNatively"),
 				source.indexOf("function cancelNativeSearch"),
