@@ -23,12 +23,11 @@ import { detectEol, normalizeEol } from "utils/eol";
 import haptic from "utils/haptic";
 import helpers from "utils/helpers";
 import loadMimeTypes from "utils/mimeTypes";
-import Path from "utils/Path";
 import { readRemoteFilePreview } from "utils/remoteFilePreview";
 import Url from "utils/Url";
 import config from "./config";
-import { isInitialPluginLoadComplete } from "./loadPlugins";
 import openFolder from "./openFolder";
+import recommendModePlugin from "./recommendModePlugin";
 import runLazily from "./runLazily";
 import saveFile from "./saveFile";
 import appSettings from "./settings";
@@ -302,22 +301,6 @@ function createSessionProxy(state, file) {
 			return value;
 		},
 	});
-}
-
-function maybeRecommendLanguageModeExtension(file, modeInfo) {
-	if (appSettings.value.recommendExtensions === false) return;
-	if (!isInitialPluginLoadComplete()) return;
-	if (modeInfo?.name !== "text" || modeInfo.supportsFile(file.filename)) return;
-	if (helpers.isBinary(file.filename || file.uri)) return;
-
-	void import("./languageModeRecommendations").then(
-		({ default: recommend }) => {
-			recommend(file, modeInfo);
-		},
-		(error) => {
-			console.warn("Failed to load language mode recommendations.", error);
-		},
-	);
 }
 
 /**
@@ -1604,13 +1587,7 @@ export default class EditorFile {
 		this.#emit("changemode", event);
 		if (event.defaultPrevented) return;
 
-		if (!mode) {
-			const ext = Path.extname(this.filename);
-			const modes = helpers.parseJSON(localStorage.modeassoc);
-			if (modes?.[ext]) {
-				mode = modes[ext];
-			}
-		}
+		if (!mode) mode = helpers.getAssociatedMode(this.filename);
 
 		let modeInfo = mode ? getMode(mode) : null;
 		if (!modeInfo) {
@@ -1632,7 +1609,7 @@ export default class EditorFile {
 			this.__cmCachedLanguageSignature = null;
 		}
 		if (options.recommend !== false) {
-			maybeRecommendLanguageModeExtension(this, modeInfo);
+			recommendModePlugin(this.filename, modeInfo);
 		}
 
 		// sets file icon
