@@ -8,12 +8,12 @@ import appSettings from "./settings";
 
 export default async function recommendModePlugin(filename, modeInfo) {
 	try {
-		if (appSettings.value.recommendExtensions === false) return;
 		if (!isInitialPluginLoadComplete()) {
 			// Editor tabs are checked again by setMode once plugins load.
 			if (modeInfo) return;
 			await waitForInitialPluginLoad();
 		}
+		if (appSettings.value.recommendExtensions === false) return;
 
 		const { default: recommend } = await import(
 			"./languageModeRecommendations"
