@@ -1,15 +1,19 @@
 import { getMode, getModeForPath } from "cm/modelist";
 import helpers from "utils/helpers";
-import fileTypeHandler from "./fileTypeHandler";
-import { isInitialPluginLoadComplete } from "./loadPlugins";
+import {
+	isInitialPluginLoadComplete,
+	waitForInitialPluginLoad,
+} from "./loadPlugins";
 import appSettings from "./settings";
 
 export default async function recommendModePlugin(filename, modeInfo) {
 	try {
 		if (appSettings.value.recommendExtensions === false) return;
-		if (!isInitialPluginLoadComplete()) return;
-		if (helpers.isBinary(filename) && fileTypeHandler.getFileHandler(filename))
-			return;
+		if (!isInitialPluginLoadComplete()) {
+			// Editor tabs are checked again by setMode once plugins load.
+			if (modeInfo) return;
+			await waitForInitialPluginLoad();
+		}
 
 		const { default: recommend } = await import(
 			"./languageModeRecommendations"
