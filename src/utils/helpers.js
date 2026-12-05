@@ -225,6 +225,13 @@ export default {
 		}
 	},
 	/**
+	 * Mode the user chose for files with this file's extension
+	 * @param {string} filename
+	 */
+	getAssociatedMode(filename) {
+		return this.parseJSON(localStorage.modeassoc)?.[path.extname(filename)];
+	},
+	/**
 	 * Checks whether given type is directory or not
 	 * @param {'dir'|'directory'|'folder'} type
 	 * @returns {Boolean}

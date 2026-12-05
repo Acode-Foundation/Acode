@@ -40,6 +40,7 @@ describe("openFile cancellation", () => {
 	let titleLoader;
 	let loaderVisible;
 	let languageLoads;
+	let recommendModePlugin;
 
 	beforeEach(() => {
 		controller = new AbortController();
@@ -59,6 +60,7 @@ describe("openFile cancellation", () => {
 		decode = vi.fn().mockResolvedValue("target text");
 		detectEncoding = vi.fn().mockResolvedValue("UTF-8");
 		handler = { getFileHandler: vi.fn() };
+		recommendModePlugin = vi.fn();
 		recents = { addFile: vi.fn() };
 		createEditor = vi.fn(function (name, options) {
 			manager.activeFile = { name, ...options };
@@ -89,6 +91,7 @@ describe("openFile cancellation", () => {
 			"./fileSessionPersistence": { promoteSessionPersistence: vi.fn() },
 			"./fileTypeHandler": { default: handler },
 			"./recents": { default: recents },
+			"./recommendModePlugin": { default: recommendModePlugin },
 			"./settings": {
 				default: { value: { maxFileSize: 10, defaultFileEncoding: "auto" } },
 			},
@@ -149,6 +152,9 @@ describe("openFile cancellation", () => {
 		await expect(
 			openFile("content://provider/42", { external: true }),
 		).rejects.toMatchObject({ code: "DOCUMENT_HANDLER_UNAVAILABLE" });
+		expect(recommendModePlugin).toHaveBeenCalledWith(
+			`Document.${extension.toUpperCase()}`,
+		);
 		expect(readFile).not.toHaveBeenCalled();
 		expect(createEditor).not.toHaveBeenCalled();
 		expect(loaderVisible).toBe(false);
@@ -212,6 +218,15 @@ describe("openFile cancellation", () => {
 		expect(decode).not.toHaveBeenCalled();
 		expect(createEditor).not.toHaveBeenCalled();
 		expect(loaderVisible).toBe(false);
+	});
+
+	it("recommends a mode plugin for binary files before rejecting their size", async () => {
+		stat.mockResolvedValue({ name: "archive.zip", length: 50_000_000 });
+		await expect(
+			openFile("content://provider/archive", { external: true }),
+		).rejects.toThrow("File too large");
+		expect(recommendModePlugin).toHaveBeenCalledWith("archive.zip");
+		expect(readFile).not.toHaveBeenCalled();
 	});
 
 	it.each([

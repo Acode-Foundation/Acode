@@ -89,10 +89,7 @@ class LanguageModeRecommendations {
 		return availability;
 	}
 
-	recommend(file, modeInfo) {
-		if (!file || file.type !== "editor") return;
-
-		const filename = file.filename || "";
+	recommend(filename, modeInfo) {
 		if (!shouldRecommendLanguageModeExtension(filename, modeInfo)) return;
 
 		const keyword = getLanguageModeRecommendationSearchKeyword(filename);
@@ -165,6 +162,6 @@ function getLanguageModeRecommendations() {
 	return instance;
 }
 
-export default function recommendLanguageModeExtension(file, modeInfo) {
-	getLanguageModeRecommendations().recommend(file, modeInfo);
+export default function recommendLanguageModeExtension(filename, modeInfo) {
+	getLanguageModeRecommendations().recommend(filename, modeInfo);
 }

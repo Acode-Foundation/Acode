@@ -12,6 +12,7 @@ import EditorFile from "./editorFile";
 import { promoteSessionPersistence } from "./fileSessionPersistence";
 import fileTypeHandler from "./fileTypeHandler";
 import recents from "./recents";
+import recommendModePlugin from "./recommendModePlugin";
 import appSettings from "./settings";
 
 /** Documents opened from other apps that only a plugin handler can show. */
@@ -170,6 +171,7 @@ export default async function openFile(file, options = {}) {
 		const needsDocumentHandler =
 			options.external && EXTERNAL_DOCUMENT_PATTERN.test(name);
 		if (needsDocumentHandler && !customHandler) {
+			recommendModePlugin(name);
 			throw Object.assign(new Error("Document handler unavailable"), {
 				code: "DOCUMENT_HANDLER_UNAVAILABLE",
 				filename: name,
@@ -468,6 +470,10 @@ export default async function openFile(file, options = {}) {
 				audioPlayer.cleanup();
 			};
 			return;
+		}
+
+		if (helpers.isBinary(name) || helpers.isBinary(uri)) {
+			recommendModePlugin(name);
 		}
 
 		// Else open a new file

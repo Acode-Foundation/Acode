@@ -19,10 +19,7 @@ globalThis.strings = {
 };
 
 function recommend(filename) {
-	recommendLanguageModeExtension(
-		{ type: "editor", filename },
-		getModeForPath(filename),
-	);
+	recommendLanguageModeExtension(filename, getModeForPath(filename));
 }
 
 describe("language mode recommendations", () => {
