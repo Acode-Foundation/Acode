@@ -313,6 +313,13 @@ addMode("Luau", "luau", "Luau", async () => {
 	return luau();
 });
 
+// Nim isn't bundled in @codemirror/language-data, and the Ace editor's Nim
+// mode was lost when the editor moved to CodeMirror.
+addMode("nim", "nim|nims|nimble", "Nim", async () => {
+	const { nim } = await import("./modes/nim");
+	return nim();
+});
+
 // Astro isn't bundled in @codemirror/language-data. Register it with HTML as
 // the structural parser plus Astro frontmatter and expression highlighting.
 addMode("Astro", "astro", "Astro", async () => {
