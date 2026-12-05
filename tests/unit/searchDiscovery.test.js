@@ -54,6 +54,7 @@ function setup() {
 				"function markIndexDirty",
 			) +
 			extract("function withTimeout(", "\n/**") +
+			extract("function canSearchNatively(", "function cancelNativeSearch(") +
 			extract("function onFileAdded(", "function onFileUpdate("),
 		context,
 	);

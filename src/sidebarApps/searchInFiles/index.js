@@ -654,14 +654,17 @@ async function searchAll() {
 
 	addEvents();
 	const allFiles = files().filter((file) => !helpers.isBinary(file));
-	const nativeRoots = addedFolder
+	const indexedRoots = addedFolder
 		.filter(({ listFiles }) => listFiles)
 		.map(({ url }) => url)
 		.filter((url) => supportsNativeSearch(url));
+	const nativeRoots = indexedRoots.filter((url) =>
+		canSearchNatively(url, options),
+	);
 	const nativeOpenFiles = [];
 	editorManager.files.forEach((file) => {
 		if (!file.uri || helpers.isBinary(file.uri)) return;
-		if (supportsNativeSearch(file.uri)) {
+		if (canSearchNatively(file.uri, options)) {
 			nativeOpenFiles.push(new Tree(file.name, file.uri, false));
 			return;
 		}
@@ -672,6 +675,24 @@ async function searchAll() {
 	});
 
 	const filesToSearch = allFiles;
+	if (options.regExp && indexedRoots.length) {
+		let indexedFiles = [];
+		try {
+			indexedFiles = await getNativeIndexedFiles(
+				indexedRoots,
+				filesToSearch,
+				version,
+			);
+		} catch (error) {
+			console.error(error);
+			if (version === searchVersion) {
+				$error.value =
+					"Unable to load indexed project files; search results may be incomplete.";
+			}
+		}
+		if (version !== searchVersion) return;
+		if (indexedFiles) filesToSearch.push(...indexedFiles);
+	}
 
 	if (!filesToSearch.length && !nativeRoots.length && !nativeOpenFiles.length) {
 		searchResult.setGhostText(strings["no result"], { row: 0, column: 0 });
@@ -685,7 +706,7 @@ async function searchAll() {
 	currentSearchRegex = regex;
 	searchResult.setGhostText(strings["searching..."], { row: 0, column: 0 });
 	const workerFiles = filesToSearch.filter(
-		(file) => !supportsNativeSearch(file.url),
+		(file) => !canSearchNatively(file.url, options),
 	);
 	activeSearchTasks = 0;
 	if (nativeRoots.length || nativeOpenFiles.length) {
@@ -739,6 +760,10 @@ function supportsNativeSearch(url = "") {
 		typeof sdcard.workspaceSearch === "function" &&
 		(/^file:/.test(url) || /^content:/.test(url))
 	);
+}
+
+function canSearchNatively(url, options) {
+	return !options.regExp && supportsNativeSearch(url);
 }
 
 function cancelNativeSearch() {
@@ -858,6 +883,37 @@ function getOpenFileOverlays() {
 	return overlays;
 }
 
+async function getNativeIndexedFiles(roots, existingFiles, version) {
+	const indexedFiles = [];
+	const seen = new Set(existingFiles.map((file) => file.url));
+	let cursor = 0;
+
+	while (true) {
+		const page = await fileIndex.query({
+			roots,
+			includeDirectories: false,
+			limit: 1000,
+			cursor,
+		});
+		if (version !== searchVersion) return null;
+
+		for (const entry of page.entries || []) {
+			if (!entry?.url || seen.has(entry.url) || helpers.isBinary(entry)) {
+				continue;
+			}
+			seen.add(entry.url);
+			indexedFiles.push(Tree.fromJSON(entry));
+		}
+
+		if (!page.hasMore) break;
+		const nextCursor = Number(page.cursor);
+		if (!Number.isFinite(nextCursor) || nextCursor <= cursor) break;
+		cursor = nextCursor;
+	}
+
+	return indexedFiles;
+}
+
 async function waitForFileListIfReady(version) {
 	const ready = waitForFileList();
 	pendingDiscoveryVersion = version;
@@ -943,10 +999,10 @@ async function replaceAll() {
 	replacing = true;
 	activeReplaceTasks = 0;
 	const nativeFiles = filesSearched.filter((file) =>
-		supportsNativeSearch(file.url),
+		canSearchNatively(file.url, options),
 	);
 	const workerFiles = filesSearched.filter(
-		(file) => !supportsNativeSearch(file.url),
+		(file) => !canSearchNatively(file.url, options),
 	);
 	if (nativeFiles.length) {
 		activeReplaceTasks += 1;
