@@ -3,8 +3,28 @@ const path = require("node:path");
 const ads = require("../ads.json");
 const ID_PAID = "com.foxdebug.acode";
 const ID_FREE = "com.foxdebug.acodefree";
+const BUILD_MODES = {
+	d: "dev",
+	dev: "dev",
+	debug: "dev",
+	p: "prod",
+	prod: "prod",
+	release: "prod",
+};
 
-module.exports = { getAppConfig, getWebBundlePath, getAdConfig };
+module.exports = {
+	getAppConfig,
+	getWebBundlePath,
+	getAdConfig,
+	getRequestedMode,
+};
+
+function getRequestedMode(args) {
+	const modes = args
+		.filter((arg) => Object.hasOwn(BUILD_MODES, arg))
+		.map((arg) => BUILD_MODES[arg]);
+	return modes.includes("prod") ? "prod" : (modes[0] ?? null);
+}
 
 function getAdConfig(platform, mode) {
 	const release = mode === "Release";

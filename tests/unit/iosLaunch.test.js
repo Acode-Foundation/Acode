@@ -135,6 +135,7 @@ function runScript(args) {
 		if (name === "../config")
 			return {
 				getAppConfig: () => ({ variant: "free", targetId: "app.acode" }),
+				getRequestedMode: () => "dev",
 			};
 		if (name === "../sync") return { sync };
 		if (name === "./iosAds") return { prepareAds };
