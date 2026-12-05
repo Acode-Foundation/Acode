@@ -165,7 +165,6 @@ jobs:
 
       - name: Build normal APK
         run: |
-          node dev/storage_manager.mjs y
           npm run build -- dev apk
           mv platforms/android/app/build/outputs/apk/debug/app-debug.apk ${{ env.NORMAL_APK_PATH }}
 
@@ -178,7 +177,6 @@ jobs:
       - name: Build fdroid APK
         if: ${{ !inputs.is_PR }}
         run: |
-          node dev/storage_manager.mjs y
           npm run build -- dev apk fdroid
           mv platforms/android/app/build/outputs/apk/debug/app-debug.apk ${{ env.FDROID_APK_PATH }}
 
