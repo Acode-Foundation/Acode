@@ -5,7 +5,7 @@ import {
 } from "@codemirror/language";
 
 interface NimState {
-	blockCommentDepth: number;
+	blockCommentClosers: string[];
 	inTripleString: boolean;
 }
 
@@ -109,18 +109,27 @@ const builtinTypes = new Set([
 const nimLanguage = StreamLanguage.define<NimState>({
 	name: "nim",
 	startState() {
-		return { blockCommentDepth: 0, inTripleString: false };
+		return { blockCommentClosers: [], inTripleString: false };
 	},
 	copyState(state) {
-		return { ...state };
+		return {
+			...state,
+			blockCommentClosers: [...state.blockCommentClosers],
+		};
 	},
 	token(stream, state) {
-		if (state.blockCommentDepth > 0) return readBlockComment(stream, state);
+		if (state.blockCommentClosers.length > 0) {
+			return readBlockComment(stream, state);
+		}
 		if (state.inTripleString) return readTripleString(stream, state);
 		if (stream.eatSpace()) return null;
 
+		if (stream.match("##[")) {
+			state.blockCommentClosers.push("]##");
+			return readBlockComment(stream, state);
+		}
 		if (stream.match("#[")) {
-			state.blockCommentDepth = 1;
+			state.blockCommentClosers.push("]#");
 			return readBlockComment(stream, state);
 		}
 		if (stream.match("#")) {
@@ -131,6 +140,7 @@ const nimLanguage = StreamLanguage.define<NimState>({
 			state.inTripleString = true;
 			return readTripleString(stream, state);
 		}
+		if (stream.match(/^[A-Za-z_]\w*"/)) return readRawString(stream);
 		if (stream.match('"')) return readString(stream);
 		if (stream.match(/^'(?:\\.|[^'\\])*'?/)) return "string";
 		if (stream.match(NUMBER_PATTERN)) return "number";
@@ -158,11 +168,17 @@ function identifierStyle(word: string): string | null {
 
 function readBlockComment(stream: StringStream, state: NimState): string {
 	while (!stream.eol()) {
-		if (stream.match("#[")) {
-			state.blockCommentDepth++;
-		} else if (stream.match("]#")) {
-			state.blockCommentDepth--;
-			if (state.blockCommentDepth === 0) break;
+		if (stream.match("##[")) {
+			state.blockCommentClosers.push("]##");
+		} else if (stream.match("#[")) {
+			state.blockCommentClosers.push("]#");
+		} else if (
+			stream.match(
+				state.blockCommentClosers[state.blockCommentClosers.length - 1],
+			)
+		) {
+			state.blockCommentClosers.pop();
+			if (state.blockCommentClosers.length === 0) break;
 		} else {
 			stream.next();
 		}
@@ -186,6 +202,16 @@ function readString(stream: StringStream): string {
 		const character = stream.next();
 		if (character === "\\") stream.next();
 		else if (character === '"') break;
+	}
+	return "string";
+}
+
+function readRawString(stream: StringStream): string {
+	while (!stream.eol()) {
+		if (stream.next() === '"') {
+			if (stream.eat('"')) continue;
+			break;
+		}
 	}
 	return "string";
 }
