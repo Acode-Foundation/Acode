@@ -11,8 +11,11 @@ export default function findSearchMatch(
 	editor: EditorView,
 	steps: number,
 	backward: boolean,
-	collapseOnFailure: boolean,
+	collapseStaleSelection: boolean,
 ): boolean {
+	if (collapseStaleSelection && !selectionMatchesQuery(editor)) {
+		collapseSearchSelection(editor);
+	}
 	const runCommand = backward ? cmFindPrevious : cmFindNext;
 	let found = false;
 
@@ -21,9 +24,6 @@ export default function findSearchMatch(
 		found = true;
 	}
 
-	if (!found && collapseOnFailure && !selectionMatchesQuery(editor)) {
-		collapseSearchSelection(editor);
-	}
 	return found;
 }
 
@@ -50,5 +50,10 @@ export function selectionMatchesQuery(
 function collapseSearchSelection(editor: EditorView): void {
 	const { selection } = editor.state;
 	if (selection.ranges.length === 1 && selection.main.empty) return;
-	editor.dispatch({ selection: EditorSelection.cursor(selection.main.head) });
+	const ranges = selection.ranges.map((range, index) =>
+		index === selection.mainIndex ? EditorSelection.cursor(range.from) : range,
+	);
+	editor.dispatch({
+		selection: EditorSelection.create(ranges, selection.mainIndex),
+	});
 }
