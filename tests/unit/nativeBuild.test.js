@@ -19,7 +19,10 @@ test.each([
 	[["ios"], "ios", "Release"],
 	[["ios", "--device"], "ios", "Release"],
 	[["android", "dev"], "android", "Debug"],
+	[["android", "debug"], "android", "Debug"],
+	[["android", "release"], "android", "Release"],
 	[["ios", "d"], "ios", "Debug"],
+	[["ios", "debug"], "ios", "Debug"],
 	[["run", "ios"], "ios", "Debug"],
 	[["run", "android"], "android", "Debug"],
 	[["test", "ios", "--target=simulator"], "ios", "Debug"],
@@ -35,7 +38,13 @@ test.each([
 		source,
 		{
 			require: (name) =>
-				name === "node:child_process" ? { spawnSync: spawn } : require(name),
+				name === "node:child_process"
+					? { spawnSync: spawn }
+					: require(
+							name.startsWith(".")
+								? path.resolve(path.dirname(filename), name)
+								: name,
+						),
 			process: scriptProcess,
 			__dirname: path.dirname(filename),
 		},

@@ -1,10 +1,10 @@
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
+const { getRequestedMode } = require("../config");
 const args = process.argv.slice(2);
 const platform = args.includes("ios") ? "ios" : "android";
-if (
-	!args.some((arg) => ["run", "test", "d", "dev", "p", "prod"].includes(arg))
-) {
+const runsOrTests = args.some((arg) => ["run", "test"].includes(arg));
+if (!runsOrTests && !getRequestedMode(args)) {
 	args.push("prod");
 }
 const result = spawnSync(
