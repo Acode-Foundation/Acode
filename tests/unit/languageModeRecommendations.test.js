@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "cm/supportedModes";
 import { getModeForPath } from "cm/modelist";
+import fileTypeHandler from "lib/fileTypeHandler";
 import recommendLanguageModeExtension from "lib/languageModeRecommendations";
 import notificationManager from "lib/notificationManager";
 
@@ -19,10 +20,7 @@ globalThis.strings = {
 };
 
 function recommend(filename) {
-	recommendLanguageModeExtension(
-		{ type: "editor", filename },
-		getModeForPath(filename),
-	);
+	recommendLanguageModeExtension(filename, getModeForPath(filename));
 }
 
 describe("language mode recommendations", () => {
@@ -61,6 +59,41 @@ describe("language mode recommendations", () => {
 		await vi.waitFor(() => {
 			expect(notificationManager.pushNotification).toHaveBeenCalledOnce();
 		});
+	});
+
+	it("recommends a plugin for binary documents without a handler", async () => {
+		globalThis.fetch = vi.fn().mockResolvedValue({
+			ok: true,
+			json: async () => [{ id: "documents" }],
+		});
+
+		recommend("report.pdf");
+
+		await vi.waitFor(() => {
+			expect(notificationManager.pushNotification).toHaveBeenCalledOnce();
+		});
+	});
+
+	it("stays silent when a handler registers while the lookup is pending", async () => {
+		let respond;
+		globalThis.fetch = vi.fn(
+			() =>
+				new Promise((resolve) => {
+					respond = resolve;
+				}),
+		);
+
+		recommend("slides.pptx");
+		await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+		fileTypeHandler.registerFileHandler("late-documents", {
+			extensions: ["pptx"],
+			handleFile: async () => {},
+		});
+		respond({ ok: true, json: async () => [{ id: "documents" }] });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		fileTypeHandler.unregisterFileHandler("late-documents");
+
+		expect(notificationManager.pushNotification).not.toHaveBeenCalled();
 	});
 
 	it.each([

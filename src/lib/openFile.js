@@ -12,6 +12,7 @@ import EditorFile from "./editorFile";
 import { promoteSessionPersistence } from "./fileSessionPersistence";
 import fileTypeHandler from "./fileTypeHandler";
 import recents from "./recents";
+import recommendModePlugin from "./recommendModePlugin";
 import appSettings from "./settings";
 
 /** Documents opened from other apps that only a plugin handler can show. */
@@ -468,6 +469,15 @@ export default async function openFile(file, options = {}) {
 				audioPlayer.cleanup();
 			};
 			return;
+		}
+
+		// Files from other apps that fail to open already get a dialog that
+		// links to plugins.
+		if (
+			!options.external &&
+			(helpers.isBinary(name) || helpers.isBinary(uri))
+		) {
+			recommendModePlugin(name);
 		}
 
 		// Else open a new file
