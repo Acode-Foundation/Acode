@@ -1,14 +1,67 @@
 // @vitest-environment happy-dom
 
 import { createSearchResultView } from "sidebarApps/searchInFiles/cmResultView";
+import createIncrementalSearch, {
+	pushInChunks,
+} from "sidebarApps/searchInFiles/incrementalSearch";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("lib/settings", () => ({ default: { value: {} } }));
-vi.mock("utils/helpers", () => ({
-	default: { getIconForFile: (name) => `icon-${name}` },
+const env = vi.hoisted(() => {
+	class MockTree {
+		constructor(name, url, isDirectory) {
+			this.name = name;
+			this.url = url;
+			this.isDirectory = isDirectory;
+		}
+		toJSON() {
+			return {
+				name: this.name,
+				url: this.url,
+				path: this.path,
+				isDirectory: Boolean(this.isDirectory),
+			};
+		}
+		static fromJSON(json) {
+			const tree = new MockTree(json.name, json.url, json.isDirectory);
+			tree.path = json.path;
+			return tree;
+		}
+	}
+	return {
+		MockTree,
+		listedFiles: {},
+		folders: [],
+		nativeSearch: false,
+	};
+});
+
+vi.mock("lib/settings", () => ({
+	default: { value: { defaultFileEncoding: "utf-8" } },
 }));
+vi.mock("utils/helpers", () => ({
+	default: {
+		getIconForFile: (name) => `icon-${name}`,
+		isBinary: (file) => {
+			const url = typeof file === "string" ? file : file?.url || "";
+			return url.endsWith(".png");
+		},
+	},
+}));
+vi.mock("cm/editorUtils", () => ({ getDocText: (doc) => doc.text }));
+vi.mock("lib/fileIndex", () => ({
+	default: {
+		supports: (url) =>
+			env.nativeSearch && (/^file:/.test(url) || /^content:/.test(url)),
+	},
+}));
+vi.mock("lib/fileList", () => ({
+	default: (uri) =>
+		typeof uri === "string" ? env.listedFiles[uri] || null : [],
+	Tree: env.MockTree,
+}));
+vi.mock("lib/openFolder", () => ({ addedFolder: env.folders }));
 
 const source = readFileSync(
 	`${process.cwd()}/src/sidebarApps/searchInFiles/index.js`,
@@ -18,6 +71,7 @@ const source = readFileSync(
 describe("search in files incremental file edit", () => {
 	afterEach(() => {
 		vi.useRealTimers();
+		vi.unstubAllGlobals();
 	});
 
 	it("re-searches only the edited file without restarting a full folder search", async () => {
@@ -637,6 +691,44 @@ describe("search in files incremental file edit", () => {
 		expect(harness.context.$error.value).toBe("disk read error");
 		expect(harness.getText()).toBe("local.js\n\t1: initial needle");
 	});
+
+	it("clears its own error after a later incremental search succeeds", async () => {
+		const fileContents = { "file:///a.js": "a needle" };
+		const openFiles = [{ uri: "file:///a.js", name: "a.js" }];
+		const harness = createIncrementalHarness({ fileContents, openFiles });
+		harness.seedFileResult({ name: "a.js", url: "file:///a.js" }, [
+			makeMatch(0, "a needle"),
+		]);
+		await vi.advanceTimersByTimeAsync(20);
+
+		const failingWorker = vi.fn(function FailingWorker() {
+			const worker = {
+				postMessage() {
+					queueMicrotask(() => worker.onerror({ message: "worker crashed" }));
+				},
+				terminate: vi.fn(),
+			};
+			return worker;
+		});
+		vi.stubGlobal("Worker", failingWorker);
+		harness.triggerContentChanged(openFiles[0]);
+		await vi.advanceTimersByTimeAsync(300);
+		expect(harness.context.$error.value).toBe("worker crashed");
+
+		vi.stubGlobal("Worker", function MockWorker() {
+			return createMockWorker(fileContents, harness.workerRuns);
+		});
+		fileContents["file:///a.js"] = "a needle\nanother needle";
+		harness.triggerContentChanged(openFiles[0]);
+		await vi.advanceTimersByTimeAsync(300);
+		expect(harness.context.$error.value).toBe("");
+		expect(harness.getText()).toBe("a.js\n\t1: a needle\n\t2: another needle");
+
+		harness.context.$error.value = "Project scan is still running";
+		harness.triggerContentChanged(openFiles[0]);
+		await vi.advanceTimersByTimeAsync(300);
+		expect(harness.context.$error.value).toBe("Project scan is still running");
+	});
 });
 
 function createIncrementalHarness({
@@ -678,34 +770,11 @@ function createIncrementalHarness({
 						for (const file of params.files) {
 							const content =
 								params.overlays?.[file.url] ?? fileContents[file.url] ?? "";
-							const regex = new RegExp(
-								query,
-								params.options?.caseSensitive ? "gm" : "gim",
+							const { matches, limited } = findMatches(
+								content,
+								new RegExp(query, params.options?.caseSensitive ? "gm" : "gim"),
+								maxMatchesPerFile,
 							);
-							const matches = [];
-							let limited = false;
-							const lines = content.split("\n");
-							for (let row = 0; row < lines.length; row += 1) {
-								regex.lastIndex = 0;
-								let match;
-								while ((match = regex.exec(lines[row]))) {
-									if (matches.length >= maxMatchesPerFile) {
-										limited = true;
-										break;
-									}
-									matches.push({
-										match: match[0],
-										renderText: match[0],
-										line: lines[row],
-										position: {
-											start: { row, column: match.index },
-											end: { row, column: match.index + match[0].length },
-										},
-									});
-									if (!regex.global) break;
-								}
-								if (limited) break;
-							}
 							if (matches.length) {
 								onEvent({
 									id: params.id,
@@ -748,13 +817,26 @@ function createIncrementalHarness({
 			.join("\n");
 	});
 
+	env.listedFiles = listedFiles;
+	env.folders.splice(0, env.folders.length, ...folders);
+	env.nativeSearch = nativeSearch;
+	vi.stubGlobal("sdcard", sdcard);
+	vi.stubGlobal("editorManager", {
+		files: openFiles,
+		getFile: (uri) => openFiles.find((file) => file.uri === uri) || null,
+	});
+	vi.stubGlobal("Worker", function MockWorker() {
+		return createMockWorker(fileContents, workerRuns);
+	});
+
 	const context = vm.createContext({
+		createIncrementalSearch,
+		pushInChunks,
 		filesSearched: [],
 		fileNames: [],
 		words: [],
 		results: [],
 		MAX_HL_WORDS: 400,
-		FILE_EDIT_DEBOUNCE_MS: 250,
 		ROW_SPLICE_CHUNK_SIZE: 10000,
 		searchVersion: 1,
 		searching,
@@ -766,12 +848,6 @@ function createIncrementalHarness({
 		pendingResultText: "",
 		pendingResultFlush: 0,
 		pendingDiscoveryVersion: null,
-		editedFileSearchTimer: 0,
-		pendingEditedFiles: new Set(),
-		activeIncrementalFiles: new Set(),
-		incrementalWorker: null,
-		incrementalNativeSearchId: null,
-		incrementalSearchVersion: 0,
 		TIMEOUT: Symbol("timeout"),
 		$search: { value: query },
 		$caseSensitive: { el: {} },
@@ -806,44 +882,8 @@ function createIncrementalHarness({
 			"search result": "{files} files, {matches} matches",
 			"invalid regex": "Invalid regex: {message}",
 		},
-		Tree: class MockTree {
-			constructor(name, url, isDirectory) {
-				this.name = name;
-				this.url = url;
-				this.isDirectory = isDirectory;
-			}
-			toJSON() {
-				return {
-					name: this.name,
-					url: this.url,
-					path: this.path,
-					isDirectory: Boolean(this.isDirectory),
-				};
-			}
-			static fromJSON(json) {
-				const tree = new MockTree(json.name, json.url, json.isDirectory);
-				tree.path = json.path;
-				return tree;
-			}
-		},
-		files: (uri) => (typeof uri === "string" ? listedFiles[uri] || null : []),
-		addedFolder: folders,
-		settings: { value: { defaultFileEncoding: "utf-8" } },
-		fileIndex: {
-			supports: (url) =>
-				nativeSearch && (/^file:/.test(url) || /^content:/.test(url)),
-		},
-		sdcard,
-		getDocText: (doc) => doc.text,
-		editorManager: {
-			files: openFiles,
-			getFile: (uri) => openFiles.find((file) => file.uri === uri) || null,
-		},
+		Tree: env.MockTree,
 		helpers: {
-			isBinary: (file) => {
-				const url = typeof file === "string" ? file : file?.url || "";
-				return url.endsWith(".png");
-			},
 			showInterstitialIfReady: vi.fn().mockResolvedValue(undefined),
 		},
 		escapeStringRegexp: (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
@@ -875,60 +915,6 @@ function createIncrementalHarness({
 		console,
 		setTimeout,
 		clearTimeout,
-		getWorker: () => {
-			const worker = {
-				onmessage: null,
-				onerror: null,
-				postMessage(message) {
-					if (message.action === "search-files") {
-						workerRuns.push(message.data.files.map((file) => file.url));
-						queueMicrotask(async () => {
-							for (const file of message.data.files) {
-								const content = fileContents[file.url] ?? "";
-								const regex = new RegExp(
-									message.data.search.source,
-									message.data.search.flags,
-								);
-								const matches = [];
-								const lines = content.split("\n");
-								for (let row = 0; row < lines.length; row += 1) {
-									regex.lastIndex = 0;
-									let match;
-									while ((match = regex.exec(lines[row]))) {
-										matches.push({
-											match: match[0],
-											renderText: match[0],
-											line: lines[row],
-											position: {
-												start: { row, column: match.index },
-												end: { row, column: match.index + match[0].length },
-											},
-										});
-										if (!regex.global) break;
-									}
-								}
-								if (matches.length) {
-									await worker.onmessage?.({
-										target: worker,
-										data: {
-											action: "search-result",
-											id: 1,
-											data: { file, matches, limited: false },
-										},
-									});
-								}
-							}
-							await worker.onmessage?.({
-								target: worker,
-								data: { action: "done-searching" },
-							});
-						});
-					}
-				},
-				terminate: vi.fn(),
-			};
-			return worker;
-		},
 	});
 
 	if (useRealResultView) {
@@ -972,6 +958,10 @@ function createIncrementalHarness({
 
 	const code = [
 		sliceBetween(
+			"const incrementalSearch = createIncrementalSearch(",
+			"addEventListener($regExp",
+		),
+		sliceBetween(
 			"function appendSearchResult(data)",
 			"function enqueueNativeSearchResults",
 		),
@@ -980,14 +970,6 @@ function createIncrementalHarness({
 			"async function finishReplaceTask(",
 		),
 		sliceBetween("function onInput(", "async function searchAll("),
-		sliceBetween(
-			"function getSearchEditorDocument(",
-			"function sendNativeSearch(",
-		),
-		sliceBetween(
-			"function getOpenFileOverlays(",
-			"async function waitForFileListIfReady(",
-		),
 		sliceBetween("function appendSearchResultText(", "function withTimeout("),
 		sliceBetween("function searchResultText(", "function Textarea("),
 		sliceBetween("function toRegex(", "/**\n * On cursor change"),
@@ -1033,6 +1015,70 @@ function createIncrementalHarness({
 			container?.remove();
 		},
 	};
+}
+
+function createMockWorker(fileContents, workerRuns) {
+	const worker = {
+		onmessage: null,
+		onerror: null,
+		postMessage(message) {
+			if (message.action !== "search-files") return;
+			workerRuns.push(message.data.files.map((file) => file.url));
+			queueMicrotask(async () => {
+				for (const file of message.data.files) {
+					const { matches } = findMatches(
+						fileContents[file.url] ?? "",
+						new RegExp(message.data.search.source, message.data.search.flags),
+						Number.POSITIVE_INFINITY,
+					);
+					if (matches.length) {
+						await worker.onmessage?.({
+							target: worker,
+							data: {
+								action: "search-result",
+								id: 1,
+								data: { file, matches, limited: false },
+							},
+						});
+					}
+				}
+				await worker.onmessage?.({
+					target: worker,
+					data: { action: "done-searching" },
+				});
+			});
+		},
+		terminate: vi.fn(),
+	};
+	return worker;
+}
+
+function findMatches(content, regex, maxMatches) {
+	const matches = [];
+	let limited = false;
+	const lines = content.split("\n");
+	for (let row = 0; row < lines.length && !limited; row += 1) {
+		regex.lastIndex = 0;
+		let match = regex.exec(lines[row]);
+		while (match) {
+			if (matches.length >= maxMatches) {
+				limited = true;
+				break;
+			}
+			matches.push({
+				match: match[0],
+				renderText: match[0],
+				line: lines[row],
+				position: {
+					start: { row, column: match.index },
+					end: { row, column: match.index + match[0].length },
+				},
+			});
+			if (!regex.global) break;
+			match = regex.exec(lines[row]);
+		}
+	}
+	return { matches, limited };
 }
 
 function makeMatch(row, line, word = "needle") {

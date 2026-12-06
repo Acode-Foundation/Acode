@@ -14,7 +14,19 @@ import { addedFolder } from "lib/openFolder";
 import settings from "lib/settings";
 import helpers from "utils/helpers";
 import { createSearchResultView } from "./cmResultView";
+import createIncrementalSearch, { pushInChunks } from "./incrementalSearch";
 import navigateToResult from "./navigateToResult";
+import {
+	armSearchWatchdog,
+	cancelNativeJob,
+	createNativeJobId,
+	createSearchWorker,
+	getOpenFileOverlays,
+	getSearchEditorDocument,
+	SEARCH_TIMEOUT_MESSAGE,
+	startNativeSearch,
+	supportsNativeSearch,
+} from "./searchEngines";
 
 // Local highlight sources
 const words = [];
@@ -44,7 +56,6 @@ const $indexStatus = Reactive("");
 
 const FILE_LIST_WAIT_TIMEOUT = 250;
 const FILE_LIST_MAX_WAIT = 5000;
-const FILE_EDIT_DEBOUNCE_MS = 250;
 const ROW_SPLICE_CHUNK_SIZE = 10000;
 let pendingDiscoveryVersion = null;
 const SEARCH_WORKER_COUNT = 1;
@@ -130,12 +141,20 @@ let pendingNativeSearchFinishVersion = null;
 let nativeSearchId = null;
 let activeSearchTasks = 0;
 let activeReplaceTasks = 0;
-let editedFileSearchTimer = 0;
-const pendingEditedFiles = new Set();
-let activeIncrementalFiles = new Set();
-let incrementalWorker = null;
-let incrementalNativeSearchId = null;
-let incrementalSearchVersion = 0;
+const incrementalSearch = createIncrementalSearch({
+	canRun: () => Boolean(searchResult && !replacing && $search.value),
+	isSearching: () => searching,
+	getSearchVersion: () => searchVersion,
+	getQuery: getIncrementalQuery,
+	findSearchedFile: (uri) => filesSearched.find((file) => file.url === uri),
+	getUseIndex: () => store.useIndex,
+	answerFileRequest: handleWorkerGetFile,
+	getError: () => $error.value,
+	setError: (message) => {
+		$error.value = message;
+	},
+	applyResults: applyIncrementalSearchResults,
+});
 
 addEventListener($regExp, "change", onInput);
 addEventListener($wholeWord, "change", onInput);
@@ -333,14 +352,13 @@ async function onWorkerMessage(e) {
 
 	switch (action) {
 		case "processing":
-			clearTimeout(e.target.searchWatchdog);
-			e.target.searchWatchdog = setTimeout(() => {
+			armSearchWatchdog(e.target, () => {
 				if (version !== searchVersion) return;
-				$error.value = "Search timed out; simplify the expression";
+				$error.value = SEARCH_TIMEOUT_MESSAGE;
 				terminateWorker(false);
 				if (replacing) finishReplaceTask(version);
 				else finishSearchTask(version);
-			}, 2000);
+			});
 			break;
 		case "processed":
 			clearTimeout(e.target.searchWatchdog);
@@ -577,9 +595,7 @@ async function finishSearchTask(version = searchVersion) {
 	searching = false;
 	nativeSearchId = null;
 	$indexStatus.value = "";
-	if (pendingEditedFiles.size && !editedFileSearchTimer) {
-		void runIncrementalSearch();
-	}
+	incrementalSearch.resume();
 }
 
 async function finishReplaceTask(version = searchVersion) {
@@ -629,7 +645,7 @@ function onInput(e) {
 
 	terminateWorker();
 	cancelNativeSearch();
-	cancelIncrementalSearch();
+	incrementalSearch.cancel();
 	$indexStatus.value = "";
 	searchVersion += 1;
 	searching = false;
@@ -746,33 +762,8 @@ async function readSearchFileContent(uri) {
 	return fsOperation(uri).readFile(settings.value.defaultFileEncoding);
 }
 
-function getSearchEditorDocument(file) {
-	const document = file?.session?.doc;
-	if (!document) return null;
-	if (file.loaded) return document;
-
-	// Remote files can expose non-empty unsaved recovery text while their source
-	// is still loading. An inactive restored tab instead has an empty placeholder.
-	if (file.loading && file.isUnsaved && document.length > 0) return document;
-	return null;
-}
-
-function supportsNativeSearch(url = "") {
-	return (
-		fileIndex.supports(url) &&
-		typeof sdcard !== "undefined" &&
-		typeof sdcard.workspaceSearch === "function" &&
-		(/^file:/.test(url) || /^content:/.test(url))
-	);
-}
-
 function cancelNativeSearch() {
-	if (!nativeSearchId || typeof sdcard === "undefined") return;
-	try {
-		sdcard.workspaceCancel(nativeSearchId);
-	} catch (_) {
-		// ignore cancellation failures
-	}
+	cancelNativeJob(nativeSearchId);
 	nativeSearchId = null;
 }
 
@@ -784,31 +775,23 @@ function sendNativeSearch(
 	replace,
 	roots = [],
 ) {
-	const id = `search-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+	const id = createNativeJobId("search");
 	const version = searchVersion;
 	nativeSearchId = id;
-	sdcard.workspaceSearch(
+	startNativeSearch(
 		{
 			id,
 			mode,
-			files: searchFiles.map((file) => file.toJSON()),
+			files: searchFiles,
 			roots,
 			search,
 			replace,
 			options,
 			overlays: getOpenFileOverlays(),
-			defaultEncoding: settings.value.defaultFileEncoding,
 			useIndex: store.useIndex,
-			batchResults: true,
 		},
 		async (event) => {
-			if (
-				!event ||
-				event.id !== id ||
-				version !== searchVersion ||
-				nativeSearchId !== id
-			)
-				return;
+			if (version !== searchVersion || nativeSearchId !== id) return;
 			switch (event.type || event.action) {
 				case "status":
 					$indexStatus.value = event.message || "";
@@ -866,22 +849,6 @@ function sendNativeSearch(
 				: finishSearchTask(version));
 		},
 	);
-}
-
-function getOpenFileOverlays(targetUrls = null) {
-	const overlays = {};
-	editorManager.files.forEach((file) => {
-		if (!file.uri || !supportsNativeSearch(file.uri)) return;
-		if (targetUrls && !targetUrls.has(file.uri)) return;
-		const editorDocument = getSearchEditorDocument(file);
-		if (!editorDocument) return;
-		try {
-			overlays[file.uri] = getDocText(editorDocument);
-		} catch {
-			// ignore invalid editor docs
-		}
-	});
-	return overlays;
 }
 
 async function waitForFileListIfReady(version) {
@@ -1060,20 +1027,11 @@ function terminateWorker(initializeNewWorkers = true) {
 	const len = SEARCH_WORKER_COUNT;
 
 	for (let i = 0; i < len; i++) {
-		const worker = getWorker();
+		const worker = createSearchWorker();
 		worker.onmessage = onWorkerMessage;
 		worker.onerror = onErrorMessage;
 		workers.push(worker);
 	}
-}
-
-/**
- * Creates and returns a new Web Worker that executes the code in 'searchInFilesWorker.build.js'.
- *
- * @returns {Worker} A new Worker object that runs the code in 'searchInFilesWorker.build.js'.
- */
-function getWorker() {
-	return new Worker("build/searchInFilesWorker.js");
 }
 
 /**
@@ -1246,54 +1204,16 @@ function onEditorFileContentChanged(file) {
 	const uri = file?.uri;
 	if (!uri) return;
 	markIndexDirty([uri]);
-	if (!searchResult || replacing || !$search.value) return;
-	if (helpers.isBinary(uri)) return;
-	pendingEditedFiles.add(uri);
-	scheduleIncrementalSearch();
+	incrementalSearch.schedule(uri);
 }
 
-function scheduleIncrementalSearch() {
-	if (incrementalWorker || incrementalNativeSearchId) {
-		for (const uri of activeIncrementalFiles) {
-			pendingEditedFiles.add(uri);
-		}
-		incrementalSearchVersion += 1;
-		terminateIncrementalWorker();
-		cancelIncrementalNativeSearch();
-		activeIncrementalFiles.clear();
-	}
-	clearTimeout(editedFileSearchTimer);
-	editedFileSearchTimer = setTimeout(() => {
-		editedFileSearchTimer = 0;
-		void runIncrementalSearch();
-	}, FILE_EDIT_DEBOUNCE_MS);
-}
-
-function cancelIncrementalSearch() {
-	clearTimeout(editedFileSearchTimer);
-	editedFileSearchTimer = 0;
-	pendingEditedFiles.clear();
-	activeIncrementalFiles.clear();
-	incrementalSearchVersion += 1;
-	terminateIncrementalWorker();
-	cancelIncrementalNativeSearch();
-}
-
-function terminateIncrementalWorker() {
-	if (!incrementalWorker) return;
-	clearTimeout(incrementalWorker.searchWatchdog);
-	incrementalWorker.terminate();
-	incrementalWorker = null;
-}
-
-function cancelIncrementalNativeSearch() {
-	if (!incrementalNativeSearchId || typeof sdcard === "undefined") return;
-	try {
-		sdcard.workspaceCancel(incrementalNativeSearchId);
-	} catch {
-		// ignore cancellation failures
-	}
-	incrementalNativeSearchId = null;
+function getIncrementalQuery() {
+	const search = $search.value;
+	const options = getOptions();
+	const regex = toRegex(search, options);
+	if (!regex) return null;
+	if (!currentSearchRegex) currentSearchRegex = regex;
+	return { search, options, regex };
 }
 
 async function handleWorkerGetFile(worker, id, uri, isCurrent) {
@@ -1313,310 +1233,6 @@ async function handleWorkerGetFile(worker, id, uri, isCurrent) {
 		action: "get-file",
 		data: content,
 		error: readError,
-	});
-}
-
-function resolveIncrementalSearchFile(uri) {
-	if (!uri || helpers.isBinary(uri)) return null;
-	const listedFile = files(uri);
-	if (listedFile && !listedFile.children) return listedFile;
-
-	const searchedFile = filesSearched.find((item) => item.url === uri);
-	if (searchedFile) return searchedFile;
-
-	const editorFile = editorManager.getFile(uri, "uri");
-	if (!editorFile) return null;
-
-	return Tree.fromJSON({
-		name: editorFile.name,
-		url: editorFile.uri,
-		path: getWorkspaceRelativePath(uri),
-		isDirectory: false,
-	});
-}
-
-function getWorkspaceRelativePath(uri) {
-	for (const folder of addedFolder) {
-		if (!folder?.url) continue;
-		const prefix = folder.url.endsWith("/") ? folder.url : `${folder.url}/`;
-		if (uri.startsWith(prefix)) {
-			const relative = uri.slice(prefix.length);
-			return folder.title ? `${folder.title}/${relative}` : relative;
-		}
-	}
-	return undefined;
-}
-
-async function runIncrementalSearch() {
-	if (!searchResult || replacing || !$search.value) {
-		pendingEditedFiles.clear();
-		return;
-	}
-	if (searching) return;
-
-	const uris = [...pendingEditedFiles];
-	pendingEditedFiles.clear();
-	if (!uris.length) return;
-
-	const search = $search.value;
-	const options = getOptions();
-	const regex = toRegex(search, options);
-	if (!regex) return;
-
-	const targetFiles = uris
-		.map((uri) => resolveIncrementalSearchFile(uri))
-		.filter(Boolean);
-	if (!targetFiles.length) return;
-
-	if (!currentSearchRegex) currentSearchRegex = regex;
-	const version = searchVersion;
-	const incVersion = ++incrementalSearchVersion;
-	const collectedResults = new Map();
-	const nativeFiles = targetFiles.filter((file) =>
-		supportsNativeSearch(file.url),
-	);
-	const workerFiles = targetFiles.filter(
-		(file) => !supportsNativeSearch(file.url),
-	);
-	const completedFiles = [];
-	let remainingTasks =
-		(nativeFiles.length ? 1 : 0) + (workerFiles.length ? 1 : 0);
-	activeIncrementalFiles = new Set(targetFiles.map((file) => file.url));
-
-	function finishIncrementalTask(filesDone = []) {
-		if (version !== searchVersion || incVersion !== incrementalSearchVersion) {
-			return;
-		}
-		completedFiles.push(...filesDone);
-		remainingTasks -= 1;
-		if (remainingTasks > 0) return;
-		activeIncrementalFiles.clear();
-		if (!replacing && completedFiles.length) {
-			applyIncrementalSearchResults(completedFiles, collectedResults);
-		}
-		if (pendingEditedFiles.size && !editedFileSearchTimer) {
-			void runIncrementalSearch();
-		}
-	}
-
-	if (nativeFiles.length) {
-		runIncrementalNativeSearch(
-			nativeFiles,
-			search,
-			options,
-			version,
-			incVersion,
-			collectedResults,
-			finishIncrementalTask,
-		);
-	}
-	if (workerFiles.length) {
-		runIncrementalWorkerSearch(
-			workerFiles,
-			regex,
-			options,
-			version,
-			incVersion,
-			collectedResults,
-			finishIncrementalTask,
-		);
-	}
-}
-
-function collectIncrementalResult(collectedResults, data) {
-	if (!data?.file) return;
-	const { file, matches = [], limited = false } = data;
-	const existing = collectedResults.get(file.url);
-	if (existing) {
-		for (let i = 0; i < matches.length; i += ROW_SPLICE_CHUNK_SIZE) {
-			existing.matches.push(...matches.slice(i, i + ROW_SPLICE_CHUNK_SIZE));
-		}
-		existing.limited = existing.limited || Boolean(limited);
-		return;
-	}
-	collectedResults.set(file.url, {
-		file,
-		matches: [...matches],
-		limited: Boolean(limited),
-	});
-}
-
-function runIncrementalNativeSearch(
-	nativeFiles,
-	search,
-	options,
-	version,
-	incVersion,
-	collectedResults,
-	finishTask,
-) {
-	const id = `search-inc-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-	const targetUrls = new Set(nativeFiles.map((file) => file.url));
-	incrementalNativeSearchId = id;
-	sdcard.workspaceSearch(
-		{
-			id,
-			mode: "search",
-			files: nativeFiles.map((file) => file.toJSON()),
-			roots: [],
-			search,
-			options,
-			overlays: getOpenFileOverlays(targetUrls),
-			defaultEncoding: settings.value.defaultFileEncoding,
-			useIndex: store.useIndex,
-			batchResults: true,
-		},
-		(event) => {
-			if (
-				!event ||
-				event.id !== id ||
-				version !== searchVersion ||
-				incVersion !== incrementalSearchVersion ||
-				incrementalNativeSearchId !== id
-			) {
-				return;
-			}
-			switch (event.type || event.action) {
-				case "search-result":
-					collectIncrementalResult(collectedResults, event.data);
-					break;
-				case "search-results":
-					if (Array.isArray(event.data)) {
-						for (const item of event.data) {
-							collectIncrementalResult(collectedResults, item);
-						}
-					}
-					break;
-				case "done-searching":
-					incrementalNativeSearchId = null;
-					finishTask(nativeFiles);
-					break;
-				case "error":
-					console.error(event.error);
-					$error.value = event.error || "Native search failed";
-					incrementalNativeSearchId = null;
-					finishTask();
-					break;
-				default:
-					break;
-			}
-		},
-		(error) => {
-			if (
-				version !== searchVersion ||
-				incVersion !== incrementalSearchVersion ||
-				incrementalNativeSearchId !== id
-			) {
-				return;
-			}
-			console.error(error);
-			$error.value = error?.message || String(error);
-			incrementalNativeSearchId = null;
-			finishTask();
-		},
-	);
-}
-
-function runIncrementalWorkerSearch(
-	workerFiles,
-	regex,
-	options,
-	version,
-	incVersion,
-	collectedResults,
-	finishTask,
-) {
-	const worker = getWorker();
-	incrementalWorker = worker;
-
-	worker.onmessage = async (e) => {
-		if (
-			version !== searchVersion ||
-			incVersion !== incrementalSearchVersion ||
-			incrementalWorker !== worker
-		) {
-			return;
-		}
-
-		const { action, error, data, id } = e.data;
-		if (error) {
-			window.log("error", error);
-			console.error(error);
-			return;
-		}
-
-		switch (action) {
-			case "processing":
-				clearTimeout(worker.searchWatchdog);
-				worker.searchWatchdog = setTimeout(() => {
-					if (
-						version !== searchVersion ||
-						incVersion !== incrementalSearchVersion ||
-						incrementalWorker !== worker
-					) {
-						return;
-					}
-					$error.value = "Search timed out; simplify the expression";
-					terminateIncrementalWorker();
-					finishTask();
-				}, 2000);
-				break;
-
-			case "processed":
-				clearTimeout(worker.searchWatchdog);
-				break;
-
-			case "get-file": {
-				await handleWorkerGetFile(
-					worker,
-					id,
-					data,
-					() =>
-						version === searchVersion &&
-						incVersion === incrementalSearchVersion &&
-						incrementalWorker === worker,
-				);
-				break;
-			}
-
-			case "search-result": {
-				clearTimeout(worker.searchWatchdog);
-				collectIncrementalResult(collectedResults, data);
-				worker.postMessage({ action: "result-ack", id });
-				break;
-			}
-
-			case "done-searching":
-				terminateIncrementalWorker();
-				finishTask(workerFiles);
-				break;
-
-			default:
-				break;
-		}
-	};
-
-	worker.onerror = (e) => {
-		console.error(e);
-		if (
-			version !== searchVersion ||
-			incVersion !== incrementalSearchVersion ||
-			incrementalWorker !== worker
-		) {
-			return;
-		}
-		$error.value = e.message || "Search worker failed";
-		terminateIncrementalWorker();
-		finishTask();
-	};
-
-	worker.postMessage({
-		action: "search-files",
-		data: {
-			files: workerFiles.map((file) => file.toJSON()),
-			search: regex,
-			options,
-		},
 	});
 }
 
@@ -1682,7 +1298,7 @@ function updateFileSearchResults(file, matches, limited) {
 
 	if (!ranges.length) {
 		const prevLineCount = results.length;
-		appendResultRows(rows);
+		pushInChunks(results, rows);
 		searchResult.replaceLines(prevLineCount, prevLineCount, text);
 		return;
 	}
@@ -1717,7 +1333,7 @@ function addNewFileSearchResult(file, matches, limited) {
 		false,
 	);
 	const prevLineCount = results.length;
-	appendResultRows(rows);
+	pushInChunks(results, rows);
 	const text = formatSearchResultText(file, displayRows, limited, false);
 	searchResult.replaceLines(prevLineCount, prevLineCount, text);
 }
@@ -1743,12 +1359,6 @@ function removeFileSearchResults(index) {
 	updateResultOverview();
 	if (!results.length) {
 		searchResult.setGhostText(strings["no result"], { row: 0, column: 0 });
-	}
-}
-
-function appendResultRows(rows) {
-	for (let i = 0; i < rows.length; i += ROW_SPLICE_CHUNK_SIZE) {
-		results.push(...rows.slice(i, i + ROW_SPLICE_CHUNK_SIZE));
 	}
 }
 
