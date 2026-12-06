@@ -9,7 +9,7 @@ import purchaseListener from "handlers/purchase";
 import auth from "lib/auth";
 import config from "lib/config";
 import InstallState from "lib/installState";
-import loadPlugin from "lib/loadPlugin";
+import { loadPluginWithTimeout } from "lib/loadPlugins";
 import settings from "lib/settings";
 import { interstitialAd } from "lib/startAd";
 import FileBrowser from "pages/fileBrowser";
@@ -1040,7 +1040,7 @@ async function more_plugin_action(id, pluginName) {
 					window.acode.unmountPlugin(id);
 					window.toast(strings["plugin_disabled"] || "Plugin Disabled");
 				} else {
-					await loadPlugin(id);
+					await loadPluginWithTimeout(id);
 					window.toast(strings["plugin_enabled"] || "Plugin enabled");
 				}
 				if (!$explore.collapsed) {
