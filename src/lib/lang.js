@@ -42,7 +42,7 @@ const langMap = {
 		},
 	},
 	"nl-nl": {
-		name: "Nederlands (NL)",
+		name: "Nederlands",
 		async strings() {
 			return await import("../lang/nl-nl.json");
 		},
