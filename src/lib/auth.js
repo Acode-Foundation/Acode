@@ -81,6 +81,15 @@ class AuthService {
 		});
 	}
 
+	async #hasToken() {
+		try {
+			return Boolean(await this.#exec("isLoggedIn"));
+		} catch (error) {
+			console.error("Unable to read sign-in state:", error);
+			return true;
+		}
+	}
+
 	async logout() {
 		try {
 			const res = await fetch(`${config.API_BASE}/login`, {
@@ -116,6 +125,12 @@ class AuthService {
 	 */
 	async getLoggedInUser(forceFetch = false) {
 		if (loggedInUser && !forceFetch) return loggedInUser;
+		if (!(await this.#hasToken())) {
+			loggedInUser = null;
+			clearTimeout(cacheTimeout);
+			localStorage.removeItem(CACHE_USER_KEY);
+			return null;
+		}
 
 		try {
 			const res = await fetch(`${config.API_BASE}/login`, {

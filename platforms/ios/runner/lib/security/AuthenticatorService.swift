@@ -66,6 +66,9 @@ private final class SignInCoordinator: NSObject, ASWebAuthenticationPresentation
                 self.session = session
                 if !session.start() { fail(account ? "Unable to open account settings" : "Unable to open sign-in") }
             } catch { self.callback = nil; callback.error(error.localizedDescription) }
+        case "isLoggedIn":
+            do { callback.success(!(try auth.token(for: URL(string: AppAuthentication.origin)!)).isEmpty) }
+            catch { callback.error(error.localizedDescription) }
         case "saveToken", "logout":
             cancel()
             Task {
