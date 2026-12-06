@@ -931,7 +931,7 @@
 	"store purchase not found": "De store kon deze aankoop niet vinden. Probeer het opnieuw.",
 	"store network error": "De store kon geen verbinding maken. Controleer je internetverbinding en probeer het opnieuw.",
 	"store error code": "Het verzoek aan de store is mislukt (code {code}). Probeer het opnieuw.",
-	"sponsor confirmation pending": "Je sponsoring is geregistreerd. De bevestiging van de store is nog in behandeling. Acode probeert het opnieuw wanneer je terugkeert naar de app of Sponsoring opnieuw opent. Je wordt niet opnieuw belast.",
+	"sponsor confirmation pending": "Je sponsoring is geregistreerd. De bevestiging van de store is nog in behandeling. Acode probeert het opnieuw wanneer je terugkeert naar de app of Sponsoring opnieuw opent. Er worden geen extra kosten in rekening gebracht.",
 	"sponsor recovery failed": "Kan de sponsoring niet herstellen. Probeer het opnieuw.",
 	"cursor controller": "Cursorbesturing",
 	"cursor controller haptics": "Haptiek van cursorbesturing",
