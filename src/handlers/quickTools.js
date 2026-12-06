@@ -1,6 +1,4 @@
 import {
-	findNext as cmFindNext,
-	findPrevious as cmFindPrevious,
 	replaceAll as cmReplaceAll,
 	replaceNext as cmReplaceNext,
 	getSearchQuery,
@@ -22,6 +20,9 @@ import {
 	mapQuickToolShiftText,
 } from "cm/quickToolsModifierKeys";
 import { runQuickToolKey } from "cm/quickToolsNavigation";
+import findSearchMatch, {
+	selectionMatchesQuery,
+} from "cm/searchMatchNavigation";
 import quickTools from "components/quickTools";
 import actionStack from "lib/actionStack";
 import quickToolsAdapters from "lib/quickToolsAdapter";
@@ -985,6 +986,9 @@ function find(skip, backward) {
 	} else {
 		const editor = editorManager.editor;
 		const searchValue = getRefValue($searchInput);
+		const hadSearchMatchSelection = editor
+			? selectionMatchesQuery(editor, getSearchQuery(editor.state))
+			: false;
 		const query = applySearchQuery(editor, searchValue);
 		if (!query || !query.search || !query.valid) {
 			updateSearchState();
@@ -997,10 +1001,7 @@ function find(skip, backward) {
 			return;
 		}
 		const steps = Math.max(1, normalizedSkip);
-		const runCommand = backward ? cmFindPrevious : cmFindNext;
-		for (let i = 0; i < steps; ++i) {
-			if (!runCommand(editor)) break;
-		}
+		findSearchMatch(editor, steps, backward, hadSearchMatchSelection);
 	}
 
 	updateSearchState();
@@ -1270,23 +1271,6 @@ function getSelectedText(editor) {
 		return state.sliceDoc(from, to);
 	} catch (_) {
 		return "";
-	}
-}
-
-function selectionMatchesQuery(editor, query) {
-	try {
-		if (!editor || !query || !query.valid || !query.search) return false;
-		const range = editor.state?.selection?.main;
-		if (!range || range.from === range.to) return false;
-		const cursor = query.getCursor(editor.state.doc, range.from, range.to);
-		cursor.next();
-		return (
-			!cursor.done &&
-			cursor.value.from === range.from &&
-			cursor.value.to === range.to
-		);
-	} catch (_) {
-		return false;
 	}
 }
 
