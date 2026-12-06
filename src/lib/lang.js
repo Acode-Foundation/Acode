@@ -41,6 +41,12 @@ const langMap = {
 			return await import("../lang/uz-uz.json");
 		},
 	},
+	"nl-nl": {
+		name: "Nederlands (NL)",
+		async strings() {
+			return await import("../lang/nl-nl.json");
+		},
+	},
 	"ru-ru": {
 		name: "Русский",
 		async strings() {
