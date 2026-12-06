@@ -240,7 +240,9 @@ export default {
 		const strings = await lang.strings();
 		window.strings = strings.default;
 	},
-	list: Object.keys(langMap).map((code) => [code, langMap[code].name]),
+	list: Object.keys(langMap)
+		.sort((a, b) => a.localeCompare(b))
+		.map((code) => [code, langMap[code].name]),
 	getName(code) {
 		code = code?.toLowerCase();
 		code = code in langMap ? code : "en-us";
