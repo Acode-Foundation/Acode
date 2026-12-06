@@ -2,17 +2,20 @@ package com.foxdebug.acode.settings
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.foxdebug.acode.runtime.RuntimeBaseApplication
 import androidx.core.content.edit
 
 object AppPreferences {
 	//do not change this name
 	private const val PREFERENCES_NAME = "Settings"
 
+	private lateinit var appContext: Context
+
 	private val preferences: SharedPreferences by lazy {
-		val application = RuntimeBaseApplication.instance
-			?: error("AppPreferences requires RuntimeBaseApplication to be initialized")
-		application.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+		appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+	}
+
+	fun initialize(context: Context) {
+		appContext = context.applicationContext
 	}
 
 	fun set(name: String, value: String?) {
