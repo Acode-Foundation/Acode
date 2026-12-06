@@ -171,7 +171,6 @@ export default async function openFile(file, options = {}) {
 		const needsDocumentHandler =
 			options.external && EXTERNAL_DOCUMENT_PATTERN.test(name);
 		if (needsDocumentHandler && !customHandler) {
-			recommendModePlugin(name);
 			throw Object.assign(new Error("Document handler unavailable"), {
 				code: "DOCUMENT_HANDLER_UNAVAILABLE",
 				filename: name,
@@ -472,7 +471,12 @@ export default async function openFile(file, options = {}) {
 			return;
 		}
 
-		if (helpers.isBinary(name) || helpers.isBinary(uri)) {
+		// Files from other apps that fail to open already get a dialog that
+		// links to plugins.
+		if (
+			!options.external &&
+			(helpers.isBinary(name) || helpers.isBinary(uri))
+		) {
 			recommendModePlugin(name);
 		}
 
