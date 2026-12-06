@@ -97,3 +97,29 @@ test("removing a SAF storage detaches the tabs opened from it", () => {
 	helpers.updateUriOfAllActiveFiles(tree, null);
 	expect(uris(files)).toEqual([null, `${tree}2::primary:Testhtml2/index.html`]);
 });
+
+test("deleting a non-SAF folder leaves a sibling whose name continues with :: attached", () => {
+	const files = openTabs(
+		"sftp://profile/project/src/index.js",
+		"sftp://profile/project/src::backup/index.js",
+	);
+	helpers.updateUriOfAllActiveFiles("sftp://profile/project/src", null);
+	expect(uris(files)).toEqual([
+		null,
+		"sftp://profile/project/src::backup/index.js",
+	]);
+});
+
+test("deleting a folder inside a SAF tree leaves a sibling whose name continues with :: attached", () => {
+	const tree =
+		"content://com.android.externalstorage.documents/tree/primary%3ATesthtml";
+	const files = openTabs(
+		`${tree}::primary:Testhtml/src/index.js`,
+		`${tree}::primary:Testhtml/src::backup/index.js`,
+	);
+	helpers.updateUriOfAllActiveFiles(`${tree}::primary:Testhtml/src`, null);
+	expect(uris(files)).toEqual([
+		null,
+		`${tree}::primary:Testhtml/src::backup/index.js`,
+	]);
+});

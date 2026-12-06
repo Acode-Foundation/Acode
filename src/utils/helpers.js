@@ -287,14 +287,22 @@ export default {
 		const { url } = Url.parse(oldUrl);
 		const base = url.endsWith("/") ? url.slice(0, -1) : url;
 
+		// A SAF storage root is a bare tree URI; its documents are `<tree>::<docId>`.
+		// Anywhere else `::` is just part of a file or folder name.
+		let isSafTreeRoot = false;
+		try {
+			isSafTreeRoot = Uri.parse(base).rootUri === base;
+		} catch (_) {
+			// not a SAF content URI
+		}
+
 		for (let file of files) {
 			if (!file.uri) continue;
 			const fileUrl = Url.parse(file.uri).url;
 			if (!newUrl) {
-				// A SAF storage root is a bare tree URI; its documents are `<tree>::<docId>`.
 				if (
 					Url.isSameOrDescendant(fileUrl, base) ||
-					fileUrl.startsWith(`${base}::`)
+					(isSafTreeRoot && fileUrl.startsWith(`${base}::`))
 				) {
 					file.uri = null;
 				}
