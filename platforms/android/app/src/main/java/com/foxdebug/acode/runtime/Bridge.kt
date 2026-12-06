@@ -3,7 +3,6 @@ package com.foxdebug.acode.runtime
 import android.net.Uri
 import android.util.Log
 import android.webkit.JavascriptInterface
-import com.foxdebug.acode.runtime.RuntimeBaseApplication.Companion.instance
 import com.foxdebug.acode.runtime.webview.AppWebView
 import kotlin.collections.LinkedHashMap
 
@@ -60,8 +59,7 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
             if (generation != requestGeneration) return@post
             try {
                 val service = getService(definition)
-                instance!!
-                    .threadPoolSingle!!
+                RuntimeBaseApplication.threadPoolSingle
                     .execute {
                         if (generation != requestGeneration) return@execute
                         try {
