@@ -11,6 +11,7 @@ import confirm from "dialogs/confirm";
 import EditorFile from "lib/editorFile";
 import openFile from "lib/openFile";
 import openFolder from "lib/openFolder";
+import platform from "lib/platform";
 import appSettings from "lib/settings";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
