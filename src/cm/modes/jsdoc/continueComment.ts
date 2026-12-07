@@ -9,6 +9,8 @@ import { type Command, keymap } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { isJSDocOpener } from ".";
 
+const SWALLOWED_OPENER = /^[ \t]*(?:[^ \t*\r\n].*)?\/\*/m;
+
 interface BlockComment {
 	from: number;
 	to: number;
@@ -112,8 +114,8 @@ function enclosingComment(
 
 /**
  * An unclosed `/**` runs to the end of the file or to the next comment's
- * `*\/`, swallowing that comment's opener. Only an opener starting a later
- * line counts, so a `/*` in a closed comment's text doesn't.
+ * `*\/`, swallowing that comment's opener. A `/*` on a later line that
+ * starts with `*` is comment text, so it doesn't count.
  */
 function needsCloser(
 	state: EditorState,
@@ -122,7 +124,7 @@ function needsCloser(
 ): boolean {
 	if (!comment.closed) return true;
 	if (comment.to <= lineEnd) return false;
-	return /^[ \t]*\/\*/m.test(state.sliceDoc(lineEnd, comment.to));
+	return SWALLOWED_OPENER.test(state.sliceDoc(lineEnd, comment.to));
 }
 
 function leadingWhitespace(text: string): string {

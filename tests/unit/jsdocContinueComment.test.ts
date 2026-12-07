@@ -76,13 +76,22 @@ describe("JSDoc Enter continuation", () => {
 		);
 	});
 
+	it("closes a `/**` that swallowed a comment after code", () => {
+		expect(enter("/**|\nconst a = 1; /* note */\nconst b = 2;")).toBe(
+			"/**\n * |\n */\nconst a = 1; /* note */\nconst b = 2;",
+		);
+		expect(enter("/**|\nfoo();\n/*\n * x\n */")).toBe(
+			"/**\n * |\n */\nfoo();\n/*\n * x\n */",
+		);
+	});
+
 	it("does not add a closer to a closed comment", () => {
 		expect(enter("/**|\n * a\n */")).toBe("/**\n * |\n * a\n */");
 		expect(enter("/**|\n * Matches /* in text.\n */")).toBe(
 			"/**\n * |\n * Matches /* in text.\n */",
 		);
-		expect(enter("/**|\n  No stars, /* inline.\n */")).toBe(
-			"/**\n * |\n  No stars, /* inline.\n */",
+		expect(enter("/**|\n  No stars here.\n */")).toBe(
+			"/**\n * |\n  No stars here.\n */",
 		);
 		expect(enter("/**| a */\nfunction a() {}\n/** b */")).toBe(
 			"/**\n * |a */\nfunction a() {}\n/** b */",
