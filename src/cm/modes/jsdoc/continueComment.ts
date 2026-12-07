@@ -81,7 +81,7 @@ function commentLineBreak(state: EditorState, pos: number) {
 			range,
 		};
 	}
-	if (!opensOnLine || !needsCloser(state, comment, pos)) {
+	if (!opensOnLine || !needsCloser(state, comment, line.to)) {
 		return { changes: { from, to, insert }, range };
 	}
 	const closer = `${state.lineBreak}${indent}*/`;
@@ -112,14 +112,17 @@ function enclosingComment(
 
 /**
  * An unclosed `/**` runs to the end of the file or to the next comment's
- * `*\/`, swallowing that comment's opener.
+ * `*\/`, swallowing that comment's opener. Only an opener starting a later
+ * line counts, so a `/*` in a closed comment's text doesn't.
  */
 function needsCloser(
 	state: EditorState,
 	comment: BlockComment,
-	pos: number,
+	lineEnd: number,
 ): boolean {
-	return !comment.closed || state.sliceDoc(pos, comment.to).includes("/*");
+	if (!comment.closed) return true;
+	if (comment.to <= lineEnd) return false;
+	return /^[ \t]*\/\*/m.test(state.sliceDoc(lineEnd, comment.to));
 }
 
 function leadingWhitespace(text: string): string {

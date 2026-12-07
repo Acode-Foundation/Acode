@@ -70,8 +70,23 @@ describe("JSDoc Enter continuation", () => {
 		);
 	});
 
+	it("closes a `/**` typed right above another doc comment", () => {
+		expect(enter("/**|\n/** b */\nfunction b() {}")).toBe(
+			"/**\n * |\n */\n/** b */\nfunction b() {}",
+		);
+	});
+
 	it("does not add a closer to a closed comment", () => {
 		expect(enter("/**|\n * a\n */")).toBe("/**\n * |\n * a\n */");
+		expect(enter("/**|\n * Matches /* in text.\n */")).toBe(
+			"/**\n * |\n * Matches /* in text.\n */",
+		);
+		expect(enter("/**|\n  No stars, /* inline.\n */")).toBe(
+			"/**\n * |\n  No stars, /* inline.\n */",
+		);
+		expect(enter("/**| a */\nfunction a() {}\n/** b */")).toBe(
+			"/**\n * |a */\nfunction a() {}\n/** b */",
+		);
 	});
 
 	it("moves a same-line `*/` to its own line", () => {
