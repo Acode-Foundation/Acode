@@ -110,43 +110,43 @@ async function saveFile(
 		}
 	}
 
-	if (filename !== file.filename) {
-		file.filename = filename;
-	}
-
 	$text.textContent = strings.saving + "...";
 	file.isSaving = true;
 	let saved = false;
+	let docChangedDuringFormat = false;
 
 	try {
 		if (isSaveAs || newUrl) {
 			// if save as or new file
-			const fileUri = Url.join(newUrl, file.filename);
+			const fileUri = Url.join(newUrl, filename);
 			fileOnDevice = fsOperation(fileUri);
 
 			const exists = await fileOnDevice.exists();
 			if (!isCurrent()) return false;
+
+			await runFormatOnSave();
+			if (!isCurrent()) return false;
+
+			if (filename !== file.filename) {
+				file.filename = filename;
+			}
 			if (!exists) {
-				await fsOperation(newUrl).createFile(file.filename);
+				await fsOperation(newUrl).createFile(filename);
 			}
 			if (!isCurrent()) return false;
 
 			const openedFile = editorManager.getFile(fileUri, "uri");
-			if (openedFile) openedFile.uri = null;
+			if (openedFile && openedFile !== file) openedFile.uri = null;
 			file.uri = fileUri;
 			targetUri = fileUri;
 			recents.addFile(fileUri);
 
 			const folder = openFolder.find(newUrl);
 			if (folder) folder.reload();
-		}
-
-		if (!fileOnDevice) {
+		} else {
 			fileOnDevice = fsOperation(file.uri);
-		}
-		if (!fileOnDevice || !isCurrent()) return false;
+			if (!fileOnDevice || !isCurrent()) return false;
 
-		if (!isSaveAs && !isNewFile) {
 			const diskText = await fileOnDevice.readFile(encoding);
 			const source = Text.of(diskText.split(/\r\n?|\n/));
 			if (!isCurrent()) return false;
@@ -175,18 +175,8 @@ async function saveFile(
 				);
 				if (!overwrite || !isCurrent()) return false;
 			}
-		}
 
-		// The format command works on the active editor, so only format when the
-		// file being saved is the one shown (bulk saves cover background tabs).
-		if (appSettings.value.formatOnSave && editorManager.activeFile === file) {
-			const previousMarkChanged = file.markChanged;
-			file.markChanged = false;
-			try {
-				await acode.exec("format", false, { throwOnError: true });
-			} finally {
-				file.markChanged = previousMarkChanged;
-			}
+			await runFormatOnSave();
 			if (!isCurrent()) return false;
 		}
 
@@ -234,12 +224,44 @@ async function saveFile(
 		}, editorManager.TIMEOUT_VALUE + 100);
 		return true;
 	} catch (err) {
-		if (!automatic && isCurrent()) helpers.error(err);
+		if (!automatic && isCurrent() && !err?.alreadyReported) {
+			helpers.error(err);
+		}
 		return false;
 	} finally {
+		if (!saved && docChangedDuringFormat && file.tab === tab) {
+			file.markEdited?.({ exact: true });
+			file.scheduleCacheWrite?.();
+			editorManager.emit?.("file-content-changed", file);
+			editorManager.onupdate?.("file-changed");
+			editorManager.emit?.("update", "file-changed");
+		}
 		if (isCurrent()) {
 			if (!saved) file.isSaving = false;
 			resetText();
+		}
+	}
+
+	async function runFormatOnSave() {
+		// The format command works on the active editor, so only format when the
+		// file being saved is the one shown (bulk saves cover background tabs).
+		if (!appSettings.value.formatOnSave || editorManager.activeFile !== file) {
+			return;
+		}
+		const previousMarkChanged = file.markChanged;
+		const docBeforeFormat = file.session?.doc || null;
+		file.markChanged = false;
+		try {
+			await acode.exec("format", false, { throwOnError: true });
+		} finally {
+			file.markChanged = previousMarkChanged;
+			const docAfterFormat = file.session?.doc || null;
+			if (
+				docAfterFormat &&
+				(!docBeforeFormat || !docAfterFormat.eq(docBeforeFormat))
+			) {
+				docChangedDuringFormat = true;
+			}
 		}
 	}
 

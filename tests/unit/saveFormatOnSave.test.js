@@ -219,6 +219,130 @@ describe("formatOnSave (#2900)", () => {
 		expect(await pendingSwitchedTab).toBe(true);
 		expect(gotoLine).not.toHaveBeenCalled();
 	});
+
+	it("aborts save without writing or calling helpers.error when a registered formatter returns false", async () => {
+		const acodeCtx = createAcodeHarness({
+			commands: {
+				format: vi.fn((selectIfNull, options) =>
+					acodeCtx.acode.format(selectIfNull, options),
+				),
+			},
+		});
+		const file = createFile("a", "invalid js (");
+		acodeCtx.manager.activeFile = file;
+		acodeCtx.settings.value.formatter.javascript = "prettier-like";
+		acodeCtx.acode.registerFormatter(
+			"prettier-like",
+			["*"],
+			async () => false,
+			"Prettier",
+		);
+
+		expect(await acodeCtx.acode.format(false)).toBe(false);
+		await expect(
+			acodeCtx.acode.format(false, { throwOnError: true }),
+		).rejects.toMatchObject({ alreadyReported: true });
+
+		const saveCtx = createSaveHarness({
+			files: [file],
+			onExec: (key, selectIfNull, options) =>
+				acodeCtx.acode.exec(key, selectIfNull, options),
+		});
+
+		const saved = await saveCtx.saveFile(file);
+
+		expect(saved).toBe(false);
+		expect(saveCtx.writeFile).not.toHaveBeenCalled();
+		expect(file.markSaved).not.toHaveBeenCalled();
+		expect(saveCtx.error).not.toHaveBeenCalled();
+		expect(acodeCtx.error).not.toHaveBeenCalled();
+		expect(file.isSaving).toBe(false);
+	});
+
+	it("records recovery state when edits happen while async formatting runs and formatter fails", async () => {
+		const deferred = createDeferred();
+		const file = createFile("a", "initial");
+		const ctx = createSaveHarness({
+			files: [file],
+			onExec: async () => {
+				await deferred.promise;
+				return false;
+			},
+		});
+
+		const savePromise = ctx.saveFile(file);
+		await flushMicrotasks();
+
+		// User edits the document while async formatting is in flight
+		file.session.doc = Text.of(["edited while formatting"]);
+		deferred.reject(new Error("Formatter error"));
+
+		const result = await savePromise;
+
+		expect(result).toBe(false);
+		expect(ctx.writeFile).not.toHaveBeenCalled();
+		expect(file.markChanged).toBe(true);
+		expect(file.markEdited).toHaveBeenCalledWith({ exact: true });
+		expect(file.scheduleCacheWrite).toHaveBeenCalledTimes(1);
+		expect(ctx.manager.emit).toHaveBeenCalledWith("file-content-changed", file);
+		expect(ctx.manager.onupdate).toHaveBeenCalledWith("file-changed");
+		expect(ctx.manager.emit).toHaveBeenCalledWith("update", "file-changed");
+	});
+
+	it("leaves Save As filename, uri, and destination untouched when formatting fails", async () => {
+		const fileA = createFile("a", "const x = ;", {
+			filename: "a.js",
+			uri: "file:///a.js",
+		});
+		const fileB = createFile("renamed", "existing", {
+			filename: "renamed.js",
+			uri: "file:///renamed.js",
+		});
+		const ctx = createSaveHarness({
+			files: [fileA, fileB],
+			existsImpl: async () => false,
+			promptImpl: async () => "renamed.js",
+			onExec: async () => {
+				const err = new Error('Formatter "Prettier" failed');
+				err.alreadyReported = true;
+				throw err;
+			},
+		});
+
+		const result = await ctx.saveFile(fileA, true);
+
+		expect(result).toBe(false);
+		expect(ctx.createFile).not.toHaveBeenCalled();
+		expect(ctx.writeFile).not.toHaveBeenCalled();
+		expect(ctx.addFile).not.toHaveBeenCalled();
+		expect(fileA.uri).toBe("file:///a.js");
+		expect(fileA.filename).toBe("a.js");
+		expect(fileB.uri).toBe("file:///renamed.js");
+		expect(fileA.isSaving).toBe(false);
+	});
+
+	it("records formatted document in recovery state when writeFile fails after formatting succeeds", async () => {
+		const file = createFile("a", "unformatted");
+		const ctx = createSaveHarness({
+			files: [file],
+			onExec: async () => {
+				file.session.doc = Text.of(["formatted"]);
+				return true;
+			},
+			writeFileImpl: async () => {
+				throw new Error("Disk full");
+			},
+		});
+
+		const result = await ctx.saveFile(file);
+
+		expect(result).toBe(false);
+		expect(file.markSaved).not.toHaveBeenCalled();
+		expect(file.markEdited).toHaveBeenCalledWith({ exact: true });
+		expect(file.scheduleCacheWrite).toHaveBeenCalledTimes(1);
+		expect(ctx.error).toHaveBeenCalledTimes(1);
+		expect(file.isSaving).toBe(false);
+	});
 });
 
 function createDeferred() {
@@ -257,14 +381,24 @@ function createFile(id, content, overrides = {}) {
 		tab: { querySelector: () => textElement },
 		session: { doc: Text.of([content]) },
 		markSaved: vi.fn(),
+		markEdited: vi.fn(),
+		scheduleCacheWrite: vi.fn(),
 		refreshUnsavedState: vi.fn(),
 		adoptEol: vi.fn(),
 		...overrides,
 	};
 }
 
-function createSaveHarness({ files, onExec, existsImpl }) {
-	const writeFile = vi.fn(async () => true);
+function createSaveHarness({
+	files,
+	onExec,
+	existsImpl,
+	promptImpl,
+	writeFileImpl,
+}) {
+	const writeFile = vi.fn(writeFileImpl || (async () => true));
+	const createFile = vi.fn(async () => {});
+	const addFile = vi.fn();
 	const error = vi.fn();
 	const toast = vi.fn();
 	const manager = {
@@ -277,7 +411,7 @@ function createSaveHarness({ files, onExec, existsImpl }) {
 	};
 	const fsEntry = {
 		exists: existsImpl || (async () => true),
-		createFile: async () => {},
+		createFile,
 		readFile: async () =>
 			files[0].session.doc.sliceString(0, files[0].session.doc.length),
 		stat: async () => ({ modifiedDate: 100 }),
@@ -293,12 +427,12 @@ function createSaveHarness({ files, onExec, existsImpl }) {
 			"@codemirror/state": { Text },
 			"components/toast": toast,
 			"dialogs/confirm": async () => true,
-			"dialogs/prompt": async () => "renamed.js",
+			"dialogs/prompt": promptImpl || (async () => "renamed.js"),
 			"dialogs/select": async () => {},
 			"lib/recents": {
 				select: async () => ({ val: { url: "file:///" } }),
 				addFolder: vi.fn(),
-				addFile: vi.fn(),
+				addFile,
 			},
 			"pages/fileBrowser": {},
 			"utils/eol": { detectEol, getEolSeparator, normalizeEol },
@@ -324,7 +458,7 @@ function createSaveHarness({ files, onExec, existsImpl }) {
 			acode: { exec: onExec },
 		},
 	);
-	return { saveFile, manager, writeFile, error, toast };
+	return { saveFile, manager, writeFile, createFile, addFile, error, toast };
 }
 
 function createAcodeHarness({ commands = {} } = {}) {

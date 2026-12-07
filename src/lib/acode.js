@@ -885,7 +885,17 @@ class Acode {
 		}
 
 		try {
-			await formatter.format();
+			const formatted = await formatter.format();
+			if (formatted === false) {
+				if (options?.throwOnError) {
+					const error = /** @type {Error & { alreadyReported?: boolean }} */ (
+						new Error(`Formatter "${formatter.name || formatter.id}" failed`)
+					);
+					error.alreadyReported = true;
+					throw error;
+				}
+				return false;
+			}
 			return true;
 		} catch (error) {
 			if (options?.throwOnError) throw error;
