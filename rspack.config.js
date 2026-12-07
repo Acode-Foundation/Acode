@@ -218,7 +218,7 @@ module.exports = (env, options) => {
               },
             }),
           },
-          { from: 'src/res/logo.svg', to: 'logo.svg' },
+          { from: 'src/res/splash/*.svg', to: 'splash/[name][ext]' },
           { from: 'src/res/favicon.ico', to: 'favicon.ico' },
           { from: 'src/res/icons/*.svg', to: 'icons/[name][ext]' },
         ],
