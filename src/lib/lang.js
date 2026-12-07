@@ -212,6 +212,7 @@ const intlLocaleOverrides = {
 	"pu-in": "pa-IN",
 };
 const rtlLanguages = new Set(["ar", "fa", "he"]);
+const languageNameCollator = new Intl.Collator("en", { sensitivity: "base" });
 
 export function getIntlLocale(code) {
 	const normalizedCode = code?.toLowerCase();
@@ -240,10 +241,18 @@ export default {
 		const strings = await lang.strings();
 		window.strings = strings.default;
 	},
-	list: Object.keys(langMap).map((code) => [code, langMap[code].name]),
+	list: Object.keys(langMap)
+		.sort(compareLanguages)
+		.map((code) => [code, langMap[code].name]),
 	getName(code) {
 		code = code?.toLowerCase();
 		code = code in langMap ? code : "en-us";
 		return langMap[code].name;
 	},
 };
+
+function compareLanguages(a, b) {
+	if (a === "en-us") return -1;
+	if (b === "en-us") return 1;
+	return languageNameCollator.compare(langMap[a].name, langMap[b].name);
+}
