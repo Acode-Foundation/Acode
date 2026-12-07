@@ -12,6 +12,7 @@ import EditorFile from "lib/editorFile";
 import openFile from "lib/openFile";
 import openFolder from "lib/openFolder";
 import appSettings from "lib/settings";
+import platform from "lib/platform";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import TerminalComponent from "./terminal";
