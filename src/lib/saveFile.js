@@ -180,12 +180,14 @@ async function saveFile(
 		// The format command works on the active editor, so only format when the
 		// file being saved is the one shown (bulk saves cover background tabs).
 		if (appSettings.value.formatOnSave && editorManager.activeFile === file) {
+			const previousMarkChanged = file.markChanged;
 			file.markChanged = false;
 			try {
-				acode.exec("format", false);
+				await acode.exec("format", false, { throwOnError: true });
 			} finally {
-				file.markChanged = true;
+				file.markChanged = previousMarkChanged;
 			}
+			if (!isCurrent()) return false;
 		}
 
 		const savedDoc = file.session?.doc || null;

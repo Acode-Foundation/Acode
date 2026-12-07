@@ -582,9 +582,9 @@ class Acode {
 		return this.#modules[module.toLowerCase()];
 	}
 
-	exec(key, val) {
+	exec(key, ...args) {
 		if (key in commands) {
-			return commands[key](val);
+			return commands[key](...args);
 		}
 		return false;
 	}
@@ -847,7 +847,7 @@ class Acode {
 		appSettings.update(false);
 	}
 
-	async format(selectIfNull = true) {
+	async format(selectIfNull = true, options = {}) {
 		const file = editorManager.activeFile;
 		if (!file || file.type !== "editor") return false;
 
@@ -888,6 +888,7 @@ class Acode {
 			await formatter.format();
 			return true;
 		} catch (error) {
+			if (options?.throwOnError) throw error;
 			helpers.error(error);
 			return false;
 		}
