@@ -340,10 +340,15 @@ export const jsdocWrap: ParseWrapper = parseMixed((node, input) => {
 	if (node.name !== "BlockComment") return null;
 	// Every edit re-tokenizes the whole comment; leave huge ones plain.
 	if (node.to - node.from > MAX_COMMENT_LENGTH) return null;
-	// Like TypeScript, only `/**` not followed by `*` or `/` is JSDoc.
 	const head = input.read(node.from, Math.min(node.from + 4, node.to));
-	if (!head.startsWith("/**") || head[3] === "*" || head[3] === "/") {
-		return null;
-	}
+	if (!isJSDocOpener(head)) return null;
 	return { parser: jsdocParser };
 });
+
+/**
+ * Whether a block comment starting with `head` (its first four characters)
+ * is JSDoc: like TypeScript, only `/**` not followed by `*` or `/`.
+ */
+export function isJSDocOpener(head: string): boolean {
+	return head.startsWith("/**") && head[3] !== "*" && head[3] !== "/";
+}
