@@ -1,7 +1,7 @@
 import fsOperation from "fileSystem";
 import { parse } from "acorn";
 import { getDocText } from "cm/editorUtils";
-import { getFormatAsMode, getModeForPath } from "cm/modelist";
+import { getFormatAsMode, getMode, getModeForPath } from "cm/modelist";
 import toast from "components/toast";
 import appSettings from "lib/settings";
 import prettierPluginBabel from "prettier/plugins/babel";
@@ -84,10 +84,24 @@ export async function formatActiveFileWithPrettier(options = {}) {
 		options?.filename &&
 		options.filename !== file.filename
 	) {
-		try {
-			resolvedMode = getModeForPath(options.filename)?.name;
-		} catch (_) {
-			resolvedMode = null;
+		const extChanged =
+			typeof Url?.extname === "function" && typeof file.filename === "string"
+				? Url.extname(options.filename) !== Url.extname(file.filename)
+				: true;
+		if (!extChanged && file.currentMode) {
+			resolvedMode = file.currentMode;
+		} else {
+			try {
+				const associatedMode = helpers?.getAssociatedMode?.(options.filename);
+				const modeInfo =
+					(associatedMode && getMode?.(associatedMode)) ||
+					getModeForPath(options.filename);
+				resolvedMode =
+					modeInfo?.name ||
+					(associatedMode ? String(associatedMode).toLowerCase() : null);
+			} catch (_) {
+				resolvedMode = null;
+			}
 		}
 	}
 	const modeName = (resolvedMode || file.currentMode || "text").toLowerCase();

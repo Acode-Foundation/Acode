@@ -397,6 +397,97 @@ describe("formatOnSave (#2900)", () => {
 		expect(file.uri).toBe("file:///a.js");
 	});
 
+	it("Save As honors saved language associations when destination extension changes", async () => {
+		const file = createFile("a", "const n: number = 1;", {
+			filename: "untitled.txt",
+			currentMode: "text",
+			uri: "file:///untitled.txt",
+		});
+		const jsFormatterSpy = vi.fn(async () => true);
+		const tsFormatterSpy = vi.fn(async () => true);
+		const acodeCtx = createAcodeHarness({
+			getAssociatedMode: (name) =>
+				name.endsWith(".js") ? "typescript" : undefined,
+			getMode: (name) => (name ? { name } : null),
+			getModeForPath: (p) =>
+				p.endsWith(".js") ? { name: "javascript" } : { name: "text" },
+			commands: {
+				format: vi.fn((selectIfNull, options) =>
+					acodeCtx.acode.format(selectIfNull, options),
+				),
+			},
+		});
+		acodeCtx.manager.activeFile = file;
+		acodeCtx.settings.value.formatter = {
+			javascript: "js-fmt",
+			typescript: "ts-fmt",
+		};
+		acodeCtx.acode.registerFormatter("js-fmt", ["js"], jsFormatterSpy, "JS");
+		acodeCtx.acode.registerFormatter("ts-fmt", ["ts"], tsFormatterSpy, "TS");
+
+		const saveCtx = createSaveHarness({
+			files: [file],
+			existsImpl: async () => false,
+			promptImpl: async () => "app.js",
+			onExec: (key, selectIfNull, options) =>
+				acodeCtx.acode.exec(key, selectIfNull, options),
+		});
+
+		const result = await saveCtx.saveFile(file, true);
+
+		expect(result).toBe(true);
+		expect(tsFormatterSpy).toHaveBeenCalledWith({
+			filename: "app.js",
+			mode: "typescript",
+			uri: "file:///app.js",
+		});
+		expect(jsFormatterSpy).not.toHaveBeenCalled();
+	});
+
+	it("Save As preserves currentMode when destination extension is unchanged", async () => {
+		const file = createFile("a", "const n: number = 1;", {
+			filename: "a.js",
+			currentMode: "typescript",
+			uri: "file:///a.js",
+		});
+		const jsFormatterSpy = vi.fn(async () => true);
+		const tsFormatterSpy = vi.fn(async () => true);
+		const acodeCtx = createAcodeHarness({
+			getMode: (name) => (name ? { name } : null),
+			getModeForPath: () => ({ name: "javascript" }),
+			commands: {
+				format: vi.fn((selectIfNull, options) =>
+					acodeCtx.acode.format(selectIfNull, options),
+				),
+			},
+		});
+		acodeCtx.manager.activeFile = file;
+		acodeCtx.settings.value.formatter = {
+			javascript: "js-fmt",
+			typescript: "ts-fmt",
+		};
+		acodeCtx.acode.registerFormatter("js-fmt", ["js"], jsFormatterSpy, "JS");
+		acodeCtx.acode.registerFormatter("ts-fmt", ["ts"], tsFormatterSpy, "TS");
+
+		const saveCtx = createSaveHarness({
+			files: [file],
+			existsImpl: async () => false,
+			promptImpl: async () => "b.js",
+			onExec: (key, selectIfNull, options) =>
+				acodeCtx.acode.exec(key, selectIfNull, options),
+		});
+
+		const result = await saveCtx.saveFile(file, true);
+
+		expect(result).toBe(true);
+		expect(tsFormatterSpy).toHaveBeenCalledWith({
+			filename: "b.js",
+			mode: "typescript",
+			uri: "file:///b.js",
+		});
+		expect(jsFormatterSpy).not.toHaveBeenCalled();
+	});
+
 	it("formatActiveFileWithPrettier uses destination mode option over stale activeFile.currentMode", async () => {
 		const tsSource = "const value: number = 1;\n";
 		const file = createFile("a", tsSource, {
@@ -424,6 +515,7 @@ describe("formatOnSave (#2900)", () => {
 				},
 				"cm/modelist": {
 					getFormatAsMode: () => null,
+					getMode: (name) => (name ? { name } : null),
 					getModeForPath: (p) =>
 						p.endsWith(".ts") ? { name: "typescript" } : { name: "javascript" },
 				},
@@ -442,8 +534,18 @@ describe("formatOnSave (#2900)", () => {
 				),
 				"prettier/plugins/yaml": await import("prettier/plugins/yaml"),
 				"prettier/standalone": await import("prettier/standalone"),
-				"utils/helpers": { error: vi.fn() },
-				"utils/Url": { dirname: () => "file:///", join: (a, b) => `${a}${b}` },
+				"utils/helpers": {
+					error: vi.fn(),
+					getAssociatedMode: () => undefined,
+				},
+				"utils/Url": {
+					dirname: () => "file:///",
+					extname: (name) => {
+						const idx = name.lastIndexOf(".");
+						return idx > 0 ? name.slice(idx) : "";
+					},
+					join: (a, b) => `${a}${b}`,
+				},
 			},
 			{ editorManager: manager },
 		);
@@ -574,7 +676,12 @@ function createSaveHarness({
 	return { saveFile, manager, writeFile, createFile, addFile, error, toast };
 }
 
-function createAcodeHarness({ commands = {}, getModeForPath } = {}) {
+function createAcodeHarness({
+	commands = {},
+	getMode,
+	getModeForPath,
+	getAssociatedMode,
+} = {}) {
 	const error = vi.fn();
 	const toast = vi.fn();
 	const settings = {
@@ -634,7 +741,6 @@ function createAcodeHarness({ commands = {}, getModeForPath } = {}) {
 		"theme/list",
 		"utils/color",
 		"utils/keyboardEvent",
-		"utils/Url",
 		"./config",
 		"./quickToolsAdapter",
 		"./webview",
@@ -662,6 +768,7 @@ function createAcodeHarness({ commands = {}, getModeForPath } = {}) {
 			"cm/modelist": {
 				addMode: () => {},
 				getFormatAsMode: () => null,
+				getMode: getMode || ((name) => (name ? { name } : null)),
 				getModeForPath: getModeForPath || (() => ({ name: "text" })),
 				getModes: () => [],
 				getModesByName: () => ({}),
@@ -693,7 +800,17 @@ function createAcodeHarness({ commands = {}, getModeForPath } = {}) {
 				highlightLine: () => "",
 			},
 			"utils/encodings": { default: {}, decode: () => "", encode: () => "" },
-			"utils/helpers": { error, toInternalUri: (u) => u },
+			"utils/helpers": {
+				error,
+				getAssociatedMode: getAssociatedMode || (() => undefined),
+				toInternalUri: (u) => u,
+			},
+			"utils/Url": {
+				extname: (name = "") => {
+					const idx = name.lastIndexOf(".");
+					return idx > 0 ? name.slice(idx) : "";
+				},
+			},
 		},
 		{
 			editorManager: manager,

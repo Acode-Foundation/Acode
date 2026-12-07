@@ -23,6 +23,7 @@ import { registerLspFormatter } from "cm/lsp/formatter";
 import {
 	addMode,
 	getFormatAsMode,
+	getMode,
 	getModeForPath,
 	getModes,
 	getModesByName,
@@ -852,25 +853,36 @@ class Acode {
 		if (!file || file.type !== "editor") return false;
 
 		const targetFilename = options?.filename || file.filename;
+		const resolveModeForFilename = (name) => {
+			if (!name) return null;
+			try {
+				const associatedMode = helpers?.getAssociatedMode?.(name);
+				const modeInfo =
+					(associatedMode && getMode?.(associatedMode)) || getModeForPath(name);
+				return (
+					modeInfo?.name ||
+					(associatedMode ? String(associatedMode).toLowerCase() : null)
+				);
+			} catch (_) {
+				return null;
+			}
+		};
+		const extChanged =
+			options?.filename &&
+			typeof Url?.extname === "function" &&
+			typeof file.filename === "string"
+				? Url.extname(options.filename) !== Url.extname(file.filename)
+				: Boolean(options?.filename && options.filename !== file.filename);
 		let resolvedMode;
 		if (options?.filename && options.filename !== file.filename) {
-			try {
-				resolvedMode = getModeForPath(options.filename)?.name;
-			} catch (_) {
-				resolvedMode = null;
-			}
-			if (!resolvedMode) {
+			if (!extChanged && file.currentMode) {
 				resolvedMode = file.currentMode;
+			} else {
+				resolvedMode =
+					resolveModeForFilename(options.filename) || file.currentMode;
 			}
 		} else {
-			resolvedMode = file.currentMode;
-			if (!resolvedMode) {
-				try {
-					resolvedMode = getModeForPath(file.filename)?.name;
-				} catch (_) {
-					resolvedMode = null;
-				}
-			}
+			resolvedMode = file.currentMode || resolveModeForFilename(file.filename);
 		}
 		const modeName = resolvedMode || "text";
 		const formatterMap = appSettings.value.formatter || {};
