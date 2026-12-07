@@ -124,7 +124,7 @@ async function saveFile(
 			const exists = await fileOnDevice.exists();
 			if (!isCurrent()) return false;
 
-			await runFormatOnSave();
+			await runFormatOnSave({ filename, uri: fileUri });
 			if (!isCurrent()) return false;
 
 			if (filename !== file.filename) {
@@ -242,7 +242,7 @@ async function saveFile(
 		}
 	}
 
-	async function runFormatOnSave() {
+	async function runFormatOnSave(formatOptions = {}) {
 		// The format command works on the active editor, so only format when the
 		// file being saved is the one shown (bulk saves cover background tabs).
 		if (!appSettings.value.formatOnSave || editorManager.activeFile !== file) {
@@ -252,7 +252,10 @@ async function saveFile(
 		const docBeforeFormat = file.session?.doc || null;
 		file.markChanged = false;
 		try {
-			await acode.exec("format", false, { throwOnError: true });
+			await acode.exec("format", false, {
+				throwOnError: true,
+				...formatOptions,
+			});
 		} finally {
 			file.markChanged = previousMarkChanged;
 			const docAfterFormat = file.session?.doc || null;

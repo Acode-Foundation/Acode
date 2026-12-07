@@ -851,12 +851,25 @@ class Acode {
 		const file = editorManager.activeFile;
 		if (!file || file.type !== "editor") return false;
 
-		let resolvedMode = file.currentMode;
-		if (!resolvedMode) {
+		const targetFilename = options?.filename || file.filename;
+		let resolvedMode;
+		if (options?.filename && options.filename !== file.filename) {
 			try {
-				resolvedMode = getModeForPath(file.filename)?.name;
+				resolvedMode = getModeForPath(options.filename)?.name;
 			} catch (_) {
 				resolvedMode = null;
+			}
+			if (!resolvedMode) {
+				resolvedMode = file.currentMode;
+			}
+		} else {
+			resolvedMode = file.currentMode;
+			if (!resolvedMode) {
+				try {
+					resolvedMode = getModeForPath(file.filename)?.name;
+				} catch (_) {
+					resolvedMode = null;
+				}
 			}
 		}
 		const modeName = resolvedMode || "text";
@@ -885,7 +898,11 @@ class Acode {
 		}
 
 		try {
-			const formatted = await formatter.format();
+			const formatted = await formatter.format({
+				filename: targetFilename,
+				mode: modeName,
+				uri: options?.uri || file.uri,
+			});
 			if (formatted === false) {
 				if (options?.throwOnError) {
 					const error = /** @type {Error & { alreadyReported?: boolean }} */ (

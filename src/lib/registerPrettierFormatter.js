@@ -35,11 +35,11 @@ export function registerPrettierFormatter() {
 	acode.registerFormatter(
 		PRETTIER_ID,
 		SUPPORTED_EXTENSIONS,
-		async () => {
+		async (formatOptions) => {
 			const { formatActiveFileWithPrettier } = await import(
 				/* webpackChunkName: "prettierFormatter" */ "lib/prettierFormatter"
 			);
-			return formatActiveFileWithPrettier();
+			return formatActiveFileWithPrettier(formatOptions);
 		},
 		PRETTIER_NAME,
 	);

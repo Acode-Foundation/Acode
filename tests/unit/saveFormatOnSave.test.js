@@ -343,6 +343,119 @@ describe("formatOnSave (#2900)", () => {
 		expect(ctx.error).toHaveBeenCalledTimes(1);
 		expect(file.isSaving).toBe(false);
 	});
+
+	it("Save As resolves destination language mode and forwards destination metadata without mutating file before format", async () => {
+		const tsFormatterSpy = vi.fn(async () => false);
+		const jsFormatterSpy = vi.fn(async () => true);
+		const file = createFile("a", "const x: number = 1;", {
+			filename: "a.js",
+			currentMode: "javascript",
+			uri: "file:///a.js",
+		});
+		const acodeCtx = createAcodeHarness({
+			getModeForPath: (path) =>
+				path.endsWith(".ts") ? { name: "typescript" } : { name: "javascript" },
+			commands: {
+				format: vi.fn((selectIfNull, options) =>
+					acodeCtx.acode.format(selectIfNull, options),
+				),
+			},
+		});
+		acodeCtx.manager.activeFile = file;
+		acodeCtx.settings.value.formatter = {
+			javascript: "js-fmt",
+			typescript: "ts-fmt",
+		};
+		acodeCtx.acode.registerFormatter("js-fmt", ["js"], jsFormatterSpy, "JS");
+		acodeCtx.acode.registerFormatter("ts-fmt", ["ts"], tsFormatterSpy, "TS");
+
+		const execSpy = vi.fn((key, selectIfNull, options) =>
+			acodeCtx.acode.exec(key, selectIfNull, options),
+		);
+		const saveCtx = createSaveHarness({
+			files: [file],
+			existsImpl: async () => false,
+			promptImpl: async () => "a.ts",
+			onExec: execSpy,
+		});
+
+		const result = await saveCtx.saveFile(file, true);
+
+		expect(result).toBe(false);
+		expect(execSpy).toHaveBeenCalledWith("format", false, {
+			throwOnError: true,
+			filename: "a.ts",
+			uri: "file:///a.ts",
+		});
+		expect(tsFormatterSpy).toHaveBeenCalledWith({
+			filename: "a.ts",
+			mode: "typescript",
+			uri: "file:///a.ts",
+		});
+		expect(jsFormatterSpy).not.toHaveBeenCalled();
+		expect(file.filename).toBe("a.js");
+		expect(file.uri).toBe("file:///a.js");
+	});
+
+	it("formatActiveFileWithPrettier uses destination mode option over stale activeFile.currentMode", async () => {
+		const tsSource = "const value: number = 1;\n";
+		const file = createFile("a", tsSource, {
+			filename: "a.js",
+			currentMode: "javascript",
+			uri: "file:///a.js",
+		});
+		const dispatch = vi.fn();
+		const manager = {
+			activeFile: file,
+			editor: {
+				state: { doc: Text.of([tsSource]) },
+				dispatch,
+			},
+		};
+		const { formatActiveFileWithPrettier } = loadSourceModule(
+			"src/lib/prettierFormatter.js",
+			{
+				fileSystem: Object.assign(() => ({ exists: async () => false }), {
+					hasProvider: () => true,
+				}),
+				acorn: { parse: () => ({}) },
+				"cm/editorUtils": {
+					getDocText: (doc) => doc.sliceString(0, doc.length),
+				},
+				"cm/modelist": {
+					getFormatAsMode: () => null,
+					getModeForPath: (p) =>
+						p.endsWith(".ts") ? { name: "typescript" } : { name: "javascript" },
+				},
+				"components/toast": vi.fn(),
+				"lib/settings": {
+					value: { prettier: {}, softTab: true, tabSize: 2 },
+				},
+				"prettier/plugins/babel": await import("prettier/plugins/babel"),
+				"prettier/plugins/estree": await import("prettier/plugins/estree"),
+				"prettier/plugins/graphql": await import("prettier/plugins/graphql"),
+				"prettier/plugins/html": await import("prettier/plugins/html"),
+				"prettier/plugins/markdown": await import("prettier/plugins/markdown"),
+				"prettier/plugins/postcss": await import("prettier/plugins/postcss"),
+				"prettier/plugins/typescript": await import(
+					"prettier/plugins/typescript"
+				),
+				"prettier/plugins/yaml": await import("prettier/plugins/yaml"),
+				"prettier/standalone": await import("prettier/standalone"),
+				"utils/helpers": { error: vi.fn() },
+				"utils/Url": { dirname: () => "file:///", join: (a, b) => `${a}${b}` },
+			},
+			{ editorManager: manager },
+		);
+
+		const ok = await formatActiveFileWithPrettier({
+			filename: "a.ts",
+			mode: "typescript",
+			uri: "file:///a.ts",
+		});
+
+		expect(ok).toBe(true);
+	});
 });
 
 function createDeferred() {
@@ -461,7 +574,7 @@ function createSaveHarness({
 	return { saveFile, manager, writeFile, createFile, addFile, error, toast };
 }
 
-function createAcodeHarness({ commands = {} } = {}) {
+function createAcodeHarness({ commands = {}, getModeForPath } = {}) {
 	const error = vi.fn();
 	const toast = vi.fn();
 	const settings = {
@@ -549,7 +662,7 @@ function createAcodeHarness({ commands = {} } = {}) {
 			"cm/modelist": {
 				addMode: () => {},
 				getFormatAsMode: () => null,
-				getModeForPath: () => ({ name: "text" }),
+				getModeForPath: getModeForPath || (() => ({ name: "text" })),
 				getModes: () => [],
 				getModesByName: () => ({}),
 				removeMode: () => {},
