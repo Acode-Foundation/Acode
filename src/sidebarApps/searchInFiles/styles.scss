@@ -150,6 +150,10 @@
         box-sizing: border-box;
         margin: 0 !important;
         font-size: 0.85rem;
+
+        &::placeholder {
+          font-size: 0.75rem;
+        }
       }
     }
 

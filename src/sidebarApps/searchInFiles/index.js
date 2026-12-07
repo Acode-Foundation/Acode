@@ -307,14 +307,14 @@ export default [
 							ref={$exclude}
 							type="search"
 							name="exclude"
-							placeholder={`${strings["exclude files"]} (*.js)`}
+							placeholder={`${strings["exclude files"]}: *.js`}
 						/>
 						<input
 							value={store.include}
 							ref={$include}
 							type="search"
 							name="include"
-							placeholder={`${strings["include files"]} (*.js)`}
+							placeholder={`${strings["include files"]}: *.js`}
 						/>
 					</div>
 				</div>

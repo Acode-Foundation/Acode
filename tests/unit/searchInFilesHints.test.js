@@ -13,8 +13,8 @@ it("shows wildcard syntax examples in include and exclude placeholders", () => {
 	const exclude = container.querySelector('input[name="exclude"]');
 	const include = container.querySelector('input[name="include"]');
 
-	expect(exclude.placeholder).toBe(`${strings["exclude files"]} (*.js)`);
-	expect(include.placeholder).toBe(`${strings["include files"]} (*.js)`);
+	expect(exclude.placeholder).toBe(`${strings["exclude files"]}: *.js`);
+	expect(include.placeholder).toBe(`${strings["include files"]}: *.js`);
 });
 
 function renderSearchInFiles() {
