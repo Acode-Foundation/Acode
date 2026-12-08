@@ -130,10 +130,10 @@ static int move_and_symlink_path(Tracee *tracee, Reg sysarg, Reg link_target_sys
 		strcat(intermediate, name);
 	}
 
-	if (strlen(intermediate) + 10 >= PATH_MAX)
-		return -ENAMETOOLONG;
-
 	if (first_link) {
+		if (strlen(intermediate) + 10 > PATH_MAX)
+			return -ENAMETOOLONG;
+
 		/*Move the original content to the new path. */
 		do {
 			sprintf(new_intermediate, "%s%04d", intermediate, intermediate_suffix);
@@ -167,6 +167,8 @@ static int move_and_symlink_path(Tracee *tracee, Reg sysarg, Reg link_target_sys
 
 		link_count = atoi(final + strlen(final) - 4);
 		link_count++;
+		if (link_count > 9999)
+			return -EMLINK;
 
 		strncpy(new_final, final, strlen(final) - 4);
 		sprintf(new_final + strlen(final) - 4, "%04d", link_count);
