@@ -1,6 +1,6 @@
 export const MAX_16_BASE = "(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)";
 export const HUE_VALUE =
-	"(360(\\.0+)?|(3[0-5][0-9]|([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-9][0-9])(\\.\\d+)?)|(\\.\\d+))";
+	"(360(\\.0+)?|((3[0-5][0-9]|[0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-9][0-9])(\\.\\d+)?)|(\\.\\d+))";
 export const MAX_PERCENTAGE = "((100(\\.0+)?|[1-9]?[0-9](\\.\\d+)?|\\.\\d+)%)";
 export const MAX_ALPHA = `((0(\\.\\d+)?|1(\\.0+)?|\\.\\d+)|${MAX_PERCENTAGE})`;
 export const RGB_VALUE = `(\\s*${MAX_16_BASE}|${MAX_PERCENTAGE}\\s*)`;
@@ -246,36 +246,38 @@ export const colorRegex = {
 	},
 };
 
+const lineColorRegex = colorRegex.anyGlobal;
+
 /**
  * Select the color at current line and cursor position (CodeMirror)
+ * @param {import("@codemirror/state").EditorState} [state] Defaults to the active editor's state
  * @returns {{from:number,to:number}|null}
  */
-export function getColorRange() {
-	const { editor } = editorManager;
-
+export function getColorRange(state = editorManager.editor?.state) {
 	try {
-		const sel = editor.state.selection.main;
+		const sel = state.selection.main;
 		const from = sel.from;
 		const to = sel.to;
 
 		// If there is a selection, validate and return it
 		if (from !== to) {
-			const text = editor.state.doc.sliceString(from, to);
+			const text = state.doc.sliceString(from, to);
 			if (!isValidColor(text)) return null;
 			return { from, to };
 		}
 
 		// No selection: find color under cursor in the current line
 		const head = sel.head;
-		const line = editor.state.doc.lineAt(head);
+		const line = state.doc.lineAt(head);
 		const lineText = line.text;
 		const col = head - line.from;
 
-		const regex = colorRegex.anyGlobal;
 		let match;
+		lineColorRegex.lastIndex = 0;
 
-		while ((match = regex.exec(lineText))) {
+		while ((match = lineColorRegex.exec(lineText))) {
 			const startCol = match.index + match[1].length;
+			if (startCol > col) break;
 			const endCol = startCol + match[2].length;
 
 			if (col >= startCol && col <= endCol) {

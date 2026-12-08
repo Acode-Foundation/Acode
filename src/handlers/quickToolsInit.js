@@ -1,5 +1,6 @@
 import { redoDepth, undoDepth } from "@codemirror/commands";
 import { focusEditorIfEditable } from "cm/editorReadOnly";
+import CursorController from "components/cursorController";
 import quickTools from "components/quickTools";
 import { description } from "components/quickTools/items";
 import { hideTooltip, showTooltip } from "components/tooltip";
@@ -8,6 +9,7 @@ import { syncQuickToolsVisibility } from "lib/editorFile";
 import quickToolsAdapters from "lib/quickToolsAdapter";
 import { watchQuickToolsOverlays } from "lib/quickToolsOverlays";
 import appSettings from "lib/settings";
+import haptic from "utils/haptic";
 import actions, { cancelQuickToolsModifierInput, key } from "./quickTools";
 
 const CONTEXT_MENU_TIMEOUT = 500;
@@ -116,7 +118,7 @@ export default function init() {
 		e.preventDefault();
 		e.stopPropagation();
 		if (appSettings.value.vibrateOnTap) {
-			navigator.vibrate(config.VIBRATION_TIME);
+			haptic(config.VIBRATION_TIME);
 		}
 		actions("toggle");
 	});
@@ -171,6 +173,7 @@ export default function init() {
 	});
 
 	root.append($footer);
+	new CursorController().mount($footer);
 	if (appSettings.value.floatingButton) {
 		root.appendOuter($toggler);
 	}
@@ -413,7 +416,7 @@ function oncontextmenu(e) {
 	const { editor, activeFile } = editorManager;
 
 	if (isClickMode && appSettings.value.vibrateOnTap) {
-		navigator.vibrate(config.VIBRATION_TIME_LONG);
+		haptic(config.VIBRATION_TIME_LONG);
 		$el.classList.add("active");
 	}
 
@@ -448,7 +451,7 @@ function click($el) {
 	}, 300);
 
 	if (appSettings.value.vibrateOnTap) {
-		navigator.vibrate(config.VIBRATION_TIME);
+		haptic(config.VIBRATION_TIME);
 	}
 
 	const { action } = $el.dataset;

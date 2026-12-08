@@ -11,6 +11,7 @@ import fileIcons from "lib/fileIcons";
 import fonts from "lib/fonts";
 import lang from "lib/lang";
 import openFile from "lib/openFile";
+import platform from "lib/platform";
 import appSettings from "lib/settings";
 import FontManager from "pages/fontManager";
 import QuickToolsSettings from "pages/quickTools";
@@ -19,10 +20,15 @@ import helpers from "utils/helpers";
 import { isPlayStoreInstall } from "utils/installSource";
 import Url from "utils/Url";
 
+const CURSOR_CONTROLLER_SETTINGS = [
+	"cursorController",
+	"cursorControllerHaptics",
+];
+
 export default function otherSettings() {
 	const values = appSettings.value;
 	const title = strings["app settings"].capitalize();
-	const installedFromPlayStore = isPlayStoreInstall();
+	const canCheckForUpdates = platform.apkUpdates && !isPlayStoreInstall();
 	const appFontText = strings["app font"] || "App font";
 	const appFontInfo =
 		strings["settings-info-app-font-family"] ||
@@ -203,6 +209,20 @@ export default function otherSettings() {
 			category: categories.quickTools,
 		},
 		{
+			key: "cursorController",
+			text: strings["cursor controller"],
+			checkbox: values.cursorController,
+			info: strings["settings-info-app-cursor-controller"],
+			category: categories.quickTools,
+		},
+		{
+			key: "cursorControllerHaptics",
+			text: strings["cursor controller haptics"],
+			checkbox: values.cursorControllerHaptics,
+			info: strings["settings-info-app-cursor-controller-haptics"],
+			category: categories.quickTools,
+		},
+		{
 			key: "quickToolsSettings",
 			text: strings["shortcut buttons"],
 			info: strings["settings-info-app-quick-tools-settings"],
@@ -334,7 +354,7 @@ export default function otherSettings() {
 			info: strings["settings-info-app-check-files"],
 			category: categories.advanced,
 		},
-		...(!installedFromPlayStore
+		...(canCheckForUpdates
 			? [
 					{
 						key: "checkForAppUpdates",
@@ -379,13 +399,39 @@ export default function otherSettings() {
 		},
 	];
 
-	return settingsPage(title, items, callback, undefined, {
-		preserveOrder: true,
-		pageClassName: "detail-settings-page",
-		listClassName: "detail-settings-list",
-		infoAsDescription: true,
-		valueInTail: true,
-	});
+	for (const item of items) {
+		if (CURSOR_CONTROLLER_SETTINGS.includes(item.key)) {
+			item.disabled = !isCursorControllerSettingEnabled(item.key);
+		}
+	}
+
+	const page = settingsPage(
+		title,
+		items.filter((item) => platform.appExit || item.key !== "confirmOnExit"),
+		callback,
+		undefined,
+		{
+			preserveOrder: true,
+			pageClassName: "detail-settings-page",
+			listClassName: "detail-settings-list",
+			infoAsDescription: true,
+			valueInTail: true,
+		},
+	);
+
+	return page;
+
+	function isCursorControllerSettingEnabled(key) {
+		const { quickTools, cursorController } = appSettings.value;
+		if (!Number(quickTools)) return false;
+		return key !== "cursorControllerHaptics" || !!cursorController;
+	}
+
+	function updateCursorControllerSettings() {
+		for (const key of CURSOR_CONTROLLER_SETTINGS) {
+			page.setItemDisabled(key, !isCursorControllerSettingEnabled(key));
+		}
+	}
 
 	async function callback(key, value) {
 		switch (key) {
@@ -486,6 +532,7 @@ export default function otherSettings() {
 					helpers.error(error);
 					loader.destroy();
 				}
+				break;
 			}
 
 			case "rememberFiles":
@@ -552,5 +599,9 @@ export default function otherSettings() {
 		await appSettings.update({
 			[key]: value,
 		});
+		// The cursor knob sits on the Quick Tools rows, so it has nothing to show without them.
+		if (key === "quickTools" || key === "cursorController") {
+			updateCursorControllerSettings();
+		}
 	}
 }

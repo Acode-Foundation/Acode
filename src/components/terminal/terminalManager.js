@@ -11,6 +11,7 @@ import confirm from "dialogs/confirm";
 import EditorFile from "lib/editorFile";
 import openFile from "lib/openFile";
 import openFolder from "lib/openFolder";
+import platform from "lib/platform";
 import appSettings from "lib/settings";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
@@ -1225,6 +1226,12 @@ class TerminalManager {
 	 */
 	convertProotPath(prootPath) {
 		if (!prootPath) return prootPath;
+		if (platform.isIOS) {
+			if (/^\/(public|home|root)(\/|$)/.test(prootPath)) {
+				return `${Bridge.file.dataDirectory}public${prootPath.replace(/^\/(public|home|root)/, "")}`;
+			}
+			return `alpine://localhost${prootPath.split("/").map(encodeURIComponent).join("/")}`;
+		}
 
 		const packageName = window.BuildInfo?.packageName || "com.foxdebug.acode";
 		const dataDir = `/data/user/0/${packageName}`;

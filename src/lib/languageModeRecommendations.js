@@ -1,8 +1,10 @@
 import { getModeForPath } from "cm/modelist";
 import notificationManager from "lib/notificationManager";
+import { isBinaryFile } from "utils/binaryExtensions";
 import Path from "utils/Path";
 import Url from "utils/Url";
 import config from "./config";
+import fileTypeHandler from "./fileTypeHandler";
 
 let instance = null;
 
@@ -38,8 +40,13 @@ function hasPlainTextFallback(modeInfo, filename) {
 	return modeInfo?.name === "text" && !modeInfo.supportsFile(filename);
 }
 
+function hasBinaryFileHandler(filename) {
+	return isBinaryFile(filename) && !!fileTypeHandler.getFileHandler(filename);
+}
+
 export function shouldRecommendLanguageModeExtension(filename, modeInfo) {
 	if (!hasPlainTextFallback(modeInfo, filename)) return false;
+	if (hasBinaryFileHandler(filename)) return false;
 
 	const keyword = getLanguageModeRecommendationSearchKeyword(filename);
 	if (!keyword) return false;
@@ -89,10 +96,7 @@ class LanguageModeRecommendations {
 		return availability;
 	}
 
-	recommend(file, modeInfo) {
-		if (!file || file.type !== "editor") return;
-
-		const filename = file.filename || "";
+	recommend(filename, modeInfo) {
 		if (!shouldRecommendLanguageModeExtension(filename, modeInfo)) return;
 
 		const keyword = getLanguageModeRecommendationSearchKeyword(filename);
@@ -119,8 +123,9 @@ class LanguageModeRecommendations {
 
 	async showRecommendation(keyword, filename) {
 		const hasPlugins = await this.getPluginAvailability(keyword);
-		// If a plugin registered the mode while the lookup was pending, suppress
-		// this stale recommendation and leave the keyword eligible for future checks.
+		// If a plugin registered the mode or a file handler while the lookup was
+		// pending, suppress this stale recommendation and leave the keyword
+		// eligible for future checks.
 		if (
 			!shouldRecommendLanguageModeExtension(filename, getModeForPath(filename))
 		) {
@@ -165,6 +170,6 @@ function getLanguageModeRecommendations() {
 	return instance;
 }
 
-export default function recommendLanguageModeExtension(file, modeInfo) {
-	getLanguageModeRecommendations().recommend(file, modeInfo);
+export default function recommendLanguageModeExtension(filename, modeInfo) {
+	getLanguageModeRecommendations().recommend(filename, modeInfo);
 }

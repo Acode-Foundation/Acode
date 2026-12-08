@@ -1,5 +1,6 @@
 import fsOperation from "fileSystem";
 import { Text } from "@codemirror/state";
+import { getModeForPath } from "cm/modelist";
 import AudioPlayer from "components/audioPlayer";
 import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
@@ -11,9 +12,28 @@ import EditorFile from "./editorFile";
 import { promoteSessionPersistence } from "./fileSessionPersistence";
 import fileTypeHandler from "./fileTypeHandler";
 import recents from "./recents";
+import recommendModePlugin from "./recommendModePlugin";
 import appSettings from "./settings";
 
+/** Documents opened from other apps that only a plugin handler can show. */
+export const EXTERNAL_DOCUMENT_PATTERN =
+	/\.(pdf|docx|dotx|xlsx|xls|ods|pptx|ppsx|potx)$/i;
+
 let loadingFileCount = 0;
+
+/**
+ * Start importing the language a file will open in, while its text is
+ * read: the editor asks for it again when it shows the file, and finds it
+ * loaded instead of drawing the text without colors until it is.
+ */
+function preloadLanguageFor(filename) {
+	try {
+		const pending = getModeForPath(filename)?.getExtension()?.();
+		if (typeof pending?.catch === "function") pending.catch(() => {});
+	} catch (_) {
+		// The editor reports language errors when it applies the file.
+	}
+}
 
 /**
  * @typedef {object} FileOptions
@@ -126,6 +146,7 @@ export default async function openFile(file, options = {}) {
 		if (signal?.aborted) return;
 		const name = fileInfo.name || file.filename || uri;
 		const readOnly = fileInfo.canWrite === false;
+		if (text == null) preloadLanguageFor(name);
 		const createEditor = (isUnsaved, text, detectedEncoding) => {
 			if (signal?.aborted) return;
 			new EditorFile(name, {
@@ -148,8 +169,7 @@ export default async function openFile(file, options = {}) {
 		// Check for registered file handlers
 		const customHandler = fileTypeHandler.getFileHandler(name);
 		const needsDocumentHandler =
-			options.external &&
-			/\.(pdf|docx|dotx|xlsx|xls|ods|pptx|ppsx|potx)$/i.test(name);
+			options.external && EXTERNAL_DOCUMENT_PATTERN.test(name);
 		if (needsDocumentHandler && !customHandler) {
 			throw Object.assign(new Error("Document handler unavailable"), {
 				code: "DOCUMENT_HANDLER_UNAVAILABLE",
@@ -449,6 +469,15 @@ export default async function openFile(file, options = {}) {
 				audioPlayer.cleanup();
 			};
 			return;
+		}
+
+		// Files from other apps that fail to open already get a dialog that
+		// links to plugins.
+		if (
+			!options.external &&
+			(helpers.isBinary(name) || helpers.isBinary(uri))
+		) {
+			recommendModePlugin(name);
 		}
 
 		// Else open a new file

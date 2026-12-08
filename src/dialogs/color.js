@@ -1,200 +1,213 @@
+import "@simonwep/pickr/dist/themes/nano.min.css";
+import "./color.scss";
+import Pickr from "@simonwep/pickr";
 import actionStack from "lib/actionStack";
 import restoreTheme from "lib/restoreTheme";
-import Picker from "vanilla-picker";
+import colorSwatches from "./colorSwatches";
+import dismissKeyboard from "./dismissKeyboard";
+import formatColor from "./formatColor";
 
-let lastPicked = localStorage.__picker_last_picked || "#fff";
+const FORMATS = ["HEX", "RGB", "HSL"];
+let nextColorPickerId = 0;
 
 /**
  * Choose color
- * @param {string} defaultColor Default color
+ * @param {string} [defaultColor] Default color
  * @param {Function} [onhide] Callback function
  * @returns {Promise<string>}
  */
 function color(defaultColor, onhide) {
-	defaultColor = defaultColor || lastPicked;
-	let type = checkColorType(defaultColor) || "hex";
 	return new Promise((resolve, reject) => {
-		const colorModes = ["hsl", "hex", "rgb"];
-		let mode = colorModes.indexOf(type);
-		let color = null;
-
-		const parent = tag("div", {
-			className: "message color-picker",
+		const actionId = `color-picker-${++nextColorPickerId}`;
+		let isReady = false;
+		let isHidden = false;
+		let formatIndex = 0;
+		const swatches = colorSwatches({
+			getColor: getHexColor,
+			onSelect: selectColor,
 		});
+		const seedColor = normalizeSeed(defaultColor);
+		const representation = getRepresentation(
+			seedColor || swatches.lastRepresentation,
+		);
+		const $formatLabel = <span></span>;
+		const $pickerHost = <span></span>;
+		const $mask = <span className="mask" onclick={cancel}></span>;
+		const $box = (
+			<div className="prompt box color-picker">
+				<div className="title">
+					<span className="title-text">{strings["choose color"]}</span>
+					<button type="button" className="format-toggle" onclick={cycleFormat}>
+						{$formatLabel}
+						<span className="icon unfold_more"></span>
+					</button>
+				</div>
+				<div className="color-picker-body">{$pickerHost}</div>
+				<div className="button-container">
+					<button onclick={cancel}>{strings.cancel}</button>
+					<button onclick={confirm}>{strings.ok}</button>
+				</div>
+			</div>
+		);
 
-		const formatToggle = tag("span", {
-			className: "format-toggle",
-			onclick: function (e) {
-				e.preventDefault();
-				e.stopPropagation();
-				formatPopup.classList.toggle("visible");
+		const restoreFocus = dismissKeyboard();
+		document.body.append($box, $mask);
+
+		const pickr = Pickr.create({
+			el: $pickerHost,
+			theme: "nano",
+			inline: true,
+			useAsButton: true,
+			showAlways: true,
+			closeWithKey: "",
+			default: swatches.lastUsed || "#ffffff",
+			defaultRepresentation: representation,
+			components: {
+				preview: true,
+				opacity: true,
+				hue: true,
+				interaction: {
+					hex: true,
+					rgba: true,
+					hsla: true,
+					input: true,
+				},
 			},
-			children: [
-				tag("span", {
-					className: "format-toggle-text",
-					textContent: type.toUpperCase(),
-				}),
-				tag("span", {
-					className: "icon keyboard_arrow_down",
-				}),
-			],
-		});
-
-		const formatPopup = tag("div", {
-			className: "format-popup",
-			children: [
-				tag("div", {
-					className: "format-popup-backdrop",
-					onclick: function () {
-						formatPopup.classList.remove("visible");
-					},
-				}),
-				tag("div", {
-					className: "format-popup-body",
-					children: colorModes.map((m) =>
-						tag("span", {
-							className: `format-option${m === type ? " active" : ""}`,
-							textContent: m.toUpperCase(),
-							onclick: function () {
-								mode = colorModes.indexOf(m);
-								type = m;
-								formatToggle.get(".format-toggle-text").textContent =
-									m.toUpperCase();
-								formatPopup.querySelector(".active").classList.remove("active");
-								this.classList.add("active");
-								formatPopup.classList.remove("visible");
-								picker.setOptions({
-									color: color || defaultColor,
-									editorFormat: type,
-								});
-							},
-						}),
-					),
-				}),
-			],
-		});
-
-		const okBtn = tag("button", {
-			textContent: strings.ok,
-			onclick: function () {
-				hide();
-				lastPicked = color;
-				localStorage.__picker_last_picked = color;
-				resolve(color);
+			i18n: {
+				"btn:last-color": strings.reset,
+				"aria:input": strings["choose color"],
 			},
 		});
-		const cancelBtn = tag("button", {
-			textContent: strings.cancel,
-			onclick: function () {
-				hide();
-				reject(new Error("cancelled"));
-			},
-		});
-		const box = tag("div", {
-			className: "prompt box",
-			children: [
-				tag("div", {
-					className: "title",
-					children: [
-						tag("span", {
-							className: "title-text",
-							textContent: strings["choose color"],
-						}),
-						formatToggle,
-					],
-				}),
-				parent,
-				tag("div", {
-					className: "button-container",
-					children: [cancelBtn, okBtn],
-				}),
-			],
-		});
-		const mask = tag("span", {
-			className: "mask",
-			onclick: function () {
-				hide();
-				reject(new Error("cancelled"));
-			},
-		});
-		const picker = new Picker({
-			parent,
-			popup: false,
-			editor: true,
-			color: defaultColor,
-			onChange,
-			alpha: true,
-			editorFormat: type,
-		});
 
-		picker.show();
-		parent.append(formatPopup);
+		pickr.on("init", onInit).on("change", syncColor).on("cancel", syncColor);
 
 		actionStack.push({
-			id: "box",
-			action() {
-				hide();
-				reject(new Error("cancelled"));
-			},
+			id: actionId,
+			action: cancel,
 		});
-
-		document.body.append(box, mask);
 
 		restoreTheme(true);
 
-		function hideSelect() {
-			box.classList.add("hide");
-			restoreTheme();
-			setTimeout(() => {
-				document.body.removeChild(box);
-				document.body.removeChild(mask);
-				if (typeof onhide === "function") onhide();
-			}, 300);
+		function onInit() {
+			if (seedColor && pickr.setColor(seedColor)) {
+				pickr.setColorRepresentation(representation);
+			}
+			pickr.getRoot().interaction.result.after(swatches.$element);
+			isReady = true;
+			syncColor();
+		}
+
+		function syncColor() {
+			const typedFormatIndex = getFormatIndex();
+			if (typedFormatIndex < 0) {
+				pickr.setColorRepresentation(FORMATS[formatIndex]);
+			} else {
+				formatIndex = typedFormatIndex;
+			}
+
+			const [red, green, blue, alpha] = pickr.getColor().toRGBA();
+			const channels = [red, green, blue].map(Math.round).join(", ");
+			const { app, interaction } = pickr.getRoot();
+			app.style.setProperty("--opaque-color", `rgb(${channels})`);
+			app.style.setProperty("--current-color", `rgba(${channels}, ${alpha})`);
+			if (document.activeElement !== interaction.result) {
+				interaction.result.value = getFormattedColor();
+			}
+			$formatLabel.textContent = FORMATS[formatIndex];
+			swatches.update();
+		}
+
+		function getFormattedColor() {
+			return formatColor(pickr.getColor(), pickr.getColorRepresentation());
+		}
+
+		function getHexColor() {
+			return formatColor(pickr.getColor(), "HEX");
+		}
+
+		function cycleFormat() {
+			if (!isReady) return;
+			pickr.setColorRepresentation(FORMATS[(formatIndex + 1) % FORMATS.length]);
+			syncColor();
+		}
+
+		function getFormatIndex() {
+			const current = pickr.getColorRepresentation() || "";
+			return FORMATS.findIndex((format) => current.startsWith(format));
+		}
+
+		function selectColor(value) {
+			const representation = pickr.getColorRepresentation();
+			pickr.setColor(value, true);
+			pickr.setColorRepresentation(representation);
+			syncColor();
+		}
+
+		function confirm() {
+			if (!isReady || !hide()) return;
+			const value = getFormattedColor();
+			const hexColor = getHexColor();
+			const representation = pickr.getColorRepresentation();
+			resolve(value);
+			swatches.addRecent(hexColor, representation);
+		}
+
+		function cancel() {
+			if (!hide()) return;
+			reject(new Error("cancelled"));
 		}
 
 		function hide() {
-			actionStack.remove("box");
-			const height = box.clientHeight;
-			box.style.height = height + "px";
-			picker.destroy();
-			hideSelect();
-		}
-
-		function onChange(c) {
-			if (!c) return;
-
-			const alpha = c.rgba[3] < 1 ? true : false;
-			if (type === "hex") {
-				if (alpha) color = c.hex;
-				else color = c.hex.slice(0, -2);
-			} else if (type === "rgb") {
-				if (alpha) color = c.rgbaString;
-				else color = c.rgbString;
-			} else {
-				if (alpha) color = c.hslaString;
-				else color = c.hslString;
-			}
-
-			if (color) {
-				setTimeout(() => {
-					const $editor = box.get(".picker_editor");
-					if ($editor) $editor.style.backgroundColor = color;
-				}, 0);
-			}
+			if (isHidden) return false;
+			isHidden = true;
+			actionStack.remove(actionId);
+			$box.style.height = `${$box.clientHeight}px`;
+			$box.classList.add("hide");
+			restoreTheme();
+			setTimeout(() => {
+				endActiveDrag();
+				pickr.destroyAndRemove();
+				$box.remove();
+				$mask.remove();
+				restoreFocus();
+				if (typeof onhide === "function") onhide();
+			}, 300);
+			return true;
 		}
 	});
 }
 
 /**
- *
- * @param {string} color
- * @returns {'hex'|'rgb'|'hsl'}
+ * Pickr only detaches its document drag listeners when a drag ends, so a
+ * dialog closed mid-drag would leave them throwing after destroy
  */
-function checkColorType(color) {
-	if (color.startsWith("#")) return "hex";
-	if (color.startsWith("rgb")) return "rgb";
-	if (color.startsWith("hsl")) return "hsl";
-	return null;
+function endActiveDrag() {
+	document.dispatchEvent(new Event("mouseup"));
+	document.dispatchEvent(new Event("touchcancel"));
+}
+
+/**
+ * Pickr's parser rejects padding and reads leading-dot numbers like ".5%" as 5
+ * @param {unknown} value
+ * @returns {string}
+ */
+function normalizeSeed(value) {
+	if (typeof value !== "string") return "";
+	return value
+		.trim()
+		.replace(/(^|[^\d.])\.(?=\d)/g, (match, prefix) => `${prefix}0.`);
+}
+
+/**
+ * Accepts a color string or a stored Pickr representation such as "RGBA"
+ * @param {string} [value]
+ * @returns {"HEX"|"RGBA"|"HSLA"}
+ */
+function getRepresentation(value = "") {
+	const normalized = value.toLowerCase();
+	if (normalized.startsWith("rgb")) return "RGBA";
+	if (normalized.startsWith("hsl")) return "HSLA";
+	return "HEX";
 }
 
 export default color;

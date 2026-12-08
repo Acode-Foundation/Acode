@@ -18,16 +18,17 @@ import actions from "handlers/quickTools";
 import { openTabContextMenuOnRelease } from "handlers/tabContextMenu";
 import tag from "html-tag-js";
 import quickToolsAdapters from "lib/quickToolsAdapter";
-import mimeTypes from "mime-types";
 import { applyHighlightStyles } from "utils/codeHighlight";
+import { detectEol, normalizeEol } from "utils/eol";
+import haptic from "utils/haptic";
 import helpers from "utils/helpers";
-import Path from "utils/Path";
+import loadMimeTypes from "utils/mimeTypes";
 import { readRemoteFilePreview } from "utils/remoteFilePreview";
 import Url from "utils/Url";
 import config from "./config";
-import { isInitialPluginLoadComplete } from "./loadPlugins";
 import openFolder from "./openFolder";
-import run from "./run";
+import recommendModePlugin from "./recommendModePlugin";
+import runLazily from "./runLazily";
 import saveFile from "./saveFile";
 import appSettings from "./settings";
 
@@ -302,22 +303,6 @@ function createSessionProxy(state, file) {
 	});
 }
 
-function maybeRecommendLanguageModeExtension(file, modeInfo) {
-	if (appSettings.value.recommendExtensions === false) return;
-	if (!isInitialPluginLoadComplete()) return;
-	if (modeInfo?.name !== "text" || modeInfo.supportsFile(file.filename)) return;
-	if (helpers.isBinary(file.filename || file.uri)) return;
-
-	void import("./languageModeRecommendations").then(
-		({ default: recommend }) => {
-			recommend(file, modeInfo);
-		},
-		(error) => {
-			console.warn("Failed to load language mode recommendations.", error);
-		},
-	);
-}
-
 /**
  * @typedef {'run'|'save'|'change'|'focus'|'blur'|'close'|'rename'|'load'|'loadError'|'loadStart'|'loadEnd'|'changeMode'|'changeEncoding'|'changeReadOnly'} FileEvents
  */
@@ -348,6 +333,9 @@ function maybeRecommendLanguageModeExtension(file, modeInfo) {
  * @property {object} [pane] target editor pane
  * @property {boolean} [isPanePlaceholder] temporary empty tab for an empty pane
  * @property {boolean} [persistInSession] restore the tab in a future app session
+ * @property {'unix'|'windows'} [eol] current end-of-line style
+ * @property {'unix'|'windows'|null} [savedEol] end-of-line style last saved or loaded from disk
+ * @property {boolean} [eolOverridden] whether the current end-of-line style was explicitly selected
  * @property {boolean} [highlightStyles] adopt static CodeMirror highlight CSS into the custom tab shadow root
  */
 
@@ -408,11 +396,16 @@ export default class EditorFile {
 	 * @type {EditorState}
 	 */
 	#rawSession = null;
+	/** The mode's language loader `currentLanguageExtension` came from. */
+	#modeLoader = null;
 	/**
 	 * Encoding of the text e.g. 'gbk'
 	 * @type {string}
 	 */
 	encoding = appSettings.value.defaultFileEncoding;
+	#eol = "unix";
+	#savedEol = "unix";
+	#eolOverridden = false;
 	/**
 	 * Weather file is readonly
 	 * @type {boolean}
@@ -695,6 +688,20 @@ export default class EditorFile {
 			options?.diskMtime ?? options?.savedMtime,
 		);
 		this.hasDiskConflict = !!options?.hasDiskConflict;
+		this.#eol = normalizeEol(options?.eol ?? detectEol(options?.text));
+		if (options?.savedEol !== undefined) {
+			this.#savedEol =
+				options.savedEol === null ? null : normalizeEol(options.savedEol);
+		} else if (
+			options?.eol !== undefined ||
+			options?.text !== undefined ||
+			!options?.uri
+		) {
+			this.#savedEol = this.#eol;
+		} else {
+			this.#savedEol = null;
+		}
+		this.#eolOverridden = !!options?.eolOverridden;
 		this.#hasVersionMetadata =
 			options?.docVersion !== undefined ||
 			options?.savedVersion !== undefined ||
@@ -750,7 +757,7 @@ export default class EditorFile {
 				// the long press / right click ends.
 				this.#tab.oncontextmenu = (event) => {
 					if (appSettings.value.vibrateOnTap) {
-						navigator.vibrate(config.VIBRATION_TIME);
+						haptic(config.VIBRATION_TIME);
 					}
 					openTabContextMenuOnRelease(this, event);
 				};
@@ -776,7 +783,10 @@ export default class EditorFile {
 			this.#setupSession();
 		}
 
-		if (options?.render ?? true) this.render();
+		const render = options?.render ?? true;
+		// A shown file's language loads while its text is read, not after.
+		if (render && this.#type === "editor") this.preloadLanguage();
+		if (render) this.render();
 		if (this.loaded) void this.scheduleCacheWrite(0);
 	}
 
@@ -948,30 +958,39 @@ export default class EditorFile {
 	 * End of line
 	 */
 	get eol() {
-		const { doc } = this.session;
-		for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber++) {
-			if (doc.line(lineNumber).text.includes("\r")) return "windows";
-		}
-		return "unix";
+		return this.#eol;
+	}
+
+	get savedEol() {
+		return this.#savedEol;
+	}
+
+	adoptEol(value) {
+		value = normalizeEol(value);
+		this.#savedEol = value;
+		if (!this.#eolOverridden) this.#eol = value;
+		this.refreshUnsavedState();
+	}
+
+	get eolOverridden() {
+		return this.#eolOverridden;
 	}
 
 	/**
 	 * End of line
-	 * @param {'windows'|'unit'} value
+	 * @param {'windows'|'unix'} value
 	 */
 	set eol(value) {
 		if (this.type !== "editor") return;
-		if (this.eol === value) return;
-		let text = getDocText(this.session.doc);
+		value = normalizeEol(value);
+		if (this.eol === value && this.#savedEol !== null) return;
 
-		if (value === "windows") {
-			text = text.replace(/\n(?<!\r\n)/g, "\r\n");
-		} else {
-			text = text.replace(/\r/g, "");
-		}
-
-		// Update the document in the session
-		this.session.setValue(text);
+		this.#eolOverridden = true;
+		this.#eol = value;
+		this.refreshUnsavedState();
+		editorManager.onupdate("file-changed");
+		editorManager.emit("update", "file-changed");
+		editorManager.scheduleAutosave?.(this);
 	}
 
 	/**
@@ -1004,6 +1023,7 @@ export default class EditorFile {
 			this.savedVersion = this.docVersion;
 			this.hasDiskConflict = false;
 			this.#savedDoc = this.#rawSession?.doc || this.#savedDoc;
+			this.#savedEol = this.#eol;
 		}
 		this.#isUnsaved = value;
 
@@ -1082,16 +1102,22 @@ export default class EditorFile {
 	hasUnsavedChanges() {
 		if (this.type !== "editor") return false;
 		const currentDoc = this.#rawSession?.doc;
+		const eolChanged =
+			this.#savedEol === null
+				? this.#eolOverridden
+				: this.#eol !== this.#savedEol;
 		if (currentDoc && this.#savedDoc) {
 			return (
 				this.hasDiskConflict ||
 				this.deletedFile ||
+				eolChanged ||
 				!currentDoc.eq(this.#savedDoc)
 			);
 		}
 		return (
 			this.hasDiskConflict ||
 			this.deletedFile ||
+			eolChanged ||
 			this.docVersion !== this.savedVersion
 		);
 	}
@@ -1101,8 +1127,14 @@ export default class EditorFile {
 		return this.#isUnsaved;
 	}
 
-	markLoaded({ mtime, isUnsaved = false, savedDoc = null } = {}) {
+	markLoaded({ mtime, isUnsaved = false, savedDoc = null, eol } = {}) {
 		const normalizedMtime = helpers.normalizeMtime(mtime);
+		this.#eolOverridden = false;
+		if (eol !== undefined) {
+			this.#eol = normalizeEol(eol);
+			this.#savedEol = this.#eol;
+		}
+		if (this.#savedEol === null) this.#savedEol = this.#eol;
 		this.docVersion = isUnsaved ? 1 : 0;
 		this.savedVersion = isUnsaved ? 0 : this.docVersion;
 		this.cacheVersion = -1;
@@ -1130,8 +1162,9 @@ export default class EditorFile {
 		if (!this.#isUnsaved) this.isUnsaved = true;
 	}
 
-	markSaved({ mtime, savedDoc, savedVersion } = {}) {
+	markSaved({ mtime, savedDoc, savedVersion, eol } = {}) {
 		const normalizedMtime = helpers.normalizeMtime(mtime);
+		this.#eolOverridden = false;
 		this.savedVersion = Number.isFinite(savedVersion)
 			? savedVersion
 			: this.docVersion;
@@ -1140,6 +1173,7 @@ export default class EditorFile {
 		this.hasDiskConflict = false;
 		this.#hasVersionMetadata = true;
 		this.#savedDoc = savedDoc || this.#rawSession?.doc || null;
+		this.#savedEol = normalizeEol(eol ?? this.#eol);
 		this.isUnsaved = this.hasUnsavedChanges();
 	}
 
@@ -1504,6 +1538,45 @@ export default class EditorFile {
 	}
 
 	/**
+	 * Start loading the file's language before the editor needs it, while the
+	 * text of a file being opened or restored is read. The editor takes the
+	 * result synchronously if it's in by then, or waits for this load rather
+	 * than starting another (`__cmPreloadedLanguage`), so the text is drawn
+	 * with colors from its first frame, or as soon as the language is in. On
+	 * a slow phone the text was drawn without colors for up to a second.
+	 */
+	preloadLanguage() {
+		const loader = this.currentLanguageExtension;
+		const mode = this.currentMode;
+		if (typeof loader !== "function") return;
+		try {
+			const promise = loader();
+			if (typeof promise?.then !== "function") return;
+			this.__cmPreloadedLanguage = { loader, mode, promise, ext: null };
+			promise.then(
+				(ext) => {
+					if (
+						this.currentLanguageExtension === loader &&
+						this.currentMode === mode
+					)
+						this.__cmPreloadedLanguage = {
+							loader,
+							mode,
+							promise,
+							ext: ext || [],
+						};
+				},
+				() => {
+					if (this.__cmPreloadedLanguage?.promise === promise)
+						this.__cmPreloadedLanguage = null;
+				},
+			);
+		} catch (_) {
+			// The editor reports language errors when it applies the file.
+		}
+	}
+
+	/**
 	 * Sets syntax highlighting of the file.
 	 * @param {string} [mode]
 	 * @param {{ recommend?: boolean }} [options]
@@ -1514,13 +1587,7 @@ export default class EditorFile {
 		this.#emit("changemode", event);
 		if (event.defaultPrevented) return;
 
-		if (!mode) {
-			const ext = Path.extname(this.filename);
-			const modes = helpers.parseJSON(localStorage.modeassoc);
-			if (modes?.[ext]) {
-				mode = modes[ext];
-			}
-		}
+		if (!mode) mode = helpers.getAssociatedMode(this.filename);
 
 		let modeInfo = mode ? getMode(mode) : null;
 		if (!modeInfo) {
@@ -1528,13 +1595,21 @@ export default class EditorFile {
 		}
 		mode = modeInfo?.name || String(mode || "text").toLowerCase();
 
-		// Store mode info for later use when creating editor view
+		// Store mode info for later use when creating editor view. setMode runs
+		// again for every file once plugins load (one may claim the mode); when
+		// the mode and its loader didn't change, the loaded language is kept, or
+		// the editor would draw the file without it until it loads again.
+		const loader = modeInfo?.getExtension() || null;
+		const unchanged = mode === this.currentMode && loader === this.#modeLoader;
 		this.currentMode = mode;
-		this.currentLanguageExtension = modeInfo?.getExtension() || null;
-		this.__cmCachedLanguageExtension = null;
-		this.__cmCachedLanguageSignature = null;
+		if (!unchanged) {
+			this.#modeLoader = loader;
+			this.currentLanguageExtension = loader;
+			this.__cmCachedLanguageExtension = null;
+			this.__cmCachedLanguageSignature = null;
+		}
 		if (options.recommend !== false) {
-			maybeRecommendLanguageModeExtension(this, modeInfo);
+			recommendModePlugin(this.filename, modeInfo);
 		}
 
 		// sets file icon
@@ -1788,7 +1863,10 @@ export default class EditorFile {
 	async #fileAction(action, mimeType) {
 		try {
 			const uri = await this.#getShareableUri();
-			if (!mimeType) mimeType = mimeTypes.lookup(this.name) || "text/plain";
+			if (!mimeType) {
+				const mimeTypes = await loadMimeTypes();
+				mimeType = mimeTypes.lookup(this.name) || "text/plain";
+			}
 			system.fileAction(
 				uri,
 				this.filename,
@@ -1867,6 +1945,7 @@ export default class EditorFile {
 			if (!this.#tab) return;
 			let file = null;
 			let loadedMtime = this.savedMtime;
+			let loadedEol = null;
 			let savedDoc = null;
 
 			if (!cacheExists && isTransportFile) {
@@ -1903,6 +1982,7 @@ export default class EditorFile {
 					if (!this.#tab) return;
 					loadedMtime = helpers.getStatMtime(stat);
 					const diskValue = await file.readFile(this.encoding);
+					loadedEol = detectEol(diskValue);
 					savedDoc = EditorState.create({ doc: diskValue }).doc;
 					value = diskValue;
 				} else {
@@ -1926,7 +2006,12 @@ export default class EditorFile {
 				// Recovery data is the document, not a newly verified disk snapshot.
 				this.#savedDoc = isUnsaved ? null : this.#rawSession.doc;
 			} else {
-				this.markLoaded({ mtime: loadedMtime, isUnsaved, savedDoc });
+				this.markLoaded({
+					mtime: loadedMtime,
+					isUnsaved,
+					savedDoc,
+					eol: loadedEol ?? detectEol(value),
+				});
 			}
 			this.#loadOptions = null;
 			this.markChanged = true;
@@ -2028,7 +2113,7 @@ export default class EditorFile {
 		const event = createFileEvent(this);
 		this.#emit("run", event);
 		if (event.defaultPrevented) return;
-		run(false, appSettings.value.previewMode, file);
+		void runLazily(false, appSettings.value.previewMode, file);
 	}
 
 	#updateTab() {

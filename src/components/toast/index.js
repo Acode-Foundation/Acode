@@ -13,6 +13,10 @@ const toastQueue = [];
  */
 export default function toast(message, duration = 0, bgColor, color) {
 	const $oldToast = tag.get("#toast");
+	const isRepeat = [$oldToast, ...toastQueue].some(
+		($queued) => typeof message === "string" && $queued?.message === message,
+	);
+	if (isRepeat) return;
 	const $toast = (
 		<div
 			id="toast"
@@ -32,6 +36,7 @@ export default function toast(message, duration = 0, bgColor, color) {
 	);
 
 	Object.defineProperties($toast, {
+		message: { value: message },
 		hide: {
 			value() {
 				animate(

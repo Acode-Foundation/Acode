@@ -56,4 +56,19 @@
       @include mixins.icon-badge;
     }
   }
+
+  @media screen and (min-width: 1024px) {
+    [id^="row"] {
+      overflow-x: hidden;
+
+      .section {
+        min-width: 0;
+        flex: 1 1 0;
+
+        + .section {
+          border-left: solid 1px var(--border-color);
+        }
+      }
+    }
+  }
 }

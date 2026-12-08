@@ -2,6 +2,7 @@ import fsOperation from "fileSystem";
 import { Text } from "@codemirror/state";
 import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
+import { detectEol } from "utils/eol";
 import helpers from "utils/helpers";
 
 let checkFileEnabled = true;
@@ -100,9 +101,25 @@ export default async function checkFiles() {
 
 			if (file.isUnsaved) return;
 
+			const docVersion = file.docVersion;
+			const eol = file.eol;
+			const savedEol = file.savedEol;
+			const eolOverridden = file.eolOverridden;
+			const uri = file.uri;
 			const text = await fs.readFile(file.encoding);
-			if (!file.tab) return;
-			const diskDoc = Text.of(String(text ?? "").split("\n"));
+			if (
+				!file.tab ||
+				file.isUnsaved ||
+				file.uri !== uri ||
+				file.docVersion !== docVersion ||
+				file.eol !== eol ||
+				file.savedEol !== savedEol ||
+				file.eolOverridden !== eolOverridden
+			) {
+				return;
+			}
+			const diskEol = detectEol(text);
+			const diskDoc = Text.of(String(text ?? "").split(/\r\n?|\n/));
 			const currentDoc = file.session?.doc;
 
 			if (!currentDoc?.eq?.(diskDoc)) {
@@ -120,7 +137,7 @@ export default async function checkFiles() {
 					file.markChanged = false;
 					try {
 						file.session.setValue(text);
-						file.markLoaded({ mtime });
+						file.markLoaded({ mtime, eol: diskEol });
 					} finally {
 						file.markChanged = true;
 					}
@@ -129,8 +146,8 @@ export default async function checkFiles() {
 				} catch (error) {
 					// ignore
 				}
-			} else if (mtime != null && file.hasVersionMetadata) {
-				file.markLoaded({ mtime });
+			} else if (file.hasVersionMetadata) {
+				file.markLoaded({ mtime, eol: diskEol });
 			}
 		}
 	}

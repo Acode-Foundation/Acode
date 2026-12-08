@@ -29,15 +29,17 @@ export default function Sponsors() {
 
 	page.body = (
 		<div id="sponsors-page">
-			<div className="cta-section">
-				<p class="cta-text">
-					Join our community of supporters and help shape the future of mobile
-					development
-				</p>
-				<button class="cta-button" onclick={() => Sponsor(render)}>
-					Become a Sponsor <span className="icon favorite"></span>
-				</button>
-			</div>
+			{helpers.isIapAvailable() && (
+				<div className="cta-section">
+					<p class="cta-text">
+						Join our community of supporters and help shape the future of mobile
+						development
+					</p>
+					<button class="cta-button" onclick={() => Sponsor(render)}>
+						Become a Sponsor <span className="icon favorite"></span>
+					</button>
+				</div>
+			)}
 			<div className="sponsors-container">
 				<h2>Acode's Sponsors</h2>
 				<div className="sponsors-list" onclick={handleLinkClick}>

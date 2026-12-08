@@ -167,6 +167,11 @@ body {
   }
 }
 
+html,
+body {
+  overscroll-behavior: none;
+}
+
 wc-page {
   position: fixed !important;
   top: 0;
@@ -174,6 +179,7 @@ wc-page {
   transform: rotate(0) translate3d(0, 0, 0);
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: none;
   background-color: rgb(255, 255, 255);
   background-color: var(--secondary-color);
   z-index: 108;
@@ -377,7 +383,7 @@ wc-page {
     z-index: 98;
     background-color: rgb(153, 153, 255);
     background-color: var(--primary-color);
-    padding: 0 1px;
+    padding: 0 calc(1px + var(--safe-area-right)) 0 calc(1px + var(--safe-area-left));
     box-sizing: border-box;
     box-shadow: 0 -2px 4px rgba(0, 0, 0, 0.2);
     box-shadow: 0 -2px 4px var(--box-shadow-color);

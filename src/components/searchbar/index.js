@@ -20,6 +20,8 @@ function searchBar(
 ) {
 	let hideOnBlur = true;
 	let timeout = null;
+	let closed = false;
+	const searchClones = new Map();
 	const $searchInput = Ref();
 	/**@type {HTMLDivElement} */
 	const $container = (
@@ -30,7 +32,12 @@ function searchBar(
 				placeholder={strings.search}
 				enterKeyHint="go"
 			/>
-			<span className="icon clearclose" onclick={hide}></span>
+			<button
+				type="button"
+				className="icon clearclose"
+				aria-label={strings.close}
+				onclick={hide}
+			/>
 		</div>
 	);
 
@@ -56,9 +63,17 @@ function searchBar(
 	});
 
 	function hide() {
+		if (closed) return;
+		closed = true;
+		clearTimeout(timeout);
 		actionStack.remove("searchbar");
-		if (typeof onhideCb === "function") onhideCb();
+		try {
+			if (typeof onhideCb === "function") onhideCb();
+		} catch (error) {
+			console.error("Search close callback failed:", error);
+		}
 
+		releaseSearchClones();
 		$list.content = children;
 		$container.classList.add("hide");
 		setTimeout(() => {
@@ -75,6 +90,7 @@ function searchBar(
 	 * @this {HTMLInputElement}
 	 */
 	async function searchNow() {
+		if (closed) return;
 		const val = $searchInput.value.toLowerCase();
 
 		if (!val) {
@@ -100,6 +116,7 @@ function searchBar(
 			result = filterList(val);
 		}
 
+		if (closed) return;
 		$list.textContent = "";
 		$list.append(...(cloneResults ? buildSearchContent(result, val) : result));
 	}
@@ -123,6 +140,7 @@ function searchBar(
 	 * @returns {HTMLElement[]}
 	 */
 	function buildSearchContent(result, val) {
+		releaseSearchClones();
 		if (!val || !result.length) return result;
 
 		const groupedSections = [];
@@ -191,6 +209,10 @@ function searchBar(
 	 */
 	function cloneSearchItem($item) {
 		const $clone = $item.cloneNode(true);
+		$item.addEventListener("settings-item-state-change", syncState);
+		searchClones.set($clone, () =>
+			$item.removeEventListener("settings-item-state-change", syncState),
+		);
 		syncCheckboxState($clone, $item);
 		$clone.addEventListener("click", (event) => {
 			// The clone is only a proxy for the backing settings item. In
@@ -210,6 +232,22 @@ function searchBar(
 			$item.click();
 		});
 		return $clone;
+
+		function syncState() {
+			$clone.className = $item.className;
+			$clone.hidden = $item.hidden;
+			for (const name of ["aria-hidden", "aria-disabled"]) {
+				$clone.setAttribute(name, $item.getAttribute(name));
+			}
+		}
+	}
+
+	/**
+	 * Stop following the backing items of the previous results.
+	 */
+	function releaseSearchClones() {
+		for (const release of searchClones.values()) release();
+		searchClones.clear();
 	}
 
 	/**

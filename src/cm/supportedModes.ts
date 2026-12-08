@@ -264,6 +264,8 @@ for (const lang of languages as readonly LanguageDescription[]) {
 			filenames.push("Cargo.lock", "poetry.lock");
 		} else if (normalizedName === "protobuf" || modeId === "protobuf") {
 			langExtensions.push("pb");
+		} else if (normalizedName === "html") {
+			langExtensions.push("xhtml", "xht");
 		}
 
 		const parts: string[] = [];
