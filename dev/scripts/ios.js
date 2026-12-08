@@ -1,6 +1,6 @@
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { getAppConfig } = require("../config");
+const { getAppConfig, getRequestedMode } = require("../config");
 const { sync } = require("../sync");
 const { prepareAds } = require("./iosAds");
 const root = path.resolve(__dirname, "../..");
@@ -34,7 +34,7 @@ function parseOptions(args) {
 		);
 	return {
 		...getAppConfig("ios"),
-		mode: args.some((arg) => ["p", "prod"].includes(arg)) ? "Release" : "Debug",
+		mode: getRequestedMode(args) === "prod" ? "Release" : "Debug",
 		action: args.includes("test") ? "test" : "build",
 		skipWeb: args.includes("--skip-web"),
 		skipTests: args.filter((arg) => arg.startsWith("-skip-testing:")),

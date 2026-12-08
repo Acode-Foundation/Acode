@@ -402,7 +402,7 @@ Release signing still reads the ignored `build.json` and keystore. Rspack compil
 
 The familiar APK/AAB paths remain available under `platforms/android/app/build/outputs/apk/{debug,release}` and `outputs/bundle/release`.
 
-`node dev/storage_manager.mjs y` or `n` toggles all-files access in the tracked Android manifest for the next build. Build scripts read package identity without rewriting it or reinstalling plugins.
+All-files access is declared permanently in the F-Droid flavor manifest. The `dev/storage_manager.mjs` script is a no-op kept for compatibility. Build scripts read package identity without rewriting it or reinstalling plugins.
 
 ## 📝 Contribution Guidelines
 

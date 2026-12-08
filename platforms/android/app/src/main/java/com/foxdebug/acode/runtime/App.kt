@@ -51,8 +51,8 @@ class Host(val activity: BaseWebActivity) {
     val context: Context
         get() = activity
 
-    val threadPool: ExecutorService?
-        get() = RuntimeBaseApplication.instance!!.threadPool
+    val threadPool: ExecutorService
+        get() = RuntimeBaseApplication.threadPool
 
     fun hasPermission(permission: String): Boolean {
         return (ActivityCompat.checkSelfPermission(activity, permission) ==

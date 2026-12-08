@@ -191,7 +191,7 @@ function setup() {
 			"utils/eol": { detectEol, getEolSeparator, normalizeEol },
 			"utils/helpers": helpers,
 			"./config": { DEFAULT_FILE_SESSION: "default" },
-			"./loadPlugins": { isInitialPluginLoadComplete: () => false },
+			"./recommendModePlugin": vi.fn(),
 			"./settings": settings,
 			"./saveFile": saveFile,
 		},

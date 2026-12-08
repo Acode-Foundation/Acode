@@ -38,6 +38,7 @@ const PLUGIN_LOAD_TIMEOUT = 15000;
 const PLUGIN_DISABLE_TIMEOUT = 60000;
 let pluginDisabledUpdateQueue = Promise.resolve();
 let initialPluginLoadComplete = false;
+const initialPluginLoadWaiters = [];
 /** Plugins still loading in the background after PLUGIN_LOAD_TIMEOUT. */
 const SLOW_PLUGIN_LOADS = new Set();
 let handlerHistoryPending = false;
@@ -126,12 +127,18 @@ export default async function loadPlugins(loadOnlyTheme = false) {
 	} finally {
 		if (!loadOnlyTheme) {
 			initialPluginLoadComplete = true;
+			for (const resolve of initialPluginLoadWaiters.splice(0)) resolve();
 		}
 	}
 }
 
 export function isInitialPluginLoadComplete() {
 	return initialPluginLoadComplete;
+}
+
+export function waitForInitialPluginLoad() {
+	if (initialPluginLoadComplete) return Promise.resolve();
+	return new Promise((resolve) => initialPluginLoadWaiters.push(resolve));
 }
 
 export async function loadPluginWithTimeout(pluginId, justInstalled = false) {

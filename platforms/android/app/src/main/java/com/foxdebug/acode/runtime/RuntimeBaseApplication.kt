@@ -1,38 +1,23 @@
 package com.foxdebug.acode.runtime
 
 import android.app.Application
-import kotlinx.coroutines.CoroutineScope
+import com.foxdebug.acode.settings.AppPreferences
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 open class RuntimeBaseApplication : Application() {
-    private var executorService: ExecutorService? = null
-    private var executorServiceSingle: ExecutorService? = null
-
     override fun onCreate() {
         super.onCreate()
-        instance = this
-        executorService = Executors.newCachedThreadPool()
-        executorServiceSingle = Executors.newSingleThreadExecutor()
-    }
-
-    @Deprecated(message = "Directly using System threads or threadPools is not reccomended", replaceWith = ReplaceWith("Coroutines"))
-    val threadPool: ExecutorService?
-        get() = executorService
-
-    @Deprecated(message = "Directly using System threads or threadPools is not reccomended", replaceWith = ReplaceWith("Coroutines"))
-    val threadPoolSingle: ExecutorService?
-        get() = executorServiceSingle
-
-    override fun onTerminate() {
-        executorService!!.shutdownNow()
-        executorServiceSingle!!.shutdownNow()
-        super.onTerminate()
+        AppPreferences.initialize(this)
     }
 
     companion object {
+        @Deprecated(message = "Directly using System threads or threadPools is not reccomended", replaceWith = ReplaceWith("Coroutines"))
         @JvmStatic
-        var instance: RuntimeBaseApplication? = null
-            private set
+        val threadPool: ExecutorService by lazy { Executors.newCachedThreadPool() }
+
+        @Deprecated(message = "Directly using System threads or threadPools is not reccomended", replaceWith = ReplaceWith("Coroutines"))
+        @JvmStatic
+        val threadPoolSingle: ExecutorService by lazy { Executors.newSingleThreadExecutor() }
     }
 }
