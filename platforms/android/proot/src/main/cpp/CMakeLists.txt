@@ -74,7 +74,7 @@ set(BUILD_H_CONTENT "${BUILD_H_CONTENT}${HAVE_PROCESS_VM_STR}\n")
 set(BUILD_H_CONTENT "${BUILD_H_CONTENT}${HAVE_SECCOMP_FILTER_STR}\n")
 set(BUILD_H_CONTENT "${BUILD_H_CONTENT}#endif /* BUILD_H */\n")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/build.h "${BUILD_H_CONTENT}")
-include_directories(${CMAKE_CURRENT_BINARY_DIR})
+include_directories(BEFORE ${CMAKE_CURRENT_BINARY_DIR})
 
 # Architecture-specific info from arch.h
 function(get_arch_define DEFINE_NAME VAR_NAME EXTRA_CFLAGS)
