@@ -24,7 +24,7 @@ Thank you for your interest in contributing to Acode! This guide will help you g
    npm run build -- dev apk
    ```
 
-   > Use any package manager (pnpm, bun, npm, yarn, etc.)
+   If Gradle reports missing native tools, install the [Android SDK packages](#android-sdk-packages) in the container.
 
 ### Option 2: Docker CLI (For Any Editor)
 
@@ -83,7 +83,9 @@ If you prefer not to use Docker at all:
 | **Node.js** | 24 LTS |
 | **npm** | Included with Node.js |
 | **Java JDK** | 26 (any vendor) |
-| **Android SDK** | API 37 | 
+| **Android SDK** | API 37, Build Tools 36.0.0 |
+| **Android NDK** | 28.2.13676358 |
+| **CMake** | 3.22.1 |
 | **Gradle** | 9.8.0-rc-3 (included wrapper) |
 
 ### Environment Setup
@@ -106,6 +108,15 @@ Set `JAVA_HOME` to any JDK 26 installation and add `$JAVA_HOME/bin` to `PATH`. T
 
 The wrapper pins and verifies the Gradle 9.8.0-rc-3 distribution. Java and Kotlin still emit Java 21 bytecode for Android compatibility; the build itself runs on Java 26.
 
+### Android SDK packages
+
+Install the SDK command-line tools first, then accept the licenses and install the build packages. The NDK and CMake are used to compile [PRoot](platforms/android/proot/README.md) for every Android variant.
+
+```bash
+sdkmanager --licenses
+sdkmanager 'platform-tools' 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+```
+
 ### Build Steps
 
 Web sources follow the Proteus layout: `src/index.html` is the entry HTML and
@@ -126,11 +137,25 @@ npm ci
 npm run build -- dev apk
 ```
 
-The APK will be at: `platforms/android/app/build/outputs/apk/<edition>/debug/app-<edition>-debug.apk`
+The build script copies the debug APK to
+`platforms/android/app/build/outputs/apk/debug/app-debug.apk` and prints its path.
+The original Gradle output is under `app/build/outputs/apk/<variant>/debug/`,
+where `<variant>` combines edition and distribution, such as `paidStore` or
+`paidFdroid`. Release artifacts from the script go under `app/build/outputs/apk/release/`
+or `app/build/outputs/bundle/release/` within `platforms/android`.
 
 ## iOS development
 
-Use macOS with Xcode 26 and an installed iOS simulator runtime, plus Node.js 24.
+Use an Apple Silicon Mac with Xcode 26, an installed iOS simulator runtime and
+Node.js 24. Install the tools used to build the vendored Alpine runtime:
+
+```bash
+brew install meson ninja llvm lld
+```
+
+See the [Alpine runtime notes](platforms/ios/Alpine/README.md) for build details,
+compatibility limits and terminal integration tests.
+
 Copy `platforms/ios/Config.xcconfig.example` to `platforms/ios/Config.xcconfig`
 once on a new checkout. This ignored file is only for local signing settings such
 as `DEVELOPMENT_TEAM`; leave the team empty for simulator builds. Version, build
@@ -138,15 +163,17 @@ number, display name and bundle ID are synced from `package.json` into the Xcode
 project by `dev/sync.js`; keep the icon and other public build settings in the
 Xcode project.
 Keep `runner/PrivacyInfo.xcprivacy` aligned with native API use: it declares file
-metadata, app-local preferences and elapsed-time measurements. Both targets
-also declare the local capacity checks used by filesystem requests (`E174.1`).
-They include this resource automatically through the template's synchronized folder.
+metadata, app-local preferences, elapsed-time measurements and the local capacity
+checks used by filesystem requests (`E174.1`). The `runner` target includes this
+resource automatically through its synchronized folder.
 Check the built app's root manifest when changing target resource membership.
-Use iOS 18.6 or 26.2 for StoreKit integration tests. iOS 26.3–26.5 has a
+Use an iOS 18.6 simulator for the StoreKit and alternate-icon integration tests.
+Alternate-icon changes have failed on iOS 26.2 simulators, and iOS 26.3–26.5 has a
 [StoreKitTest configuration regression](https://developer.apple.com/forums/thread/826971)
-in command-line runs; CI selects an unaffected installed runtime.
-Android SDK and Java are not needed for an iOS-only build. Install Java to run the
-complete shared test suite, which also checks Android build configuration.
+in command-line runs. The [Native Tests workflow](.github/workflows/native-tests.yml)
+uses iOS 18.6 and excludes specific cases that fail on hosted runners. Local test
+runs include those cases by default.
+Install a JDK and Clang to include the native checks in the shared unit test suite.
 
 ```bash
 npm ci
@@ -170,6 +197,9 @@ npm start -- ios --target=<simulator-UUID>
 npm run dev:ios -- --target=<simulator-UUID>
 npm run test:ios -- --target=<simulator-UUID>
 ```
+
+Run Alpine terminal integration tests on a dedicated simulator. They install
+packages from Alpine and npm repositories and restore the terminal filesystem.
 
 For the SSH/SFTP and FTP/FTPS integration tests, run the same simulator command inside the
 local fixture. It uses disposable keys, TLS certificates and files, binds only to loopback, and
@@ -213,7 +243,7 @@ Filename prompts keep corrections and suggestions disabled on iOS even in normal
 keyboard mode; retain ordinary text defaults and explicit capitalization options.
 On iPad, multitasking can prevent programmatic rotation. A rejected orientation
 request must leave fullscreen usable and clear the temporary orientation policy.
-CI reuses each edition's built tests for focused iPad startup, file-picker, sharing,
+CI reuses the `runner` build for focused iPad startup, file-picker, sharing,
 Safari, preview and native UI checks. An iPad UUID also works with `test:ios` above.
 
 `PreviewTransferTests` verifies pending-download cancellation, restoring the editor
@@ -243,6 +273,8 @@ implementation. Version, build number and display name are synced from
 `package.json` by `dev/sync.js`. Simulator builds use ad-hoc signing so Keychain
 services work without a distribution certificate.
 
+### iOS advertising
+
 The target includes `platforms/ios/ads`, Google Mobile Ads/UMP and advertising
 metadata. `ads.json` supplies ad-unit IDs through the web build configuration;
 `dev/scripts/iosAds.js` separately writes the app ID and advertising metadata into
@@ -263,6 +295,8 @@ concurrent lookups share one request. Debug/simulator selection comes from
 the build configuration and SDK test-device behavior. Simulator tests do not
 establish TestFlight/App Review environment selection or production ad fill.
 
+### iOS app integration
+
 The icon picker uses UIKit alternate icons and the existing reward/Pro gates.
 `runner.icon` and the fifteen alternate app-icon sets use Acode's existing
 `src/res/icons` artwork, rasterized at 1024 pixels. Keep these checked-in resources
@@ -279,8 +313,8 @@ Normal page navigation calls `reset()` and reuses the same WebView and services.
 
 The `System` file utilities retain Android's result shapes, newline semantics and
 nonrecursive deletion while restricting paths to the sandbox or granted Files
-folders. Reward-pass state uses Keychain. Android file-edit intents and launcher
-shortcuts are hidden on iOS; sharing and opening exported copies remain available.
+folders. Existing reward-pass state uses Keychain. iOS supports sharing and opening
+exported copies. Android menus also provide file-edit intents and launcher shortcuts.
 `PluginInstallTests` installs the disposable ZIP in `runnerTests/Fixtures` through
 the Plugins source prompt, exercising extraction, script loading, legacy APIs,
 plugin context and cleanup. The fixture is test-bundle-only.
@@ -325,24 +359,23 @@ for the chosen production bundle before App Store testing. Transactions expose
 the backend must verify Apple transactions instead of sending them to Google Play.
 The Settings page includes an iOS-only Restore purchases action. Neither billing
 restrictions nor a missing App Store product enable the Android external checkout.
-Until the backend supports Apple orders and refunds, iOS disables new paid-plugin
-and sponsorship purchases. Free and account-owned plugins can still be installed
-directly, as dependencies and from backups; unowned paid plugins are skipped during
-restore. Keep those gates in `src/lib/platform.js` until the corresponding backend
-flows are verified. Local Pro purchase and restoration remain enabled.
-The Google Play rating action is hidden on iOS until its App Store listing is
-configured. `PlatformUITests` covers Settings/About interaction and copied device
-information; keep store links and restoration instructions specific to the platform.
+The iOS app supports Pro purchases and restoration, and sponsorship purchases
+through StoreKit. Unfinished sponsorships can be retried after restart. New paid
+plugin purchases remain gated in `src/lib/platform.js` pending App Store order
+verification for plugins. Free and account-owned plugins can be installed directly,
+as dependencies and from backups. Backup restore skips unowned paid plugins.
+The Google Play rating action is hidden on iOS. `PlatformUITests` covers
+Settings/About interaction and copied device information. Keep store links and
+restoration instructions specific to the platform.
 
 `npm run build -- ios prod --device` builds an unsigned device app. Use
 `platforms/ios/runner.xcodeproj` in Xcode to configure your team, signing and device
-installation. Direct Xcode builds use the version defaults in `project.pbxproj`;
-the npm scripts supply the version from `package.json`. Tests and build output are under
+installation. Direct Xcode builds use the values in `project.pbxproj`. The npm
+scripts sync those values from `package.json` and write build and test output to
 `.ios-build/`. `--skip-web` reuses an already-built web bundle.
 
-See [docs/ios-port.md](docs/ios-port.md) before testing feature parity. App Store
-products, iOS advertising identifiers, physical-device validation and several
-native services are still pending.
+See the [iOS port notes](docs/ios-port.md) for platform capabilities, validation
+history and remaining device checks.
 
 ## Native Android development
 
@@ -355,11 +388,11 @@ their file URIs; parsing them as URL text loses literal filename characters.
 
 - `platforms/android/app/src/main/java`: Acode runtime and shared native services.
 - `platforms/android/app/src/free`: advertising implementation and metadata.
-- `platforms/android/app/src/store`: billing, the AXS binary and sandbox rootfs assets, excluded by `fdroid`.
+- `platforms/android/app/src/store`: Google Play billing, the AXS binary and Alpine rootfs assets. The F-Droid channel downloads AXS and the Alpine rootfs during terminal setup.
 - `platforms/android/proot`: PRoot and its loaders, compiled from the in-tree C sources with the NDK for every flavor.
 - `src/native`: typed native APIs imported by `src/native/index.ts`; `bridge(service)` binds promise-based actions to the shared transport.
 - `src/platforms/android` and `src/platforms/ios`: platform transports using the shared callback and binary protocol.
-- `platforms/ios`: iOS app, with the template's runtime in `runner` and native services in `runner/lib`. Simulator tests and native dependencies remain alongside the app. See the [port checklist](docs/ios-port.md) for remaining work.
+- `platforms/ios`: iOS app, with the template's runtime in `runner` and native services in `runner/lib`. Simulator tests and native dependencies remain alongside the app.
 - `platforms/android/app/src/main/java/com/foxdebug/acode/runtime/ServiceRegistry.kt`: native service registration, extended by the `free`/`paid` and `store`/`fdroid` source sets.
 - `package.json`: Android package ID (`androidPackageId`), Apple app ID (`appleAppId`), version and version code.
 
@@ -374,7 +407,7 @@ Set `package.json.androidPackageId` before building or starting development:
 
 The scripts and Android Studio read this value; there is no free/paid command argument.
 After changing it, restart `npm run dev`. Only the selected Gradle flavor is enabled.
-Use `npm run build` to refresh web assets before building directly in Android Studio, which uses the last compiled web bundle.
+Use `npm run build -- dev apk` to refresh web assets before building directly in Android Studio, which uses the last compiled web bundle.
 `npm run dev` hot-reloads JavaScript through Rspack and rebuilds the app when tracked Android source changes.
 Startup probes the dev server with Proteus's three-second timeout and loads its
 scripts when reachable, or uses the APK's bundled assets when unavailable. The
@@ -385,7 +418,7 @@ Gradle only compiles native source and packages the compiled web assets; no Java
 Paid builds exclude the AdMob native sources, Google ads/consent SDKs, manifest entries,
 and JavaScript bridge. The editor uses small inactive ads APIs in paid builds, so
 AdMob initialization, consent and rewarded-ad implementation are not bundled either.
-Shared billing remains available unless `fdroid` is requested; PRoot is compiled from source for every flavor.
+Google Play billing is available in the `store` channel. PRoot is compiled from source for both channels.
 
 ```bash
 npm run build -- dev apk
@@ -399,8 +432,6 @@ npm run typecheck
 ```
 
 Release signing still reads the ignored `build.json` and keystore. Rspack compiles the native JavaScript APIs alongside the editor; there is no separate plugin build, installation, copying or source-generation command.
-
-The familiar APK/AAB paths remain available under `platforms/android/app/build/outputs/apk/{debug,release}` and `outputs/bundle/release`.
 
 All-files access is declared permanently in the F-Droid flavor manifest. The `dev/storage_manager.mjs` script is a no-op kept for compatibility. Build scripts read package identity without rewriting it or reinstalling plugins.
 
@@ -449,16 +480,17 @@ docs: update build instructions
 refactor: simplify file loading logic
 ```
 
-## 🌍 Adding Translations
+## Adding Translations
 
-1. Create a JSON file in `src/lang/` (e.g., `fr-fr.json` for French)
-2. Add it to `src/lib/lang.js`
+1. Add the locale's JSON file to [`src/lang/`](src/lang/) using `en-us.json` as the template.
+2. Register the locale in [`src/lib/lang.js`](src/lib/lang.js).
 3. Use the translation utilities:
    ```bash
    npm run lang add       # Add new string
    npm run lang remove    # Remove string
    npm run lang search    # Search strings
    npm run lang update    # Update translations
+   npm run lang check     # Validate translation files
    ```
 
 ## ℹ️ Adding New Icons (to the existing font family)
@@ -476,33 +508,22 @@ Many font editing software and web-based tools exist for this purpose. Some of t
 
 ### Steps in Icomoon to add new Icons
 
-1. Download the `code-editor-icon.icomoon.json` file from https://github.com/Acode-Foundation/Acode/tree/main/dev
-2. Go to https://icomoon.io/ > Import
-3. Import the `code-editor-icon.icomoon.json` downloaded (in step 1)
-4. All icons will be displayed after importing.
-5. Import the SVG icon created/downloaded to be added to the Font Family.
-6. On the right side, press **enable Show Characters** & **Show Names** to view the Unicode character & Name for that icon.
-7. Provided the newly added SVG icon with a name (in the name box).
-8. Repeat Step 5 and Step 7 until all needed new icons are added.
-9. Press the export icon from the top left-hand side.
-10. Press the download button, and a zip file will be downloaded.
-11. Go to the Projects section of [icomoon](https://icomoon.io/new-app), uncollapse/expand the Project named `code-editor-icon`  and press the **save** button (this downloads the project file named: `code-editor-icon.icomoon.json`)
+1. Open [IcoMoon](https://icomoon.io/new-app) and import the checked-in [icon font project](dev/code-editor-icon.icomoon.json).
+2. Import the new SVGs into the font project.
+3. Enable **Show Characters** and **Show Names**, then give each new icon a name and record its code point.
+4. Export and download the font ZIP.
+5. In the Projects section, expand `code-editor-icon` and save the project JSON.
 
 ### Updating Project files for Icon Contribution
 1. Extract the downloaded zip file; navigate to the `fonts` folder inside it.
 2. Rename `code-editor-icon.ttf` to `icons.ttf`.
-3. Copy & paste the renamed `icons.ttf` into https://github.com/Acode-Foundation/Acode/tree/main/src/res/icons
-4. Copy and paste the `code-editor-icon.icomoon.json` file (downloaded in the adding icons steps) onto https://github.com/Acode-Foundation/Acode/tree/main/dev (yes, replace it with the newer one; we downloaded!)
-4. Commit the changes **ON A NEW branch** (by following: [Commit Messages guide](#commit-messages))
+3. Replace [`src/res/icons/icons.ttf`](src/res/icons/icons.ttf) with the exported font.
+4. Add the new icon class and code point to [`src/res/icons/style.css`](src/res/icons/style.css). Preserve existing glyph mappings so plugins can keep using them.
+5. Save the updated project as [`dev/code-editor-icon.icomoon.json`](dev/code-editor-icon.icomoon.json) and update the matching [root copy](icomoon.json).
+6. Commit the changes on a new branch using the [commit message guidelines](#commit-messages).
 
 ## 🔌 Plugin Development
 
 To create plugins for Acode:
 - [Plugin Starter Repository](https://github.com/Acode-Foundation/acode-plugin)
-- [Plugin Documentation](https://docs.acode.app/)
-
-### iOS Alpine terminal
-
-Install `brew install meson ninja llvm lld` on an Apple Silicon Mac before building iOS. The normal scripts and direct Xcode builds compile the vendored runtime automatically. `Config.xcconfig` remains limited to ignored local signing information. See [Alpine runtime documentation](platforms/ios/Alpine/README.md) for source revisions, local adaptations, licensing, filesystem layout, and compatibility limits.
-
-The `AlpineTerminalTests`, `AlpineInteractionTests`, `AlpinePackageTests`, and `AlpineLspTests` suites exercise the real WebView bridge, installation, filesystem editing, backup/restore, interactive tabs, Node/npm, and the existing JSON language server. Installation and package tests require access to Alpine and npm repositories. Run them on a dedicated simulator because they install packages and restore its terminal filesystem. Keep physical-device performance and background validation separate from simulator results.
+- [Plugin Documentation](https://docs.acode.app/docs/getting-started/intro)

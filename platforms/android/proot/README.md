@@ -1,8 +1,9 @@
 # proot
 
 Builds the PRoot compatibility layer and its loaders from source with the
-Android NDK, so every flavor (including `fdroid`) ships them inside the APK
-instead of downloading prebuilt binaries at runtime.
+Android NDK. Every flavor, including `fdroid`, packages them in the APK. See the
+[Android SDK setup](../../../CONTRIBUTING.md#android-sdk-packages) for the pinned
+NDK and CMake versions.
 
 ## Sources
 
@@ -14,15 +15,16 @@ instead of downloading prebuilt binaries at runtime.
 
 ## Outputs
 
-`externalNativeBuild` produces three executables per ABI, packaged as JNI
-libraries and extracted at install time (`useLegacyPackaging = true`):
+`externalNativeBuild` packages the PRoot executables as JNI libraries. Android
+extracts them at install time (`useLegacyPackaging = true`).
 
 | Library | Role |
 | --- | --- |
 | `libproot.so` | PRoot binary |
-| `libloader.so` | 64-bit loader |
+| `libloader.so` | Loader matching the app ABI |
 | `libloader32.so` | 32-bit loader (arm64-v8a and x86_64 only) |
 
 `CMakeLists.txt` defines `PROOT_UNBUNDLE_LOADER`, so `libproot.so` does not embed
-the loaders. `app/src/main/assets/init-sandbox.sh` points `PROOT`,
-`PROOT_LOADER` and `PROOT_LOADER_32` at `$NATIVE_DIR` accordingly.
+the loaders. [`init-sandbox.sh`](../app/src/main/assets/init-sandbox.sh) points
+`PROOT`, `PROOT_LOADER` and `PROOT_LOADER_32` at the packaged binaries in
+`$NATIVE_DIR`.
