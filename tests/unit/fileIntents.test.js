@@ -12,6 +12,13 @@ function setup({ pluginHandled = [] } = {}) {
 	const select = vi.fn(async () => "close");
 	const exec = vi.fn();
 	const reportError = vi.fn();
+	const browser = vi.fn(async () => {});
+	const showPlugin = vi.fn();
+	const webLink = loadSourceModule(
+		"src/handlers/webLink.js",
+		{ "lib/customTab": browser, "pages/plugin": showPlugin },
+		{ URL },
+	);
 	const handler = loadSourceModule(
 		"src/handlers/intent.js",
 		{
@@ -39,6 +46,7 @@ function setup({ pluginHandled = [] } = {}) {
 			"lib/loadPlugins": { isInitialPluginLoadComplete: () => pluginsReady },
 			"dialogs/select": select,
 			"utils/helpers": { error: reportError },
+			"./webLink": { __esModule: true, default: webLink.default },
 		},
 		{
 			document,
@@ -54,6 +62,9 @@ function setup({ pluginHandled = [] } = {}) {
 		select,
 		exec,
 		reportError,
+		browser,
+		showPlugin,
+		handleWebLink: webLink.default,
 		ready(files = true, plugins = true) {
 			restored = files;
 			pluginsReady = plugins;
@@ -89,6 +100,73 @@ it("queues cold-start and in-startup batches until both files and plugins are re
 		persistInSession: false,
 		external: true,
 	});
+});
+
+it.each([
+	"http",
+	"https",
+])("opens %s plugin links without installing or treating them as files", async (scheme) => {
+	const f = setup();
+	await f.default({
+		action: "android.intent.action.VIEW",
+		data: `${scheme}://acode.app/plugin/acode.python`,
+		uris: [],
+	});
+	expect(f.showPlugin).toHaveBeenCalledExactlyOnceWith({
+		id: "acode.python",
+		install: false,
+	});
+	expect(f.browser).not.toHaveBeenCalled();
+	expect(f.open).not.toHaveBeenCalled();
+	expect(f.select).not.toHaveBeenCalled();
+});
+
+it.each([
+	"https://acode.app/login?redirect=%2Fplugin%2Facode.python",
+	"http://acode.app/",
+	"https://acode.app/plugin/acode.python?callback=app",
+	"https://acode.app/plugin/acode.python#reviews",
+	"https://acode.app/plugin/acode.python/comments",
+])("preserves website-only navigation for %s", async (url) => {
+	const f = setup();
+	f.ready();
+	await f.default({ action: "android.intent.action.VIEW", data: url });
+	expect(f.browser).toHaveBeenCalledExactlyOnceWith(url);
+	expect(f.showPlugin).not.toHaveBeenCalled();
+	expect(f.open).not.toHaveBeenCalled();
+	expect(f.select).not.toHaveBeenCalled();
+});
+
+it.each([
+	"https://acode.app.evil.example/plugin/acode.python",
+	"https://acode.app@evil.example/plugin/acode.python",
+	"https://user:secret@acode.app/plugin/acode.python",
+	"https://acode.app:8443/plugin/acode.python",
+	"javascript:alert(1)",
+	"content://documents/note.txt",
+	"acode://plugin/install/acode.python",
+	"not a URL",
+	null,
+])("does not route an unrelated or unsafe URL as a website link: %s", async (url) => {
+	const f = setup();
+	expect(await f.handleWebLink(url)).toBe(false);
+	expect(f.browser).not.toHaveBeenCalled();
+	expect(f.showPlugin).not.toHaveBeenCalled();
+});
+
+it("reports browser failures without retrying as a file or re-opening the app", async () => {
+	const f = setup();
+	f.ready();
+	f.browser.mockRejectedValueOnce(new Error("No browser available"));
+	await expect(
+		f.default({
+			action: "android.intent.action.VIEW",
+			data: "https://acode.app/login",
+		}),
+	).rejects.toThrow("No browser available");
+	expect(f.browser).toHaveBeenCalledOnce();
+	expect(f.open).not.toHaveBeenCalled();
+	expect(f.select).not.toHaveBeenCalled();
 });
 
 it("serializes warm batches and deduplicates stream/ClipData URIs without losing order", async () => {

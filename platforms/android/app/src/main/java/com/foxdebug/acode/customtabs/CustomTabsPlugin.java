@@ -57,6 +57,7 @@ public class CustomTabsPlugin extends Service {
         }
 
         CustomTabsIntent customTabsIntent = builder.build();
+        BrowserIntent.withBrowserSelector(customTabsIntent.intent);
 
         if (options.optBoolean("showTitle", true)) {
             customTabsIntent.intent.putExtra(CustomTabsIntent.EXTRA_TITLE_VISIBILITY_STATE, CustomTabsIntent.SHOW_PAGE_TITLE);
@@ -69,10 +70,10 @@ public class CustomTabsPlugin extends Service {
             );
         } catch (ActivityNotFoundException e) {
             // Fallback to default browser
-            Intent fallback = new Intent(
+            Intent fallback = BrowserIntent.withBrowserSelector(new Intent(
                     Intent.ACTION_VIEW,
                     Uri.parse(url)
-            );
+            ));
             host.getActivity().startActivity(fallback);
         }
     }

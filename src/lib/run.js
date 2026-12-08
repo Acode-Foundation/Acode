@@ -195,6 +195,11 @@ async function run(
 		const reqId = req.requestId;
 		let reqPath = req.path.substring(1);
 
+		if (hasTraversalSegment(reqPath)) {
+			error(reqId);
+			return;
+		}
+
 		if (!reqPath || reqPath.endsWith("/")) {
 			reqPath += "index.html";
 		}
@@ -573,7 +578,7 @@ async function run(
 	 */
 	function openBrowser() {
 		console.count("openBrowser");
-		const src = `http://localhost:${port}/${filename}`;
+		const src = `http://127.0.0.1:${port}/${filename}`;
 		if (target === "browser") {
 			system.openInBrowser(src);
 			return;
@@ -581,6 +586,24 @@ async function run(
 
 		browser.open(src, isConsole);
 	}
+}
+
+/**
+ * The native server serves file:// URLs through Uri.getPath(), which decodes
+ * percent-escapes a second time, so encoded dot segments must be rejected too.
+ * @param {string} path
+ * @returns {boolean}
+ */
+function hasTraversalSegment(path) {
+	let decodedPath;
+	try {
+		decodedPath = decodeURIComponent(path);
+	} catch {
+		return true;
+	}
+	return [path, decodedPath].some((value) =>
+		value.split(/[/\\]/).includes(".."),
+	);
 }
 
 export default run;

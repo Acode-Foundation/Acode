@@ -778,7 +778,7 @@ class BrowserWebViewClient extends WebViewClient {
 
     // Inject console for external sites
     // this is not a good solution but for now its good, later we'll improve this
-    if (!url.startsWith("http://localhost")) {
+    if (!url.startsWith("http://localhost") && !url.startsWith("http://127.0.0.1")) {
       try {
         File eruaFile = new File(browser.context.getFilesDir(), "eruda.js");
         StringBuilder scriptContent = new StringBuilder();
