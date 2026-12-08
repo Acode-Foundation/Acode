@@ -109,11 +109,14 @@ static int move_and_symlink_path(Tracee *tracee, Reg sysarg, Reg link_target_sys
 
 		l2s_directory = getenv("PROOT_L2S_DIR");
 		if (l2s_directory != NULL && l2s_directory[0]) {
-			if (strlen(PREFIX) + strlen(l2s_directory) + (strlen(original) - strlen(name)) + 6 >= PATH_MAX)
+			size_t l2s_length = strlen(l2s_directory);
+			size_t slash_length = l2s_directory[l2s_length - 1] != '/';
+
+			if (strlen(PREFIX) + l2s_length + slash_length + strlen(name) >= PATH_MAX)
 				return -ENAMETOOLONG;
 
 			strcpy(intermediate, l2s_directory);
-			if (l2s_directory[strlen(l2s_directory) - 1] != '/') {
+			if (slash_length) {
 				strcat(intermediate, "/");
 			}
 		} else {
@@ -126,6 +129,9 @@ static int move_and_symlink_path(Tracee *tracee, Reg sysarg, Reg link_target_sys
 		strcat(intermediate, PREFIX);
 		strcat(intermediate, name);
 	}
+
+	if (strlen(intermediate) + 10 >= PATH_MAX)
+		return -ENAMETOOLONG;
 
 	if (first_link) {
 		/*Move the original content to the new path. */
