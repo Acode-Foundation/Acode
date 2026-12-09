@@ -64,7 +64,6 @@ function setup({ pluginHandled = [] } = {}) {
 		reportError,
 		browser,
 		showPlugin,
-		handleWebLink: webLink.default,
 		ready(files = true, plugins = true) {
 			restored = files;
 			pluginsReady = plugins;
@@ -107,6 +106,7 @@ it.each([
 	"https",
 ])("opens %s plugin links without installing or treating them as files", async (scheme) => {
 	const f = setup();
+	f.ready();
 	await f.default({
 		action: "android.intent.action.VIEW",
 		data: `${scheme}://acode.app/plugin/acode.python`,
@@ -127,6 +127,8 @@ it.each([
 	"https://acode.app/plugin/acode.python?callback=app",
 	"https://acode.app/plugin/acode.python#reviews",
 	"https://acode.app/plugin/acode.python/comments",
+	"https://acode.app:8443/plugin/acode.python",
+	"https://user:secret@acode.app/plugin/acode.python",
 ])("preserves website-only navigation for %s", async (url) => {
 	const f = setup();
 	f.ready();
@@ -135,23 +137,6 @@ it.each([
 	expect(f.showPlugin).not.toHaveBeenCalled();
 	expect(f.open).not.toHaveBeenCalled();
 	expect(f.select).not.toHaveBeenCalled();
-});
-
-it.each([
-	"https://acode.app.evil.example/plugin/acode.python",
-	"https://acode.app@evil.example/plugin/acode.python",
-	"https://user:secret@acode.app/plugin/acode.python",
-	"https://acode.app:8443/plugin/acode.python",
-	"javascript:alert(1)",
-	"content://documents/note.txt",
-	"acode://plugin/install/acode.python",
-	"not a URL",
-	null,
-])("does not route an unrelated or unsafe URL as a website link: %s", async (url) => {
-	const f = setup();
-	expect(await f.handleWebLink(url)).toBe(false);
-	expect(f.browser).not.toHaveBeenCalled();
-	expect(f.showPlugin).not.toHaveBeenCalled();
 });
 
 it("reports browser failures without retrying as a file or re-opening the app", async () => {

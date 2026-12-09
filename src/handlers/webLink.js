@@ -10,16 +10,20 @@ export default async function handleWebLink(value) {
 	}
 	if (
 		!["http:", "https:"].includes(url.protocol) ||
-		url.hostname !== "acode.app" ||
-		url.port ||
-		url.username ||
-		url.password
+		url.hostname !== "acode.app"
 	) {
 		return false;
 	}
 
-	const plugin = /^\/plugin\/([a-z0-9.]+)\/?$/.exec(url.pathname);
-	if (plugin && !url.search && !url.hash) {
+	const plugin = /^\/plugin\/([\w.-]+)\/?$/.exec(url.pathname);
+	if (
+		plugin &&
+		!url.search &&
+		!url.hash &&
+		!url.port &&
+		!url.username &&
+		!url.password
+	) {
 		const { default: showPlugin } = await import("pages/plugin");
 		showPlugin({ id: plugin[1], install: false });
 	} else {
