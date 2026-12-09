@@ -10,7 +10,7 @@ it.each([
 	"index.html",
 	"100%.html",
 	"50% off/index.html",
-	"caf%C3%A9.html",
+	"%E2%9C%93.html",
 	"a/b..c/d.js",
 ])("allows preview path %s", (path) => {
 	expect(hasTraversalSegment(path)).toBe(false);

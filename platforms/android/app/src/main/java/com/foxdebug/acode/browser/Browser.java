@@ -794,7 +794,7 @@ class BrowserWebViewClient extends WebViewClient {
 
         // Inject the script content directly
         String script =
-          "if(!window.eruda && !document.querySelector('script[src$=\"_console.js\"]')){" +
+          "if(!window.eruda && !document.querySelector('c-toggler, script[src$=\"_console.js\"]')){" +
           "  var script = document.createElement('script');" +
           "  script.textContent = `" +
           scriptContent.toString() +
@@ -814,7 +814,7 @@ class BrowserWebViewClient extends WebViewClient {
         e.printStackTrace();
         // Fallback to CDN if local file fails
         String fallbackScript =
-          "if(!window.eruda && !document.querySelector('script[src$=\"_console.js\"]')){" +
+          "if(!window.eruda && !document.querySelector('c-toggler, script[src$=\"_console.js\"]')){" +
           "  var script = document.createElement('script');" +
           "  script.src = 'https://cdn.jsdelivr.net/npm/eruda';" +
           "  script.crossOrigin = 'anonymous';" +
