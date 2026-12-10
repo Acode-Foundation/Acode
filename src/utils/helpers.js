@@ -1,6 +1,5 @@
 import fsOperation from "fileSystem";
 import alert from "dialogs/alert";
-import escapeStringRegexp from "escape-string-regexp";
 import adRewards from "lib/adRewards";
 import config from "lib/config";
 import fileIcons from "lib/fileIcons";
@@ -293,17 +292,33 @@ export default {
 	updateUriOfAllActiveFiles(oldUrl, newUrl) {
 		const files = editorManager.files;
 		const { url } = Url.parse(oldUrl);
+		const base = url.endsWith("/") ? url.slice(0, -1) : url;
+
+		// A SAF storage root is a bare tree URI; its documents are `<tree>::<docId>`.
+		// Anywhere else `::` is just part of a file or folder name.
+		let isSafTreeRoot = false;
+		try {
+			isSafTreeRoot = Uri.parse(base).rootUri === base;
+		} catch (_) {
+			// not a SAF content URI
+		}
 
 		for (let file of files) {
 			if (!file.uri) continue;
 			const fileUrl = Url.parse(file.uri).url;
-			if (new RegExp("^" + escapeStringRegexp(url)).test(fileUrl)) {
-				if (newUrl) {
-					file.uri = Url.join(newUrl, file.filename);
-				} else {
+			if (!newUrl) {
+				if (
+					Url.isSameOrDescendant(fileUrl, base) ||
+					(isSafTreeRoot && fileUrl.startsWith(`${base}::`))
+				) {
 					file.uri = null;
 				}
+				continue;
 			}
+			if (!Url.isSameOrDescendant(fileUrl, base)) continue;
+			// Keep the file's path relative to the renamed/moved folder.
+			const relative = fileUrl.slice(base.length + 1);
+			file.uri = relative ? Url.join(newUrl, relative) : newUrl;
 		}
 
 		editorManager.onupdate("file-delete");
