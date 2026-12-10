@@ -812,16 +812,15 @@ const commands = {
 			file.filename = newname;
 		}
 	},
-	async format(selectIfNull, options) {
+	async format(selectIfNull) {
 		const { editor, activeFile } = editorManager;
 		const pos = editor.getCursorPosition();
 
-		const didFormat = await acode.format(selectIfNull, options);
+		const didFormat = await acode.format(selectIfNull);
 		if (didFormat && editorManager.activeFile === activeFile) {
 			// Restore cursor position after formatting (pos.row is now 1-based)
 			editor.gotoLine(pos.row, pos.column);
 		}
-		return didFormat;
 	},
 	async eol() {
 		if (editorManager.activeFile?.type !== "editor") return;

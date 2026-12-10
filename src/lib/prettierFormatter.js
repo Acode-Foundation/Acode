@@ -1,7 +1,7 @@
 import fsOperation from "fileSystem";
 import { parse } from "acorn";
 import { getDocText } from "cm/editorUtils";
-import { getFormatAsMode, getMode, getModeForPath } from "cm/modelist";
+import { getFormatAsMode } from "cm/modelist";
 import toast from "components/toast";
 import appSettings from "lib/settings";
 import prettierPluginBabel from "prettier/plugins/babel";
@@ -72,39 +72,12 @@ const MODE_TO_PARSER = {
 	javascript: "babel",
 };
 
-export async function formatActiveFileWithPrettier(options = {}) {
+export async function formatActiveFileWithPrettier() {
 	const file = editorManager?.activeFile;
 	const editor = editorManager?.editor;
 	if (!file || file.type !== "editor" || !editor) return false;
 
-	const targetFilename = options?.filename || file.filename || "";
-	let resolvedMode = options?.mode;
-	if (
-		!resolvedMode &&
-		options?.filename &&
-		options.filename !== file.filename
-	) {
-		const extChanged =
-			typeof Url?.extname === "function" && typeof file.filename === "string"
-				? Url.extname(options.filename) !== Url.extname(file.filename)
-				: true;
-		if (!extChanged && file.currentMode) {
-			resolvedMode = file.currentMode;
-		} else {
-			try {
-				const associatedMode = helpers?.getAssociatedMode?.(options.filename);
-				const modeInfo =
-					(associatedMode && getMode?.(associatedMode)) ||
-					getModeForPath(options.filename);
-				resolvedMode =
-					modeInfo?.name ||
-					(associatedMode ? String(associatedMode).toLowerCase() : null);
-			} catch (_) {
-				resolvedMode = null;
-			}
-		}
-	}
-	const modeName = (resolvedMode || file.currentMode || "text").toLowerCase();
+	const modeName = (file.currentMode || "text").toLowerCase();
 	const formatAs = getFormatAsMode(modeName);
 	const parser =
 		getParserForMode(modeName) || (formatAs && getParserForMode(formatAs));
@@ -115,11 +88,9 @@ export async function formatActiveFileWithPrettier(options = {}) {
 
 	const doc = editor.state.doc;
 	const source = getDocText(doc);
-	const filepath = options?.uri || file.uri || targetFilename || "";
+	const filepath = file.uri || file.filename || "";
 	try {
-		const config = await resolvePrettierConfig(
-			options?.uri ? { eol: file.eol, uri: options.uri } : file,
-		);
+		const config = await resolvePrettierConfig(file);
 		const formatted = await prettier.format(source, {
 			...config,
 			parser,
@@ -129,6 +100,7 @@ export async function formatActiveFileWithPrettier(options = {}) {
 		});
 
 		if (formatted === source) return true;
+		if (editor.state.doc !== doc) return false;
 
 		editor.dispatch({
 			changes: {
