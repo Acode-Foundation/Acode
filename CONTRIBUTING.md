@@ -414,14 +414,27 @@ All-files access is declared permanently in the F-Droid flavor manifest. The `de
    ```bash
    npm run check
    ```
-4. **Test** on a device or emulator if possible
+4. **Test a real build of the app** on Android or iOS (device, emulator or simulator). See [Testing in the App](#testing-in-the-app).
 
 ### Pull Request Checklist
 
 - [ ] Clear description of changes
 - [ ] Reference to related issue (if applicable)
-- [ ] Screenshots/GIFs for UI changes
+- [ ] Tested in a real build on Android or iOS, with the platform and device named
+- [ ] Screenshots/GIFs from the running app for UI changes
 - [ ] Passing CI checks
+
+### Testing in the App
+
+Every PR that changes app behavior must be tested in a real build of Acode before it is submitted:
+
+- Build and run the app on Android (device or emulator) or iOS (device or simulator) using the steps above, and try your change there.
+- In the PR description, say which platform and device you tested on and what you did.
+- Unit tests, `npm run check`, or rendering components in a browser page, canvas or mocked harness at a fixed viewport size are not a substitute: they don't run the real WebView, native APIs, keyboard or layout.
+- For UI changes, attach screenshots or a recording from the running app.
+- PRs that say they were not tested in the app will not be reviewed until they are.
+
+Changes that only touch documentation or tests don't need this.
 
 ### Code Style
 
