@@ -813,11 +813,11 @@ const commands = {
 		}
 	},
 	async format(selectIfNull) {
-		const { editor } = editorManager;
+		const { editor, activeFile } = editorManager;
 		const pos = editor.getCursorPosition();
 
 		const didFormat = await acode.format(selectIfNull);
-		if (didFormat) {
+		if (didFormat && editorManager.activeFile === activeFile) {
 			// Restore cursor position after formatting (pos.row is now 1-based)
 			editor.gotoLine(pos.row, pos.column);
 		}
