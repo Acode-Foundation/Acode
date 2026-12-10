@@ -944,3 +944,46 @@ it("does not adopt a disk EOL after the user changes it during a file check", as
 	expect(file.eol).toBe("windows");
 	expect(file.isUnsaved).toBe(true);
 });
+
+it("edits a hidden tab's stored text through its session and schedules autosave", async () => {
+	const f = setup();
+	f.manager.scheduleAutosave = vi.fn();
+	f.manager.getFilePane = vi.fn(() => null);
+	await f.restoreFiles([
+		{ id: "hidden", uri: "file:///local.js", filename: "local.js" },
+	]);
+	const file = f.manager.files[0];
+	f.manager.activeFile = null;
+	file.session.setValue("replaced");
+	expect(file.session.doc.toString()).toBe("replaced");
+	expect(file.isUnsaved).toBe(true);
+	expect(f.manager.scheduleAutosave).toHaveBeenCalledWith(file);
+});
+
+it("edits the view of an unfocused pane that shows the tab instead of its stored text", async () => {
+	const f = setup();
+	f.manager.scheduleAutosave = vi.fn();
+	await f.restoreFiles([
+		{ id: "split", uri: "file:///local.js", filename: "local.js" },
+	]);
+	const file = f.manager.files[0];
+	const paneEditor = {
+		state: EditorState.create({ doc: file.session.doc }),
+		dispatch: vi.fn(),
+	};
+	f.manager.activeFile = null;
+	f.manager.getFilePane = vi.fn(() => ({
+		editor: paneEditor,
+		activeFile: file,
+	}));
+	file.session.setValue("replaced");
+	file.session.insert({ row: 0, column: 0 }, ">");
+	expect(paneEditor.dispatch).toHaveBeenNthCalledWith(1, {
+		changes: { from: 0, to: "local content".length, insert: "replaced" },
+	});
+	expect(paneEditor.dispatch).toHaveBeenNthCalledWith(2, {
+		changes: { from: 0, insert: ">" },
+	});
+	expect(file.session.doc.toString()).toBe("local content");
+	expect(f.manager.scheduleAutosave).not.toHaveBeenCalled();
+});

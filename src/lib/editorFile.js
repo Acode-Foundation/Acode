@@ -147,6 +147,34 @@ function createSessionProxy(state, file) {
 		editorManager.emit("file-content-changed", file);
 		editorManager.onupdate("file-changed");
 		editorManager.emit("update", "file-changed");
+		editorManager.scheduleAutosave?.(file);
+	}
+
+	/**
+	 * The view showing this file, focused or not. Editing only the stored state
+	 * of a file shown in a pane would be undone when that pane syncs back.
+	 */
+	function getLiveView() {
+		const pane = editorManager.getFilePane?.(file);
+		if (pane?.editor && pane.activeFile?.id === file.id) return pane.editor;
+		const { activeFile, editor } = editorManager;
+		return activeFile?.id === file.id ? editor : null;
+	}
+
+	/**
+	 * @param {EditorState} state
+	 * @param {(doc: import("@codemirror/state").Text) => import("@codemirror/state").ChangeSpec} createChanges
+	 */
+	function applyChanges(state, createChanges) {
+		const view = getLiveView();
+		if (view) {
+			view.dispatch({ changes: createChanges(view.state.doc) });
+			return;
+		}
+		file._setRawSession(
+			state.update({ changes: createChanges(state.doc) }).state,
+		);
+		recordInactiveEdit();
 	}
 
 	return new Proxy(state, {
@@ -163,26 +191,8 @@ function createSessionProxy(state, file) {
 			// Ace-compatible method: setValue(text)
 			if (prop === "setValue") {
 				return (text) => {
-					const newText = String(text ?? "");
-					const { activeFile, editor } = editorManager;
-					if (activeFile?.id === file.id && editor) {
-						// Active file: dispatch to live EditorView
-						editor.dispatch({
-							changes: {
-								from: 0,
-								to: editor.state.doc.length,
-								insert: newText,
-							},
-						});
-					} else {
-						// Inactive file: update stored state
-						file._setRawSession(
-							target.update({
-								changes: { from: 0, to: target.doc.length, insert: newText },
-							}).state,
-						);
-						recordInactiveEdit();
-					}
+					const insert = String(text ?? "");
+					applyChanges(target, (doc) => ({ from: 0, to: doc.length, insert }));
 				};
 			}
 
@@ -219,20 +229,11 @@ function createSessionProxy(state, file) {
 			// Ace-compatible method: insert(position, text)
 			if (prop === "insert") {
 				return (position, text) => {
-					const { activeFile, editor } = editorManager;
-					const offset = positionToOffset(position, target.doc);
-					if (activeFile?.id === file.id && editor) {
-						editor.dispatch({
-							changes: { from: offset, insert: String(text ?? "") },
-						});
-					} else {
-						file._setRawSession(
-							target.update({
-								changes: { from: offset, insert: String(text ?? "") },
-							}).state,
-						);
-						recordInactiveEdit();
-					}
+					const insert = String(text ?? "");
+					applyChanges(target, (doc) => ({
+						from: positionToOffset(position, doc),
+						insert,
+					}));
 				};
 			}
 
@@ -243,15 +244,7 @@ function createSessionProxy(state, file) {
 					const from = positionToOffset(range.start, target.doc);
 					const to = positionToOffset(range.end, target.doc);
 					const removed = target.doc.sliceString(from, to);
-					const { activeFile, editor } = editorManager;
-					if (activeFile?.id === file.id && editor) {
-						editor.dispatch({ changes: { from, to, insert: "" } });
-					} else {
-						file._setRawSession(
-							target.update({ changes: { from, to, insert: "" } }).state,
-						);
-						recordInactiveEdit();
-					}
+					applyChanges(target, () => ({ from, to, insert: "" }));
 					return removed;
 				};
 			}
@@ -260,21 +253,12 @@ function createSessionProxy(state, file) {
 			if (prop === "replace") {
 				return (range, text) => {
 					if (!range) return;
-					const from = positionToOffset(range.start, target.doc);
-					const to = positionToOffset(range.end, target.doc);
-					const { activeFile, editor } = editorManager;
-					if (activeFile?.id === file.id && editor) {
-						editor.dispatch({
-							changes: { from, to, insert: String(text ?? "") },
-						});
-					} else {
-						file._setRawSession(
-							target.update({
-								changes: { from, to, insert: String(text ?? "") },
-							}).state,
-						);
-						recordInactiveEdit();
-					}
+					const insert = String(text ?? "");
+					applyChanges(target, (doc) => ({
+						from: positionToOffset(range.start, doc),
+						to: positionToOffset(range.end, doc),
+						insert,
+					}));
 				};
 			}
 
