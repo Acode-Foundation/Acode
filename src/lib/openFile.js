@@ -83,6 +83,22 @@ export default async function openFile(file, options = {}) {
 			const incomingDoc =
 				text != null ? Text.of(String(text).split("\n")) : null;
 
+			if (
+				render === false &&
+				incomingDoc &&
+				!paneId &&
+				!cursorPos &&
+				!encoding &&
+				existingFile.loaded &&
+				existingFile.session
+			) {
+				if (onsave) existingFile.onsave = onsave;
+				if (!existingFile.session.doc?.eq?.(incomingDoc)) {
+					existingFile.session.setValue(String(text));
+				}
+				return;
+			}
+
 			// If file is already opened
 			const targetPane = paneId
 				? editorManager.panes?.find((pane) => pane.id === paneId)
