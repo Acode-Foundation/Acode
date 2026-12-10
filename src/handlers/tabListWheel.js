@@ -4,7 +4,7 @@
  */
 export default function scrollTabListOnWheel(e) {
 	const $list = e.currentTarget;
-	if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+	if (e.ctrlKey || e.deltaX !== 0 || e.deltaY === 0) return;
 	if ($list.scrollWidth <= $list.clientWidth) return;
 
 	e.preventDefault();
