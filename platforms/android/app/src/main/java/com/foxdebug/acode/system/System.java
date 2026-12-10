@@ -1691,11 +1691,7 @@ public class System extends Service {
     }
 
     try {
-      Intent browserIntent = BrowserIntent.withBrowserSelector(
-        new Intent(Intent.ACTION_VIEW, uri),
-        uri
-      );
-      activity.startActivity(browserIntent);
+      BrowserIntent.open(activity, uri);
       callback.success();
     } catch (Exception e) {
       Log.e("System", "Failed to open URL: " + src, e);

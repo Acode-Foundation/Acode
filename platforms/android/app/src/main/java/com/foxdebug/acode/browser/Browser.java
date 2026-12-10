@@ -311,12 +311,7 @@ public class Browser extends LinearLayout {
                 );
               break;
             case "Open in Browser":
-              Uri browserUri = Uri.parse(url);
-              Intent browserIntent = BrowserIntent.withBrowserSelector(
-                new Intent(Intent.ACTION_VIEW, browserUri),
-                browserUri
-              );
-              context.startActivity(browserIntent);
+              BrowserIntent.open(context, Uri.parse(url));
               exit();
               break;
             case "Exit":

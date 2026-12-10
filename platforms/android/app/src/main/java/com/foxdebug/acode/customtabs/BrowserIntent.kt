@@ -1,5 +1,6 @@
 package com.foxdebug.acode.customtabs
 
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -17,6 +18,15 @@ object BrowserIntent {
     fun withBrowserSelector(intent: Intent, uri: Uri): Intent = intent.apply {
         if (isAppLink(uri)) {
             selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+        }
+    }
+
+    @JvmStatic
+    fun open(context: Context, uri: Uri) {
+        try {
+            context.startActivity(withBrowserSelector(Intent(Intent.ACTION_VIEW, uri), uri))
+        } catch (e: ActivityNotFoundException) {
+            context.startActivity(fallback(context, uri))
         }
     }
 

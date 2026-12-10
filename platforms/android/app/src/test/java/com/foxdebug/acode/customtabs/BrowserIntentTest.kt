@@ -1,5 +1,7 @@
 package com.foxdebug.acode.customtabs
 
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import org.junit.Assert.assertEquals
@@ -69,5 +71,19 @@ class BrowserIntentTest {
         val plain = BrowserIntent.fallback(context, other)
         assertEquals(Intent.ACTION_VIEW, plain.action)
         assertEquals(other, plain.data)
+    }
+
+    @Test
+    fun openFallsBackToTheChooserWhenNoBrowserTakesTheAppLink() {
+        val started = mutableListOf<Intent>()
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun startActivity(intent: Intent) {
+                started += intent
+                if (intent.selector != null) throw ActivityNotFoundException()
+            }
+        }
+        BrowserIntent.open(context, Uri.parse("https://acode.app/plugin/x"))
+        assertEquals(2, started.size)
+        assertEquals(Intent.ACTION_CHOOSER, started[1].action)
     }
 }
