@@ -215,6 +215,7 @@ function setup() {
 	return {
 		AUTO_SAVE,
 		EditorFile,
+		settings,
 		confirm,
 		error,
 		stat,
@@ -960,30 +961,71 @@ it("edits a hidden tab's stored text through its session and schedules autosave"
 	expect(f.manager.scheduleAutosave).toHaveBeenCalledWith(file);
 });
 
-it("edits the view of an unfocused pane that shows the tab instead of its stored text", async () => {
+it("keeps an edit to a tab shown in an unfocused pane and autosaves it", async () => {
 	const f = setup();
-	f.manager.scheduleAutosave = vi.fn();
+	f.settings.value.autosave = 1000;
 	await f.restoreFiles([
 		{ id: "split", uri: "file:///local.js", filename: "local.js" },
 	]);
 	const file = f.manager.files[0];
-	const paneEditor = {
-		state: EditorState.create({ doc: file.session.doc }),
-		dispatch: vi.fn(),
-	};
+	await file.flushCacheWrite();
+	const context = vm.createContext({
+		EditorView,
+		manager: f.manager,
+		appSettings: f.settings,
+		AUTO_SAVE: f.AUTO_SAVE,
+		docSyncTimers: new WeakMap(),
+		events: { emit: vi.fn() },
+		TIMEOUT_VALUE: 0,
+		getActivePane: () => null,
+		toggleProblemButton: vi.fn(),
+		warnRecoverable: vi.fn(),
+		setTimeout,
+		clearTimeout,
+	});
+	// Run the real doc sync listener and autosave of the editor manager.
+	vm.runInContext(
+		managerBody
+			.filter(
+				(node) =>
+					node.type === "FunctionDeclaration" &&
+					[
+						"getDocSyncListener",
+						"getDocSyncTimers",
+						"scheduleAutosave",
+					].includes(node.id.name),
+			)
+			.map((node) => managerSource.slice(node.start, node.end))
+			.join("\n"),
+		context,
+	);
+	const view = new EditorView({
+		parent: document.body,
+		state: EditorState.create({
+			doc: file.session.doc,
+			extensions: [context.getDocSyncListener()],
+		}),
+	});
+	const pane = { editor: view, activeFile: file, files: [file] };
+	view.__editorPane = pane;
 	f.manager.activeFile = null;
-	f.manager.getFilePane = vi.fn(() => ({
-		editor: paneEditor,
-		activeFile: file,
-	}));
+	f.manager.getFilePane = () => pane;
+	f.manager.scheduleAutosave = context.scheduleAutosave;
+	const save = vi.spyOn(file, "save");
+
 	file.session.setValue("replaced");
 	file.session.insert({ row: 0, column: 0 }, ">");
-	expect(paneEditor.dispatch).toHaveBeenNthCalledWith(1, {
-		changes: { from: 0, to: "local content".length, insert: "replaced" },
-	});
-	expect(paneEditor.dispatch).toHaveBeenNthCalledWith(2, {
-		changes: { from: 0, insert: ">" },
-	});
-	expect(file.session.doc.toString()).toBe("local content");
-	expect(f.manager.scheduleAutosave).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(0);
+	expect(view.state.doc.toString()).toBe(">replaced");
+	expect(file.session.doc.toString()).toBe(">replaced");
+	expect(file.isUnsaved).toBe(true);
+
+	await vi.advanceTimersByTimeAsync(1000);
+	expect(save).toHaveBeenCalledWith(f.AUTO_SAVE);
+	expect(f.cache.get("file:///local.js")).toBe(">replaced");
+
+	f.manager.activeFile = file;
+	expect(view.state.doc.toString()).toBe(">replaced");
+	expect(file.session.doc.eq(view.state.doc)).toBe(true);
+	view.destroy();
 });
