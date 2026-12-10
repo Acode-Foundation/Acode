@@ -114,6 +114,7 @@ import quickTools from "components/quickTools";
 import ScrollBar from "components/scrollbar";
 import SideButton, { sideButtonContainer } from "components/sideButton";
 import keyboardHandler, { keydownState } from "handlers/keyboard";
+import scrollTabListOnWheel from "handlers/tabListWheel";
 import { animate } from "motion";
 import config from "./config";
 import EditorFile, { AUTO_SAVE } from "./editorFile";
@@ -274,6 +275,7 @@ async function EditorManager($header, $body) {
 	const $globalOpenFileList = (
 		<ul className="open-file-list editor-global-open-file-list"></ul>
 	);
+	$globalOpenFileList.addEventListener("wheel", scrollTabListOnWheel);
 	const globalOpenFileListNative = {
 		append: $globalOpenFileList.append.bind($globalOpenFileList),
 		appendChild: $globalOpenFileList.appendChild.bind($globalOpenFileList),
@@ -408,6 +410,7 @@ async function EditorManager($header, $body) {
 		pane.tabList.__editorPane = pane;
 		pane.content.__editorPane = pane;
 		pane.editorContainer.__editorPane = pane;
+		pane.tabList.addEventListener("wheel", scrollTabListOnWheel);
 		pane.content.append(pane.editorContainer);
 		pane.element.append(pane.tabList, pane.content);
 		function handlePanePointerDown() {
