@@ -2,7 +2,6 @@ import settingsPage from "components/settingsPage";
 import toast from "components/toast";
 import confirm from "dialogs/confirm";
 import loader from "dialogs/loader";
-import rateBox from "dialogs/rateBox";
 import actionStack from "lib/actionStack";
 import { APP_ICONS } from "lib/appIcons";
 import config from "lib/config";
@@ -169,15 +168,6 @@ export default function mainSettings() {
 			category: categories.aboutAcode,
 			chevron: true,
 		},
-		{
-			key: "rateapp",
-			hidden: platform.isIOS,
-			text: strings["rate acode"],
-			icon: "star_outline",
-			info: strings["settings-info-main-rateapp"],
-			category: categories.aboutAcode,
-			chevron: true,
-		},
 	];
 
 	if (!config.HAS_PRO) {
@@ -271,10 +261,6 @@ export default function mainSettings() {
 
 			case "sponsors":
 				Sponsors();
-				break;
-
-			case "rateapp":
-				rateBox();
 				break;
 
 			case "privacyChoices":
