@@ -84,6 +84,7 @@ function setup(active) {
 			...dependencies,
 			"cm/editorReadOnly": { focusEditorIfEditable() {} },
 			"dialogs/color": { __esModule: true, default: async () => PICKED },
+			"lib/reviewPrompt": { recordSave() {} },
 			"utils/color/regex": colorRegex,
 		},
 		{ editorManager, strings: {} },

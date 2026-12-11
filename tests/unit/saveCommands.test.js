@@ -43,6 +43,7 @@ function setup(files, capabilities = platform) {
 			"dialogs/select": async () => "save",
 			"dialogs/loader": { create: () => progress },
 			"./saveState": { deferSaveState: (task) => task() },
+			"lib/reviewPrompt": { recordSave() {} },
 			"utils/helpers": { error },
 		},
 		{ editorManager: manager, strings: {}, toast },
