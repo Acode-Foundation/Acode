@@ -41,7 +41,7 @@ Acode/
 |- platforms/ios/         - iOS app, native services (runner/lib), terminal runtime, and tests
 |
 |- tests/                 - Unit tests (Vitest)
-|- docs/                  - Platform notes (iOS port, iOS advertising)
+|- docs/                  - iOS port notes and validation history
 |- dev/                   - CLI tools for building, string manipulation, and more
 </pre>
 
@@ -51,25 +51,18 @@ contain the HTML, static assets, and compiled scripts.
 
 ## • Multi-language Support
 
-Enhance Acode's capabilities by adding new languages easily. Just create a file with the language code (e.g., en-us for English) in [`src/lang/`](src/lang/) and include it in [`src/lib/lang.js`](src/lib/lang.js). Manage strings across languages effortlessly using utility commands:
-
-```shell
-npm run lang add
-npm run lang remove
-npm run lang search
-npm run lang update
-```
+See [Adding Translations](CONTRIBUTING.md#adding-translations) to register a locale and check its translation file.
 
 ## • Contributing & Building the Application
 
-Clone the repository, then install dependencies with `npm ci`. Build scripts live in `dev/`.
+Clone the repository and install dependencies with `npm ci`. Set up the platform tools in [CONTRIBUTING.md](CONTRIBUTING.md) before building.
 
 - **Android:** set `package.json.androidPackageId` to `com.foxdebug.acode` (paid) or `com.foxdebug.acodefree` (free), then run `npm run build -- dev apk`. Paid builds exclude AdMob and its SDKs. Android builds use Java 26, the Gradle 9.8 RC3 wrapper and Android Gradle Plugin 9.4.1.
-- **iOS:** copy `platforms/ios/Config.xcconfig.example` to `platforms/ios/Config.xcconfig` on a new checkout and keep only local signing settings in it. Then run `npm run build -- ios dev` for a simulator build, or `npm run dev:ios -- --target=<simulator-UUID>` for live reload. iOS has one free app whose bundle ID comes from `package.json.appleAppId`, built with the `runner` scheme. Version, build number, display name and bundle ID are synced into the Xcode project from `package.json` by `dev/sync.js` on every build.
+- **iOS:** follow the [iOS development setup](CONTRIBUTING.md#ios-development), then run `npm run build -- ios dev` for a simulator build or `npm run dev:ios -- --target=<simulator-UUID>` for live reload. iOS has one free app whose bundle ID comes from `package.json.appleAppId`, built with the `runner` scheme.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed setup, build and test instructions, [docs/ios-port.md](docs/ios-port.md) for iOS platform notes, and [docs/ios-advertising.md](docs/ios-advertising.md) for the iOS advertising setup.
+See the [iOS port notes](docs/ios-port.md) for platform capabilities and validation history, and the [iOS advertising setup](CONTRIBUTING.md#ios-advertising) for build configuration and consent behavior.
 
-The iOS terminal runs ARM64 Alpine Linux in an emulator behind the same terminal UI and AXS server as Android. See [its runtime sources, build requirements, and compatibility limits](platforms/ios/Alpine/README.md).
+The iOS terminal runs ARM64 Alpine Linux in an emulator. The Swift host implements the AXS API used by the shared terminal UI. See the [iOS runtime notes](platforms/ios/Alpine/README.md) and the [Android PRoot build notes](platforms/android/proot/README.md).
 
 ## • Contributors
 
@@ -79,9 +72,7 @@ The iOS terminal runs ARM64 Alpine Linux in an emulator behind the same terminal
 
 ## • Developing a Plugin for Acode
 
-For comprehensive documentation on creating plugins for Acode Editor, visit the [repository](https://github.com/Acode-Foundation/acode-plugin).
-
-For plugin development information, refer to: [Acode Plugin Documentation](https://docs.acode.app/)
+Start with the [plugin template](https://github.com/Acode-Foundation/acode-plugin) and the [plugin development guide](https://docs.acode.app/docs/getting-started/intro).
 
 ## Star History
 

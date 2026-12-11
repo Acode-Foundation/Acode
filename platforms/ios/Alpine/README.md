@@ -52,7 +52,7 @@ script into the app. No Meson build products or developer paths are committed.
 `ACODE_BUILD_TOOLS` and `ACODE_LLD_BIN` can point to alternative tool directories.
 ARM64 devices and ARM64 simulators are supported.
 
-Both shared Xcode schemes load `Alpine/lldbinit` for Run and Test. It passes
+The shared `runner` Xcode scheme loads `Alpine/lldbinit` for Run and Test. It passes
 `SIGUSR1` to the runtime without stopping the debugger; Alpine uses this signal
 to wake guest threads. With LLDB's default handling, Xcode pauses the entire app
 during installation, and returning to the paused app can show a black screen.

@@ -7,13 +7,9 @@ target/scheme `runner`, and test target `runnerTests`. Both native code and the
 web bundle include the free advertising implementation regardless of Android's
 `androidPackageId` selection.
 Build commands and configuration are in [CONTRIBUTING.md](../CONTRIBUTING.md).
-The validation history below includes runs made before this consolidation;
-references to separate paid/free builds describe those earlier runs.
-
-
-The iOS port aims to preserve Acode's editor and public native/plugin APIs.
-Android remains supported. This checklist records unfinished work; a successful build alone does
-not establish feature parity.
+The iOS port preserves the shared editor and public native/plugin APIs where
+the platforms support them. The validation history includes runs from before
+the iOS app consolidated its paid and free targets.
 
 `CustomTabs.open` options `authTabId` and `reportLifecycle`, and the native
 `CustomTabs` action `close`, are iOS-only. Android ignores those options and
@@ -32,21 +28,10 @@ sandbox and user-selected folders (`C617.1`, `3B52.1`), app-local preferences
 (`CA92.1`), elapsed-time measurements for search deadlines (`35F9.1`) and requested
 filesystem capacity checks (`E174.1`), following
 [Apple's required-reason API categories](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype).
-Both app targets package it at the bundle root. Bundled SDKs retain their own
-privacy manifests; production privacy disclosures still need review alongside
-the configured account and advertising services.
+The `runner` target packages it at the bundle root. Bundled SDKs retain their own
+privacy manifests.
 
-- [ ] Build, run and development scripts; Xcode resources and app metadata
-- [ ] Startup, lifecycle, keyboard, safe areas, orientation and native UI
-- [ ] Sandbox file operations, encodings, file watching and workspace search
-- [ ] Files picker, persistent folder access, incoming files and sharing
-- [ ] Native HTTP, streaming, downloads, cookies, TLS and WebSockets
-- [ ] Local preview server, browser, custom tabs and embedded WebViews
-- [ ] FTP/FTPS, SFTP, saved credentials, host-key verification and remote shells
-- [ ] Authentication and plugin contexts with Keychain-backed secrets
-- [ ] StoreKit purchases/restoration and supported advertising APIs
-- [ ] iOS capability checks in menus, settings, commands and runtime providers
-- [ ] Regression tests, simulator smoke tests, CI and contributor documentation
+## Platform behavior
 
 Android intents/package launching, APK updates, all-files access permissions
 and Android battery controls remain platform exclusions. The main menu offers
@@ -58,25 +43,13 @@ It preserves Acode's terminal UI, AXS protocol and shell initialization script;
 Linux package compatibility is bounded by the emulator, Node JIT restrictions,
 and iOS process lifetime. Browser-based and remote language servers remain available.
 
-The native registration audit matches 22 of Android's 23 services to iOS services.
-`Executor` and `BackgroundExecutor` now execute inside Alpine. `CrashHandler`
-only installs Android's uncaught-exception handler and starts its crash activity,
-with no public bridge actions. Launcher-shortcut, package-launch and
-storage-manager controls remain gated in commands, menus and settings. Of the
-54 Android `System` dispatch actions, the eight absent from the iOS service and
-JavaScript proxy are the four launcher-shortcut actions, `launch-app`,
-`getNativeLibraryPath`, `setExec` and `requestStorageManager`. These are deliberate
-platform exclusions. `set-input-type` is handled by the iOS JavaScript proxy.
-This checks registration and dispatch coverage; behavior validation is recorded
-below and still has the device and production gaps listed at the end.
+`Executor` and `BackgroundExecutor` execute inside Alpine. Android's
+`CrashHandler` registers no public bridge actions. Launcher-shortcut,
+package-launch and all-files-access controls are Android-specific. The iOS
+JavaScript proxy handles the `set-input-type` action.
 
-The navigation stack also respects the app-exit capability: an empty stack on iOS
-does not offer an exit confirmation or invoke exit callbacks. Stacked pages and
-dialogs still dismiss normally, and Android retains its existing confirmation and
-close-callback behavior. Three regression cases reproduced the missing guard;
-60 shared navigation, app-icon and quick-tools tests pass after the fix. Four
-focused native checks pass per edition, covering real dialog dismissal, iOS
-settings, file-context-menu events with tap feedback, and quick-tools saving.
+The iOS navigation stack dismisses stacked pages and dialogs normally. On Android,
+the empty navigation stack also handles exit confirmation and close callbacks.
 
 External documents use Apple's document picker and security-scoped bookmarks;
 there is no unrestricted filesystem permission on iOS. Services unavailable on a
@@ -85,7 +58,16 @@ platform must reject calls promptly instead of leaving promises pending.
 `Bridge.exec` and the legacy `CoreAndroid` compatibility entry point. App bridge
 regressions cover those error callbacks alongside shared editor startup.
 
-## Verified locally
+On iOS, StoreKit supports Pro and sponsorship purchases. New paid plugin purchases
+remain gated pending App Store order verification for plugins. See the
+[contributor guide](../CONTRIBUTING.md#ios-app-integration) for purchase tests and
+the [Native Tests workflow](../.github/workflows/native-tests.yml) for the current
+simulator coverage and skips.
+
+## Validation history
+
+These results were recorded during the port. References to paid and free iOS
+editions describe earlier builds and test runs.
 
 The default iOS start/dev flow follows Proteus by preparing the web bundle and
 opening Xcode for device selection, signing and installation. An explicit
@@ -422,8 +404,8 @@ use Apple's crash reports rather than attempting to open UI during a crash.
 About shows WebKit information without an Android store link, and copied device
 reports identify iOS. Plugin minimum-version warnings retain the installation
 restriction without linking to Google Play. The Google Play rating action is hidden
-until an iOS App Store listing is configured. Pro purchase instructions describe
-restoring with the same Apple Account. The two new translation keys have English
+on iOS. Pro purchase instructions describe restoring with the same Apple Account.
+The two new translation keys have English
 defaults across locales. `PlatformUITests` verifies Settings, About and diagnostics
 in both editions, including delegated clicks and hidden-setting search results.
 
@@ -589,22 +571,13 @@ restoration, refunds, consumables, reload recovery, cancellation, deferred
 approval, listener persistence, and rejection of invalid signatures. The fixture
 catalogue lives only in the test bundle. The installed iOS 26.5 simulator failed
 to configure StoreKitTest, matching Apple's reported
-[command-line testing issue](https://developer.apple.com/forums/thread/826971);
-CI selects iOS 18.6 or 26.2 and does not silently skip billing tests.
+[command-line testing issue](https://developer.apple.com/forums/thread/826971).
 
-Production billing is still incomplete. Existing SKU strings are passed through
-unchanged, so matching App Store products and production bundle IDs must be
-configured. The sibling backend's paid-plugin and sponsorship routes currently
-validate Google Play tokens only. They cannot accept these Apple transactions
-until Apple verification and store-aware order/refund handling are implemented.
-Until then, iOS hides new paid-plugin and sponsorship purchases and Google Play
-refund links. Free and account-owned plugins remain installable, including as
-dependencies and during backup restore; installed plugins retain update/removal
-actions. An unowned paid dependency stops installation and backup restore reports
-unowned paid plugins as skipped. The sponsor list remains available. Shared tests
-exercise these paths and retain Android's store-token behavior. Local Pro purchase
-and restoration still use StoreKit. No backend or production account changes have
-been made.
+Free and account-owned plugins remain installable as dependencies and during
+backup restore. Installed plugins retain update and removal actions. An unowned
+paid dependency stops installation, and backup restore reports
+unowned paid plugins as skipped. Shared tests exercise these paths and retain
+Android's store-token behavior.
 
 The normal free app also displayed Google's live banner and rewarded test
 creatives on the iPad iOS 18.6 simulator. The banner handled Split View, portrait
@@ -622,27 +595,21 @@ test image, but its dismissal check timed out after desktop UI targeting failure
 These test-ad checks do not establish production delivery, consent variants or
 physical-device behavior.
 
+### Early physical-device checks
+
+Both former Debug device builds compiled and passed deep signature verification
+with local development profiles for an iPhone 15. The free build used Google's
+sample advertising app ID. Both editions also compiled with
+`build-for-testing`; their signed native test bundles and device `.xctestrun`
+manifests were verified locally. A subsequent device check confirmed the paid
+`app.acode` app was installed on the iPhone as version 1.13.5, build 1011. Xcode
+reported a completed `runner` run on that phone, with the WebView loading
+`acode://localhost/`. That check covered device installation and WebView startup.
+
 ## Remaining native work
 
-Both Debug device builds compile and pass deep signature verification with the
-existing local development profiles. The profiles include the currently paired
-iPhone 15, which has Developer Mode enabled. The free build uses Google's sample
-advertising app ID; the paid build omits it. Both editions also compile with
-`build-for-testing`; their signed native test bundles and device `.xctestrun`
-manifests have been verified locally. The paid UI-test runner is signed as well.
-Separate installation apps without test bundles are preserved under
-`.ios-build/DeviceApps`. A subsequent read-only device check confirmed the paid
-`app.acode` app is installed on the iPhone as version 1.13.5, build 1011. Xcode
-reports a completed `runner` run on that phone, with the WebView finishing
-`acode://localhost/`. This establishes device installation and native WebView
-startup, not editor or native-service parity. The free `app.acode.free` app is
-not installed. Automated physical-device tests have not been run; their installation
-and execution approval remains pending.
-
-- Production StoreKit configuration, Apple verification for paid plugins and
-  sponsorships, account purchase flows, and production AdMob/consent/ATT validation.
-  Production bundle, product, App Store listing and advertising identifiers are
-  pending.
+- Apple order verification for paid plugins, end-to-end account purchase checks,
+  and production AdMob, consent and ATT validation.
 - Remaining remote-connection lifecycle/device checks, external
   provider indexing and large-workspace performance on physical devices.
 - Physical-device background preview transfers and external browser lifecycle, LAN access,
@@ -655,7 +622,5 @@ and execution approval remains pending.
   accessibility, broader manual checks on the oldest supported iOS, signed physical-device
   testing and Android physical-device/minimum-API regression validation.
 
-Build, start and simulator-test commands are documented in CONTRIBUTING.md.
-The iOS CI jobs build and test both package editions without release credentials;
-the workflow has not been run on GitHub yet. Build success does not establish
-parity for the native services still listed above.
+Build, start and simulator-test commands are in the
+[iOS development guide](../CONTRIBUTING.md#ios-development).
