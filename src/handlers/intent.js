@@ -7,6 +7,7 @@ import { isInitialPluginLoadComplete } from "lib/loadPlugins";
 import openFile, { EXTERNAL_DOCUMENT_PATTERN } from "lib/openFile";
 import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "lib/startAd";
 import helpers from "utils/helpers";
+import handleWebLink from "./webLink";
 
 /**
  * How long files opened from other apps wait for plugins at startup. After
@@ -37,6 +38,7 @@ export default async function HandleIntent(intent = {}) {
 			intent.fileUri ||
 			intent.data ||
 			intent.extras?.["android.intent.extra.STREAM"];
+		if (type === "VIEW" && (await handleWebLink(url))) return;
 		if (typeof url === "string" && url.startsWith("acode://")) {
 			const path = url.replace("acode://", "");
 			const [module, action, value] = path.split("/");

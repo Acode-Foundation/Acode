@@ -28,6 +28,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import com.foxdebug.acode.customtabs.BrowserIntent;
 import com.foxdebug.acode.system.Ui;
 import java.io.BufferedReader;
 import java.io.File;
@@ -310,11 +311,7 @@ public class Browser extends LinearLayout {
                 );
               break;
             case "Open in Browser":
-              Intent browserIntent = new Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse(url)
-              );
-              context.startActivity(browserIntent);
+              BrowserIntent.open(context, Uri.parse(url));
               exit();
               break;
             case "Exit":
@@ -792,7 +789,7 @@ class BrowserWebViewClient extends WebViewClient {
 
         // Inject the script content directly
         String script =
-          "if(!window.eruda){" +
+          "if(!window.eruda && !document.querySelector('c-toggler, script[src$=\"_console.js\"]')){" +
           "  var script = document.createElement('script');" +
           "  script.textContent = `" +
           scriptContent.toString() +
@@ -812,7 +809,7 @@ class BrowserWebViewClient extends WebViewClient {
         e.printStackTrace();
         // Fallback to CDN if local file fails
         String fallbackScript =
-          "if(!window.eruda){" +
+          "if(!window.eruda && !document.querySelector('c-toggler, script[src$=\"_console.js\"]')){" +
           "  var script = document.createElement('script');" +
           "  script.src = 'https://cdn.jsdelivr.net/npm/eruda';" +
           "  script.crossOrigin = 'anonymous';" +
