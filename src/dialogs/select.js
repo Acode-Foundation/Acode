@@ -219,7 +219,11 @@ function select(title, items, options = {}) {
 		function cancel() {
 			hide();
 			if (typeof options.onCancel === "function") options.onCancel();
-			if (rejectOnCancel) rej();
+			if (rejectOnCancel) {
+				rej();
+			} else {
+				res();
+			}
 		}
 
 		function hideSelect() {
