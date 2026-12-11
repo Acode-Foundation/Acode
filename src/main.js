@@ -207,7 +207,7 @@ async function onDeviceReady() {
 	window.addEventListener("unhandledrejection", (event) => {
 		window.log(
 			"error",
-			`Unhandled rejection: ${event.reason ? event.reason.message : "Unknown reason"}\nStack: ${event.reason ? event.reason.stack : "No stack available"}`,
+			`Unhandled rejection: ${event.reason ? (event.reason.message ?? event.reason) : "Unknown reason"}\nStack: ${event.reason?.stack ?? "No stack available"}`,
 		);
 	});
 

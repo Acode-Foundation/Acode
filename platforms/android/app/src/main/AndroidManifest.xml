@@ -93,7 +93,7 @@
 
                 <data android:scheme="http" />
                 <data android:scheme="https" />
-                <data android:host="acode.app" />
+                <data android:host="acode.app" android:pathPrefix="/plugin/" />
             </intent-filter>
         </activity>
         <activity
