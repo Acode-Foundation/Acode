@@ -37,16 +37,13 @@ export function shouldPrompt(state, now) {
 
 function recordLaunch() {
 	const state = readState();
-	const today = new Date().toDateString();
-	if (state.lastActiveDay === today) return;
-	state.lastActiveDay = today;
-	state.activeDays += 1;
-	writeState(state);
+	if (countActiveDay(state)) writeState(state);
 }
 
 function recordSave() {
 	if (!isSupported()) return;
 	const state = readState();
+	countActiveDay(state);
 	state.saves += 1;
 	writeState(state);
 	if (promptedThisSession || !shouldPrompt(state, Date.now())) return;
@@ -56,15 +53,30 @@ function recordSave() {
 
 async function prompt() {
 	if (document.hidden) return;
-	const state = readState();
-	state.prompts += 1;
-	state.lastPrompt = Date.now();
-	writeState(state);
 	try {
 		await review.request();
 	} catch (error) {
 		console.error("In-app review failed", error);
+		return;
 	}
+	const state = readState();
+	state.prompts += 1;
+	state.lastPrompt = Date.now();
+	writeState(state);
+}
+
+/**
+ * Counts today as an active day if it isn't already. The app often resumes
+ * from the background without relaunching, so saves count the day too.
+ * @param {ReviewState} state
+ * @returns {boolean} Whether the state changed
+ */
+function countActiveDay(state) {
+	const today = new Date().toDateString();
+	if (state.lastActiveDay === today) return false;
+	state.lastActiveDay = today;
+	state.activeDays += 1;
+	return true;
 }
 
 function isSupported() {

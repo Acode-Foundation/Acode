@@ -94,4 +94,33 @@ describe("recordSave", () => {
 
 		expect(request).not.toHaveBeenCalled();
 	});
+
+	it("keeps the allowance when the store rejects the request", async () => {
+		request.mockRejectedValueOnce(new Error("Review is unavailable"));
+		localStorage.setItem("reviewPrompt", JSON.stringify(engaged));
+		const { default: reviewPrompt } = await import("lib/reviewPrompt");
+
+		reviewPrompt.recordSave();
+		await vi.runAllTimersAsync();
+
+		expect(request).toHaveBeenCalledTimes(1);
+		const state = JSON.parse(localStorage.getItem("reviewPrompt"));
+		expect(state).toMatchObject({ prompts: 0, lastPrompt: 0 });
+	});
+
+	it("counts a new active day when saving without relaunching", async () => {
+		localStorage.setItem(
+			"reviewPrompt",
+			JSON.stringify({ ...engaged, lastActiveDay: "", activeDays: 4 }),
+		);
+		const { default: reviewPrompt } = await import("lib/reviewPrompt");
+
+		reviewPrompt.recordSave();
+		reviewPrompt.recordSave();
+		await vi.runAllTimersAsync();
+
+		const state = JSON.parse(localStorage.getItem("reviewPrompt"));
+		expect(state.activeDays).toBe(5);
+		expect(request).toHaveBeenCalledTimes(1);
+	});
 });
