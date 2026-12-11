@@ -8,6 +8,94 @@ import {
 import appSettings from "lib/settings";
 import helpers from "utils/helpers";
 
+const DISPLAY_NEWLINE_PATTERN = "(?: ⏎ )";
+
+function isNewlineCharClass(charClass) {
+	const inner = charClass.slice(1, -1);
+	if (!inner || inner[0] === "^") return false;
+	return inner.replace(/\\r|\\n|\r|\n/g, "") === "";
+}
+
+/**
+ * Adapts a search regex so newline patterns match the " ⏎ " placeholder
+ * used in single-line search result previews.
+ */
+function adaptRegexSourceForDisplay(source) {
+	let out = "";
+	for (let i = 0; i < source.length; ) {
+		const ch = source[i];
+		if (ch === "\\") {
+			if (i + 1 >= source.length) {
+				out += "\\";
+				break;
+			}
+			if (source.startsWith("\\r?\\n", i)) {
+				out += DISPLAY_NEWLINE_PATTERN;
+				i += 5;
+				continue;
+			}
+			if (source.startsWith("\\r\\n", i)) {
+				out += DISPLAY_NEWLINE_PATTERN;
+				i += 4;
+				continue;
+			}
+			const next = source[i + 1];
+			if (next === "n" || next === "r") {
+				out += DISPLAY_NEWLINE_PATTERN;
+				i += 2;
+				continue;
+			}
+			if (next === "s") {
+				out += "(?:\\s| ⏎ )";
+				i += 2;
+				continue;
+			}
+			out += source.slice(i, i + 2);
+			i += 2;
+			continue;
+		}
+		if (ch === "[") {
+			let end = i + 1;
+			if (end < source.length && source[end] === "^") end++;
+			if (end < source.length && source[end] === "]") end++;
+			while (end < source.length && source[end] !== "]") {
+				if (source[end] === "\\" && end + 1 < source.length) end += 2;
+				else end++;
+			}
+			if (end < source.length) {
+				const charClass = source.slice(i, end + 1);
+				out += isNewlineCharClass(charClass)
+					? DISPLAY_NEWLINE_PATTERN
+					: charClass;
+				i = end + 1;
+				continue;
+			}
+		}
+		if (ch === "\r" || ch === "\n") {
+			out += DISPLAY_NEWLINE_PATTERN;
+			i += source.startsWith("\r\n", i) ? 2 : 1;
+			continue;
+		}
+		out += ch;
+		i++;
+	}
+	return out;
+}
+
+function toDisplaySearchRegex(regex) {
+	if (!regex?.source) return null;
+	const flags = (regex.ignoreCase ? "i" : "") + "g";
+	try {
+		return new RegExp(adaptRegexSourceForDisplay(regex.source), flags);
+	} catch {
+		try {
+			return new RegExp(regex.source, flags);
+		} catch {
+			return null;
+		}
+	}
+}
+
 /**
  * CodeMirror view to render search results
  *
@@ -268,16 +356,10 @@ export function createSearchResultView(
 			buildDecos(view) {
 				const builder = [];
 				if (isGhostText) return Decoration.none;
-				let searchRegex = null;
-				if (typeof getRegex === "function") {
-					const r = getRegex();
-					if (r && r.source) {
-						const flags = (r.ignoreCase ? "i" : "") + "g";
-						try {
-							searchRegex = new RegExp(r.source, flags);
-						} catch {}
-					}
-				}
+				const searchRegex =
+					typeof getRegex === "function"
+						? toDisplaySearchRegex(getRegex())
+						: null;
 				const words = searchRegex ? [] : (getWords?.() || []).filter(Boolean);
 
 				let wordRegex = null;
