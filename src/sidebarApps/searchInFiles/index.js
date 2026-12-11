@@ -170,7 +170,13 @@ files.on("push-file", () => {
 	$error.value = strings["missed files"].replace("{count}", ++newFiles);
 });
 
-$container.onref = ($el) => {
+preventSlide((target) => {
+	return $container.el?.contains(target);
+});
+
+// The result editor is created when the panel is first opened; searches can
+// only start from its inputs.
+function createResultView($el) {
 	searchResult = createSearchResultView($el, {
 		onLineClick: onCursorChange,
 		getWords: () => words,
@@ -186,11 +192,7 @@ $container.onref = ($el) => {
 	);
 	restoreResultScroll();
 	$container.style.lineHeight = "1.5";
-};
-
-preventSlide((target) => {
-	return $container.el?.contains(target);
-});
+}
 
 function toggleReplace() {
 	showReplace = !showReplace;
@@ -333,7 +335,9 @@ export default [
 		return () => Sidebar.off("show", restoreResultScroll);
 	},
 	false, // show as first item
-	() => {},
+	() => {
+		if (!searchResult) createResultView($container.el);
+	},
 ];
 
 /**
