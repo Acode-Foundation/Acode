@@ -87,6 +87,7 @@ function onTouchMove(event: TouchEvent) {
 		swipe.page.classList.add("swipe-back");
 		// The native banner would stay put while the page slides away under it.
 		setBannerSuppressed(BANNER_SUPPRESSION_REASON.SWIPE_BACK, true);
+		cancelChildGesture(event, touch);
 	}
 
 	// The page follows the finger now: keep inner scrollers and tab swipes out.
@@ -101,11 +102,16 @@ function onTouchMove(event: TouchEvent) {
 }
 
 function onTouchEnd(event: TouchEvent) {
+	// Skip the touchcancel sent to the controls under the finger.
+	if (!event.isTrusted) return;
 	if (!swipe || !findTouch(event.changedTouches, swipe.touchId)) return;
 	const finished = swipe;
 	swipe = null;
 	stopListening();
 	if (!finished.tracking) return;
+	// The controls under the finger were cancelled: the release is not their tap.
+	event.stopPropagation();
+	if (event.cancelable) event.preventDefault();
 
 	const { page, offset, lastTime } = finished;
 	const width = page.offsetWidth;
@@ -161,6 +167,19 @@ async function settle(page: SwipePage) {
 		reset(page);
 		settlingPage = null;
 	}
+}
+
+/**
+ * Ends the gesture of the controls under the finger, such as a pending long
+ * press, as the browser does when native scrolling takes a touch over.
+ */
+function cancelChildGesture(event: TouchEvent, touch: Touch) {
+	event.target?.dispatchEvent(
+		new TouchEvent("touchcancel", {
+			bubbles: true,
+			changedTouches: [touch],
+		}),
+	);
 }
 
 function getTopPage(): SwipePage | null {
