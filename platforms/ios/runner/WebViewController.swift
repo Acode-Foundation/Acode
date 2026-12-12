@@ -209,6 +209,7 @@ final class WebViewController: UIViewController {
 
     func setThemeType(_ type: String) {
         themeType = type
+        (webView as? AppWebView)?.setKeyboardStyle(type == "light" ? .light : .dark)
         fullscreen?.updateControls()
         updateStatusBar()
     }
