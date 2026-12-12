@@ -1004,7 +1004,7 @@ function createMainMenu({ top, bottom, toggler }) {
 			return mustache.render($_menu, {
 				...strings,
 				local_execution: platform.localExecution,
-				app_exit: platform.appExit || platform.isIOS,
+				app_exit: platform.appExit,
 				"running processes":
 					strings["running processes"] || "Running processes",
 				can_save_file: canSaveFile(window.editorManager?.activeFile),
