@@ -24,6 +24,7 @@ import {
 import { runQuickToolKey } from "cm/quickToolsNavigation";
 import quickTools from "components/quickTools";
 import actionStack from "lib/actionStack";
+import platform from "lib/platform";
 import quickToolsAdapters from "lib/quickToolsAdapter";
 import searchHistory from "lib/searchHistory";
 import appSettings from "lib/settings";
@@ -481,8 +482,11 @@ export default function actions(action, value) {
 			const keyCombination = getKeys({ keyCode: value });
 			const shouldResetKeys = value < 37 || value > 40;
 			setInput();
+			const stateBefore = getCodeMirrorInputView(input)?.state;
+			let hideKeyboard = false;
 			try {
 				if (runCodeMirrorQuickToolKey(value, keyCombination)) {
+					hideKeyboard = isUnusedEscape(value, stateBefore);
 					return true;
 				}
 				if (isReadOnlyCodeMirrorInput(input)) return true;
@@ -491,6 +495,7 @@ export default function actions(action, value) {
 			} finally {
 				if (shouldResetKeys) resetKeys();
 				dismissReadOnlyQuickToolsInput(editor);
+				if (hideKeyboard) document.activeElement?.blur();
 			}
 		}
 
@@ -601,6 +606,19 @@ function getCodeMirrorInputView(target) {
 	return target === view.contentDOM || view.contentDOM.contains(target)
 		? view
 		: null;
+}
+
+/**
+ * iPhone keyboards have no dismiss key, so an Escape that changed nothing in
+ * the editor closes the keyboard. Escape is bound with preventDefault, so the
+ * keymap reports it as handled even when there was nothing to close or simplify.
+ * @param {number} keyCode
+ * @param {import("@codemirror/state").EditorState} [stateBefore]
+ * @returns {boolean}
+ */
+function isUnusedEscape(keyCode, stateBefore) {
+	if (keyCode !== 27 || !platform.isIOS || !stateBefore) return false;
+	return getCodeMirrorInputView(input)?.state === stateBefore;
 }
 
 function handleReadOnlyQuickToolsCaptureEvent(event) {
