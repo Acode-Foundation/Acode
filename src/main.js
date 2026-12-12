@@ -42,6 +42,7 @@ import intentHandler, {
 } from "handlers/intent";
 import keyboardHandler, { keydownState } from "handlers/keyboard";
 import quickToolsInit from "handlers/quickToolsInit";
+import installSwipeBack from "handlers/swipeBack";
 import windowResize from "handlers/windowResize";
 import acode from "lib/acode";
 import parseAcodeAPIURL from "lib/acodeApi";
@@ -120,6 +121,7 @@ document.addEventListener("keydown", keyboardHandler);
 document.addEventListener("deviceready", onDeviceReady);
 document.addEventListener("backbutton", backButtonHandler);
 document.addEventListener("menubutton", menuButtonHandler);
+if (platform.isIOS) installSwipeBack();
 
 async function ensurePermission(permission) {
 	try {
