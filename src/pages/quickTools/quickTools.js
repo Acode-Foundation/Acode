@@ -184,6 +184,7 @@ class QuickToolsManager {
 			passive: false,
 		});
 		c.addEventListener("touchend", this.handleTouchEnd.bind(this));
+		c.addEventListener("touchcancel", this.destroy.bind(this));
 		c.addEventListener("contextmenu", (e) => e.preventDefault());
 
 		c.addEventListener("mousedown", this.handleMouseDown.bind(this));

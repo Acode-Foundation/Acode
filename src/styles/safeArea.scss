@@ -3,6 +3,7 @@
 :root {
   --safe-area-left: 0px;
   --safe-area-right: 0px;
+  --safe-area-bottom: 0px;
 }
 
 // Inside a custom property, env() loses its fallback where it is unsupported.
@@ -12,7 +13,35 @@
   html[data-platform="ios"] {
     --safe-area-left: env(safe-area-inset-left, 0px);
     --safe-area-right: env(safe-area-inset-right, 0px);
+    --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   }
+}
+
+// The web view runs under the home indicator, where a tap can start the system
+// swipe-home gesture: controls along the bottom edge stay above it.
+#root:is([footer-height], [open-file-list-pos="bottom"]) > main {
+  box-sizing: border-box;
+  padding-bottom: var(--safe-area-bottom);
+}
+
+#root[footer-height] footer {
+  padding-bottom: var(--safe-area-bottom);
+}
+
+#root[open-file-list-pos="bottom"] .open-file-list:not(.editor-pane-tabs) {
+  margin-bottom: var(--safe-area-bottom);
+}
+
+body #quicktools-toggler {
+  bottom: calc(10px + var(--safe-area-bottom));
+}
+
+#sidebar > .container {
+  padding-bottom: var(--safe-area-bottom);
+}
+
+body #sidebar .apps .user-icon-container {
+  padding-bottom: calc(12px + var(--safe-area-bottom));
 }
 
 // A docked sidebar covers the left edge.

@@ -172,6 +172,10 @@ body {
   overscroll-behavior: none;
 }
 
+wc-page.swipe-back {
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+}
+
 wc-page {
   position: fixed !important;
   top: 0;
