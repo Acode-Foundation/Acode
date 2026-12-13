@@ -40,7 +40,7 @@ final class NativeService: BaseService {
             case "getIpAddresses":          getIpAddresses(args: args, callback: callback)
             case "hideSplashScreen":        callback.success()
             case "haptic":                  haptic(callback: callback)
-            case "exitApp": exit(0)
+            case "exitApp": callback.error("exitApp is unavailable on iOS")
             case "restartApp": callback.error("Programmatic app restart is unavailable on iOS")
             case "requestIgnoreBatteryOptimization": callback.success(1)
             default:                        callback.error("Unknown action: \(action)")

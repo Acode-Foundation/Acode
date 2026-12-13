@@ -10,6 +10,7 @@ import themes, { updateSystemTheme } from "./preInstalled";
 const appThemes = new Map();
 let themeApplied = false;
 let firstTime = true;
+let systemBarRetry;
 
 const darkModeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 let systemThemeWatcherActive = false;
@@ -141,11 +142,12 @@ export async function apply(id, init) {
 	const primaryColor = color(theme.primaryColor).hex.toString();
 	const scheme = theme.toJSON("hex");
 	// Set status bar and navigation bar color
+	clearTimeout(systemBarRetry);
 	system.setUiTheme(primaryColor, scheme);
 
 	if (firstTime) {
-		// To make sure system bars are updated
-		setTimeout(() => {
+		// Retry at startup only if no newer theme has replaced this one.
+		systemBarRetry = setTimeout(() => {
 			system.setUiTheme(primaryColor, scheme);
 		}, 1000);
 		firstTime = false;

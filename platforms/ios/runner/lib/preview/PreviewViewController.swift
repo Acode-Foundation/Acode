@@ -13,6 +13,7 @@ final class PreviewViewController: UIViewController {
     let progress = UIActivityIndicatorView(style: .medium)
     let menuButton = UIButton(type: .system)
     var consoleVisible = false
+    var swipeNavigatesBack = false
     var consoleAvailable = false
     var disableCache = false
     var showTools = true
