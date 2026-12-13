@@ -36,7 +36,7 @@ import restoreTheme from "lib/restoreTheme";
  * @param {string} title Title of the select
  * @param {string | string[] | SelectItem} items Object or [value, text, icon, disable?, letters?, checkbox?] or String
  * @param {SelectOptions | boolean} options options or rejectOnCancel
- * @returns {Promise<string>}
+ * @returns {Promise<string|undefined>}
  */
 function select(title, items, options = {}) {
 	let rejectOnCancel = false;
