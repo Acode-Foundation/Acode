@@ -22,7 +22,13 @@ class Review : Service() {
                     return@addOnCompleteListener
                 }
                 manager.launchReviewFlow(activity, request.result)
-                    .addOnCompleteListener { callback.success() }
+                    .addOnCompleteListener { launch ->
+                        if (!launch.isSuccessful) {
+                            callback.error(launch.exception?.message ?: "Review is unavailable")
+                            return@addOnCompleteListener
+                        }
+                        callback.success()
+                    }
             }
         }
         return true

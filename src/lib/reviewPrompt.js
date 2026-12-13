@@ -13,6 +13,7 @@ const MAX_PROMPTS = 3;
 const PROMPT_DELAY = 1500;
 
 let promptedThisSession = false;
+let promptScheduled = false;
 
 export default {
 	recordLaunch,
@@ -36,6 +37,7 @@ export function shouldPrompt(state, now) {
 }
 
 function recordLaunch() {
+	if (!isSupported()) return;
 	const state = readState();
 	if (countActiveDay(state)) writeState(state);
 }
@@ -46,13 +48,16 @@ function recordSave() {
 	countActiveDay(state);
 	state.saves += 1;
 	writeState(state);
-	if (promptedThisSession || !shouldPrompt(state, Date.now())) return;
-	promptedThisSession = true;
+	if (promptedThisSession || promptScheduled) return;
+	if (!shouldPrompt(state, Date.now())) return;
+	promptScheduled = true;
 	setTimeout(prompt, PROMPT_DELAY);
 }
 
 async function prompt() {
+	promptScheduled = false;
 	if (document.hidden) return;
+	promptedThisSession = true;
 	try {
 		await review.request();
 	} catch (error) {
@@ -96,22 +101,32 @@ function isSupported() {
 
 /** @returns {ReviewState} */
 function readState() {
-	let stored = {};
-	try {
-		stored = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-	} catch (error) {
-		console.error("Corrupt review prompt state", error);
-	}
-	return {
+	const state = {
 		firstUse: Date.now(),
 		lastActiveDay: "",
 		activeDays: 0,
 		saves: 0,
 		prompts: 0,
 		lastPrompt: 0,
-		rated: Boolean(localStorage.getItem("dontAskForRating")),
-		...stored,
+		rated: false,
+		...readStoredState(),
 	};
+	if (!state.rated) state.rated = hasLegacyRating();
+	return state;
+}
+
+/** @returns {Partial<ReviewState>} */
+function readStoredState() {
+	try {
+		return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+	} catch (error) {
+		console.error("Corrupt review prompt state", error);
+		return {};
+	}
+}
+
+function hasLegacyRating() {
+	return localStorage.getItem("dontAskForRating") === "true";
 }
 
 /** @param {ReviewState} state */

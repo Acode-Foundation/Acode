@@ -9,7 +9,6 @@ import prompt from "dialogs/prompt";
 import select from "dialogs/select";
 import actions from "handlers/quickTools";
 import recents from "lib/recents";
-import reviewPrompt from "lib/reviewPrompt";
 import { getColorRange } from "utils/color/regex";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
@@ -605,9 +604,9 @@ const commands = {
 			const { activeFile } = editorManager;
 			if (!canSaveFile(activeFile)) return;
 			const saved = await activeFile.save();
-			if (saved !== true) return;
-			if (showToast) toast(strings["file saved"]);
-			reviewPrompt.recordSave();
+			if (showToast && saved === true) {
+				toast(strings["file saved"]);
+			}
 		} catch (error) {
 			helpers.error(error);
 		}

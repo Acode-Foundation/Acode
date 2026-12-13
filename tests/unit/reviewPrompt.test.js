@@ -3,8 +3,9 @@ import { INSTALL_SOURCE_PLAY } from "utils/installSource";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.fn(() => Promise.resolve());
+const platform = { isIOS: false };
 vi.mock("native/review", () => ({ default: { request } }));
-vi.mock("lib/platform", () => ({ default: { isIOS: false } }));
+vi.mock("lib/platform", () => ({ default: platform }));
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 11);
@@ -44,19 +45,8 @@ describe("shouldPrompt", () => {
 });
 
 describe("recordSave", () => {
-	beforeEach(() => {
-		vi.useFakeTimers();
-		vi.setSystemTime(NOW);
-		vi.resetModules();
-		request.mockClear();
-		localStorage.clear();
-		window.appInstallSource = INSTALL_SOURCE_PLAY;
-	});
-
-	afterEach(() => {
-		vi.useRealTimers();
-		delete window.appInstallSource;
-	});
+	beforeEach(resetReviewState);
+	afterEach(clearReviewState);
 
 	it("shows the review sheet once per session for an engaged user", async () => {
 		localStorage.setItem("reviewPrompt", JSON.stringify(engaged));
@@ -95,6 +85,44 @@ describe("recordSave", () => {
 		expect(request).not.toHaveBeenCalled();
 	});
 
+	it("keeps the legacy rating flag when stored state says otherwise", async () => {
+		localStorage.setItem("dontAskForRating", "true");
+		localStorage.setItem("reviewPrompt", JSON.stringify(engaged));
+		const { default: reviewPrompt } = await import("lib/reviewPrompt");
+
+		reviewPrompt.recordSave();
+		await vi.runAllTimersAsync();
+
+		expect(request).not.toHaveBeenCalled();
+	});
+
+	it("asks iOS users without a Play Store install", async () => {
+		platform.isIOS = true;
+		window.appInstallSource = "unknown";
+		localStorage.setItem("reviewPrompt", JSON.stringify(engaged));
+		const { default: reviewPrompt } = await import("lib/reviewPrompt");
+
+		reviewPrompt.recordSave();
+		await vi.runAllTimersAsync();
+
+		expect(request).toHaveBeenCalledTimes(1);
+	});
+
+	it("waits for another save when the app is hidden", async () => {
+		localStorage.setItem("reviewPrompt", JSON.stringify(engaged));
+		const { default: reviewPrompt } = await import("lib/reviewPrompt");
+		const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+
+		reviewPrompt.recordSave();
+		await vi.runAllTimersAsync();
+		expect(request).not.toHaveBeenCalled();
+
+		hidden.mockReturnValue(false);
+		reviewPrompt.recordSave();
+		await vi.runAllTimersAsync();
+		expect(request).toHaveBeenCalledTimes(1);
+	});
+
 	it("keeps the allowance when the store rejects the request", async () => {
 		request.mockRejectedValueOnce(new Error("Review is unavailable"));
 		localStorage.setItem("reviewPrompt", JSON.stringify(engaged));
@@ -124,3 +152,45 @@ describe("recordSave", () => {
 		expect(request).toHaveBeenCalledTimes(1);
 	});
 });
+
+describe("recordLaunch", () => {
+	beforeEach(resetReviewState);
+	afterEach(clearReviewState);
+
+	it("counts the day the app launches", async () => {
+		localStorage.setItem(
+			"reviewPrompt",
+			JSON.stringify({ ...engaged, lastActiveDay: "", activeDays: 4 }),
+		);
+		const { default: reviewPrompt } = await import("lib/reviewPrompt");
+
+		reviewPrompt.recordLaunch();
+
+		const state = JSON.parse(localStorage.getItem("reviewPrompt"));
+		expect(state.activeDays).toBe(5);
+	});
+
+	it("does not track unsupported installs", async () => {
+		window.appInstallSource = "org.fdroid.fdroid";
+		const { default: reviewPrompt } = await import("lib/reviewPrompt");
+
+		reviewPrompt.recordLaunch();
+
+		expect(localStorage.getItem("reviewPrompt")).toBeNull();
+	});
+});
+
+function resetReviewState() {
+	vi.useFakeTimers();
+	vi.setSystemTime(NOW);
+	vi.resetModules();
+	request.mockClear();
+	localStorage.clear();
+	window.appInstallSource = INSTALL_SOURCE_PLAY;
+	platform.isIOS = false;
+}
+
+function clearReviewState() {
+	vi.useRealTimers();
+	delete window.appInstallSource;
+}
