@@ -76,7 +76,7 @@ if [[ -n "${TARGET_BUILD_DIR:-}" ]]; then
     done
     mkdir -p "$resources/web-bin" "$resources/WebTerminal"
     cp -R "$web_assets/." "$resources/WebTerminal/"
-    cp "$web/runtime.js" "$web/project.js" "$web/store.js" "$web/index.html" "$resources/WebTerminal/"
+    cp "$web/runtime.js" "$web/output.js" "$web/project.js" "$web/store.js" "$web/index.html" "$resources/WebTerminal/"
     cp "$web/initrc" "$resources/web-initrc"
     for name in node npm npx; do
         install -m 755 "$web/command" "$resources/web-bin/$name"

@@ -1,6 +1,30 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import Project from "../../platforms/ios/WebTerminal/project.js";
 import ProjectStore from "../../platforms/ios/WebTerminal/store.js";
+
+const origin = "http://127.0.0.1:54321";
+const control = crypto.randomUUID();
+const job = crypto.randomUUID();
+
+beforeEach(() => vi.stubGlobal("location", new URL(origin)));
+afterEach(() => vi.unstubAllGlobals());
+
+test("project requests stay on the session's loopback origin", () => {
+	const fetch = vi.fn();
+	vi.stubGlobal("fetch", fetch);
+	const store = new ProjectStore({}, control);
+	store.request(job, "sync");
+	const [url, options] = fetch.mock.calls[0];
+	expect(url.href).toBe(`${origin}/${control}/project/${job}/sync`);
+	expect(options.redirect).toBe("error");
+	const other = new ProjectStore({}, "/other.example");
+	expect(() => other.request(job, "sync")).toThrow();
+	expect(() => store.request("../other", "cache")).toThrow();
+	expect(() => store.request(job, "unknown")).toThrow();
+	vi.stubGlobal("location", new URL("http://other.example:54321"));
+	expect(() => store.request(job, "sync")).toThrow();
+	expect(fetch).toHaveBeenCalledOnce();
+});
 
 test("retrying a failed dependency restore cannot delete the project's files", async () => {
 	const files = new Map();
@@ -16,12 +40,12 @@ test("retrying a failed dependency restore cannot delete the project's files", a
 			},
 		},
 		"/project",
-		"control",
+		control,
 		"key",
 	);
 	const requests = [];
 	vi.stubGlobal("fetch", async (url, options) => {
-		if (url.endsWith("/sync")) {
+		if (url.pathname.endsWith("/sync")) {
 			requests.push(JSON.parse(options.body));
 			return Response.json({
 				files: { "index.js": btoa("original") },
@@ -30,19 +54,15 @@ test("retrying a failed dependency restore cannot delete the project's files", a
 		}
 		return new Response(null, { status: requests.length === 1 ? 500 : 404 });
 	});
-	try {
-		await expect(project.open("first", false)).rejects.toThrow(
-			"Could not load browser dependencies",
-		);
-		project.close("first");
-		await project.open("retry", false);
-		expect(requests[1]).toEqual({ versions: {}, writes: {} });
-		expect(new TextDecoder().decode(files.get("/project/index.js"))).toBe(
-			"original",
-		);
-	} finally {
-		vi.unstubAllGlobals();
-	}
+	await expect(project.open(job, false)).rejects.toThrow(
+		"Could not load browser dependencies",
+	);
+	project.close(job);
+	await project.open(crypto.randomUUID(), false);
+	expect(requests[1]).toEqual({ versions: {}, writes: {} });
+	expect(new TextDecoder().decode(files.get("/project/index.js"))).toBe(
+		"original",
+	);
 });
 
 test("an interrupted install cannot restore modules under an older lockfile", async () => {
@@ -52,21 +72,15 @@ test("an interrupted install cannot restore modules under an older lockfile", as
 		snapshot: () => new Uint8Array([1, 2, 3]),
 		restore: vi.fn(),
 	};
-	const store = new ProjectStore(vm, "control");
+	const store = new ProjectStore(vm, control);
 	vi.stubGlobal("fetch", async (url, options) => {
-		if (options?.body) disk.set(url, options.body);
-		return new Response(disk.get(url));
+		if (options?.body) disk.set(url.pathname, options.body);
+		return new Response(disk.get(url.pathname));
 	});
-	try {
-		await store.save("job", "modules", "packages", { signature: "original" });
-		const { digest } = await new Response(
-			disk.get(store.url("job", "manifest")),
-		).json();
-		expect(await store.restore("job", "cache", "modules", digest)).toBe(true);
-		disk.set(store.url("job", "cache"), new Uint8Array([4, 5, 6]));
-		expect(await store.restore("job", "cache", "modules", digest)).toBe(false);
-		expect(vm.restore).toHaveBeenCalledOnce();
-	} finally {
-		vi.unstubAllGlobals();
-	}
+	await store.save(job, "modules", "packages", { signature: "original" });
+	const { digest } = await (await store.request(job, "manifest")).json();
+	expect(await store.restore(job, "cache", "modules", digest)).toBe(true);
+	disk.set(`/${control}/project/${job}/cache`, new Uint8Array([4, 5, 6]));
+	expect(await store.restore(job, "cache", "modules", digest)).toBe(false);
+	expect(vm.restore).toHaveBeenCalledOnce();
 });

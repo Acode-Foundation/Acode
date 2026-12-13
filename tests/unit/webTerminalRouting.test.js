@@ -61,6 +61,25 @@ test.skipIf(process.platform === "win32")(
 			).toEqual(native);
 			writeFileSync(join(root, ".npmrc"), "@team:registry=https://local.test");
 			expect(run("npm", ["install"], {}, child)).toEqual(native);
+			writeFileSync(join(root, ".npmrc"), "legacy-peer-deps=true");
+			expect(run("npm", ["install"], {}, child)).toEqual(native);
+			expect(run("npx", ["vite"], {}, child)).toEqual(native);
+			writeFileSync(join(root, ".npmrc"), "  # disabled\n ; comment\n\n");
+			const globalConfig = join(root, "npmrc");
+			const defaults = "\nloglevel=info\nforeground-scripts=true\n";
+			writeFileSync(globalConfig, defaults);
+			const config = { NPM_CONFIG_GLOBALCONFIG: globalConfig };
+			writeFileSync(join(child, ".npmrc"), "legacy-peer-deps=true");
+			expect(run("npm", ["install"], config, child)).toEqual(web);
+			expect(run("npx", ["vite"], config, child)).toEqual(web);
+			writeFileSync(globalConfig, `${defaults}ignore-scripts=true`);
+			expect(run("npm", ["install"], config, child)).toEqual(native);
+			expect(
+				run("npx", ["vite"], { npm_config_globalconfig: globalConfig }, child),
+			).toEqual(native);
+			writeFileSync(join(child, ".npmrc"), "@team:registry=https://local.test");
+			expect(run("npm", ["install"], {}, child)).toEqual(native);
+			rmSync(join(child, ".npmrc"));
 			rmSync(join(root, ".npmrc"));
 			writeFileSync(
 				join(root, "package.json"),

@@ -55,7 +55,7 @@ export default class Project {
 	}
 
 	async restoreModules(id) {
-		const response = await fetch(this.store.url(id, "manifest"));
+		const response = await this.store.request(id, "manifest");
 		if (response.status === 404) return;
 		if (!response.ok) throw new Error("Could not load browser dependencies");
 		const manifest = await response.json().catch(() => null);
@@ -142,7 +142,7 @@ export default class Project {
 			}
 			writes[name] = "-";
 		}
-		const response = await fetch(this.store.url(id, "sync"), {
+		const response = await this.store.request(id, "sync", {
 			method: "POST",
 			body: JSON.stringify({ versions: this.versions, writes }),
 		});

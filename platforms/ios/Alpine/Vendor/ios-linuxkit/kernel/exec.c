@@ -828,11 +828,14 @@ dword_t sys_execve(addr_t filename_addr, addr_t argv_addr, addr_t envp_addr) {
         base = base ? base + 1 : filename;
         if (strcmp(base, "node") == 0) {
             bool skip_node_arg_injection = false;
+            static const char prefix[] = "ISH_NODE_NO_ARG_INJECTION=";
+            const size_t prefix_len = strlen(prefix);
             for (char *e = envp; *e != '\0'; e += strlen(e) + 1) {
-                // A Web Terminal shim is a shell script. Native Node children still need V8 flags.
-                const char scoped[] = "ISH_NODE_NO_ARG_INJECTION=";
-                if (strcmp(e, "ISH_NODE_NO_ARG_INJECTION=1") == 0 ||
-                        (strncmp(e, scoped, sizeof(scoped) - 1) == 0 && strcmp(e + sizeof(scoped) - 1, filename) == 0)) {
+                if (strncmp(e, prefix, prefix_len) != 0)
+                    continue;
+                // The shell wrapper opts out by path so native Node children still get V8 flags.
+                const char *value = e + prefix_len;
+                if (strcmp(value, "1") == 0 || strcmp(value, filename) == 0) {
                     skip_node_arg_injection = true;
                     break;
                 }

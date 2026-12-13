@@ -28,8 +28,17 @@ case "$name" in
     [[ ${npm_config_global-} != true && ${NPM_CONFIG_GLOBAL-} != true && ${npm_config_location-} != global && ${NPM_CONFIG_LOCATION-} != global ]] || linux "$@"
     # Never send a private package name to a different registry after an upgrade.
     [[ -z ${npm_config_userconfig-}${NPM_CONFIG_USERCONFIG-}${npm_config_registry-}${NPM_CONFIG_REGISTRY-} ]] || linux "$@"
-    for config in .npmrc "$HOME/.npmrc" "${NPM_CONFIG_GLOBALCONFIG:-/acode/npmrc}"; do
-      if [[ -f $config ]] && grep -Eiq '^[[:space:]]*((global|location|prefix|(@[^:]+:)?registry)[[:space:]]*=|.*(_auth|_password))' "$config"; then
+    [[ ! -L .npmrc ]] || linux "$@"
+    if [[ -f .npmrc ]] && grep -Eiq '^[[:space:]]*((global|location|prefix|(@[^:]+:)?registry)[[:space:]]*=|([^[:space:]#;].*)?(_auth|_password))' .npmrc; then
+      linux "$@"
+    fi
+    # Only the project .npmrc is mirrored. Keep user settings in Linux and
+    # allow the two global defaults written by init-alpine.sh.
+    if [[ -f $HOME/.npmrc ]] && grep -Eq '^[[:space:]]*[^[:space:]#;]' "$HOME/.npmrc"; then
+      linux "$@"
+    fi
+    for config in "${NPM_CONFIG_GLOBALCONFIG:-/acode/npmrc}" "${npm_config_globalconfig-}"; do
+      if [[ -f $config ]] && grep -Evq '^[[:space:]]*([#;].*|loglevel=info|foreground-scripts=true)?[[:space:]]*$' -- "$config"; then
         linux "$@"
       fi
     done

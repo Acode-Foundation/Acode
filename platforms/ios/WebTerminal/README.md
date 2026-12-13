@@ -45,8 +45,11 @@ trigger hot reload. The emulated inotify interface does not report changes.
   At the home directory itself, only version queries can use WebKit.
 - Global installs, the npm OpenCode launcher, native tools, interactive Node
   REPLs, guest-only paths, shrinkwrap projects and projects with a local
-  or ancestor `node_modules` directory use Alpine. Private registry settings
-  in project, user or global `.npmrc` files also route npm to Linux.
+  or ancestor `node_modules` directory use Alpine. npm and npx also use Linux
+  for active settings in `~/.npmrc` or custom global settings. Acode's two
+  default global settings and comment-only files keep acceleration available.
+  Ordinary project `.npmrc` files are mirrored. Registry and authentication
+  settings in a project keep npm on Linux.
   Next.js, sharp, canvas, node-sass and better-sqlite3
   projects use Alpine from the initial install. The WebKit trial failed to load
   Next.js SWC even with the matching WebAssembly dependency installed.
@@ -65,7 +68,9 @@ trigger hot reload. The emulated inotify interface does not report changes.
   the initial shared memory request from 1 GiB to 96 MiB and limits growth
   to 256 MiB. Use Linux for larger bundles. Only the in-memory wrapper changes.
   The package files, WASM binary and Linux tools are unchanged.
-- The browser runtime supports UTF-8 text streams. Use Linux for binary
+- The browser runtime supports UTF-8 text streams. A slow reader pauses the
+  process worker after eight unacknowledged frames across stdout and stderr.
+  Each frame holds up to 16,384 UTF-16 code units. Use Linux for binary
   pipelines, native Node add-ons, advanced TTY programs, or scripts that
   need to launch arbitrary Linux executables.
 - The command's working folder is the project root. Use another session to

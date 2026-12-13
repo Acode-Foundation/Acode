@@ -62,7 +62,16 @@ function prepareWebTerminal() {
 function writeScript(file, prefix) {
 	// Vivari's compiled imports assume the root. Every worker must stay under /<session>/.
 	let source = fs.readFileSync(path.join(vivari, file), "utf8");
+	if (file === "index.js") {
+		// Preserve the kernel's output order without filling three independent stream queues.
+		source = insertBefore(source, "merged.push(chunk);", `if (options.env?.ACODE_OUTPUT_CREDITS instanceof Int32Array) {
+			merged.push({ stream: m.stream === "stderr" ? 2 : 1, chunk });
+			return;
+		}`);
+	}
 	if (file.startsWith("assets/process-worker-")) {
+		prefix += 'import { terminalWriter } from "../output.js";\n';
+		source = insertBefore(source, "const runtime = createRuntime({", "send = terminalWriter(spec.env, send);");
 		source = withMobileRolldown(withNativeDNS(source));
 	}
 	const base = file === "index.js" ? "./assets/" : "./";
@@ -70,6 +79,13 @@ function writeScript(file, prefix) {
 		path.join(output, file),
 		prefix + source.replaceAll('"/assets/', `"${base}`),
 	);
+}
+
+function insertBefore(source, hook, code) {
+	if (source.split(hook).length !== 2) {
+		throw new Error("Review Vivari output handling before updating");
+	}
+	return source.replace(hook, code + "\n" + hook);
 }
 
 // Rolldown 1.2.19 requests 1 GiB on every launch. Its WASM import requires

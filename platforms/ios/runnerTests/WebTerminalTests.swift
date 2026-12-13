@@ -36,6 +36,8 @@ final class WebTerminalTests: BridgeTestCase {
                 await expect("file=42", `echo 6 > input; NUM=7 node -e 'const fs=require("fs");fs.writeFileSync("output",String(fs.readFileSync("input")*process.env.NUM))' && printf 'file=%s\\n' "$(cat output)"\r`);
                 await expect("pipe=HELLO", `printf hello | node -e 'process.stdin.on("data",d=>console.log("pipe="+d))' | tr a-z A-Z | sed s/PIPE/pipe/\r`);
                 await expect("bytes=16387", `printf 'bytes=%s\\n' "$(node -e 'process.stdout.write("a".repeat(16383)+String.fromCodePoint(128512))' | wc -c | tr -d ' ')"\r`);
+                // Hold a pipe shut long enough to fill the output window, then check both streams.
+                await expect("drained=1048576", `printf 'drained=%s\\n' "$(node -e 'for(let i=0;i<32;i++){process.stdout.write("x".repeat(16384));process.stderr.write("y".repeat(16384))}' 2>&1 | { sleep 1; wc -c; } | tr -d ' ')"\r`);
                 await expect("ready-42", `node -e 'process.stdin.once("data",d=>{console.log("input-"+Number(d)*7);process.exit()});console.log("ready-"+42)' && echo stdin-done-$?\r`);
                 await expect("stdin-done-0", "6\r");
                 await expect("input-42");

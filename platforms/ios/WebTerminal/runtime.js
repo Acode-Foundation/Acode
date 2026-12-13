@@ -1,4 +1,5 @@
 import { Vivari } from "./index.js";
+import TerminalOutput from "./output.js";
 import Project, { decodeBytes } from "./project.js";
 
 const control = location.hash.slice(1);
@@ -41,22 +42,24 @@ socket.onmessage = (event) => {
 			}
 			break;
 		case "ack":
-			job?.ack[message.stream]?.();
+			job?.output.acknowledge(message.stream);
 			break;
 		case "cancel":
 			job?.abort.abort();
 	}
 };
-socket.onclose = () => vm?.teardown();
+socket.onclose = () => {
+	for (const job of jobs.values()) job.abort.abort();
+	vm?.teardown();
+};
 
 async function launch({ id, command, args, cwd, env, project }) {
 	const job = {
 		id,
 		abort: new AbortController(),
 		input: [],
-		ack: {},
+		output: new TerminalOutput(),
 		decoder: new TextDecoder(),
-		frames: Promise.resolve(),
 	};
 	jobs.set(id, job);
 	let status = 1;
@@ -83,23 +86,20 @@ async function launch({ id, command, args, cwd, env, project }) {
 		const signal = job.abort.signal;
 		signal.throwIfAborted();
 		// A process cancelled during lazy npm loading has no PID until spawn resolves.
+		signal.onabort = () => {
+			job.output.cancel();
+			job.proc?.kill();
+		};
+		env.ACODE_OUTPUT_CREDITS = job.output.credits;
 		const proc = await vm.spawn(command, args, { cwd, env, terminal });
 		job.proc = proc;
-		signal.onabort = () => {
-			proc.kill();
-			job.ack[1]?.();
-			job.ack[2]?.();
-		};
 		if (signal.aborted) proc.kill();
 		job.writer = proc.input.getWriter();
 		drain(job);
 		if (mirror) scheduleSync(job, mirror);
 		const [exit] = await Promise.all([
 			proc.exit,
-			// Vivari enqueues a second merged copy. Cancelling that stream kills the process.
-			proc.output.pipeTo(new WritableStream()),
-			streamOutput(job, proc.stdout, 1),
-			streamOutput(job, proc.stderr, 2),
+			job.output.pipe(proc.output, (stream, text) => send({ id, type: "output", stream, text })),
 		]);
 		job.ended = true;
 		clearTimeout(job.timer);
@@ -156,30 +156,6 @@ async function drain(job) {
 		if (!job.abort.signal.aborted) job.error = error;
 	} finally {
 		job.reading = false;
-	}
-}
-
-// Read both streams eagerly into one queue so stderr cannot overtake earlier stdout.
-async function streamOutput(job, output, stream) {
-	for await (const chunk of output) {
-		if (job.abort.signal.aborted) return;
-		job.frames = job.frames.then(() => sendChunk(job, chunk, stream));
-	}
-	await job.frames;
-}
-
-async function sendChunk(job, chunk, stream) {
-	for (let start = 0; start < chunk.length;) {
-		if (job.abort.signal.aborted) return;
-		// Swift's JSON decoder rejects lone surrogates and would never acknowledge the frame.
-		let end = Math.min(start + 16384, chunk.length);
-		if (end < chunk.length && /[\uD800-\uDBFF]/.test(chunk[end - 1])) end--;
-		const text = chunk.slice(start, end).toWellFormed();
-		await new Promise((resolve) => {
-			job.ack[stream] = resolve;
-			send({ id: job.id, type: "output", stream, text });
-		});
-		start = end;
 	}
 }
 
