@@ -43,7 +43,6 @@ final class AppService: BaseService {
                 WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache], modifiedSince: .distantPast) {
                     callback.success(action == "clear-cache" ? "Cache cleared" : nil)
                 }
-            case "exitApp": exit(0)
             default: callback.error("\(action) is unavailable on iOS")
             }
         }

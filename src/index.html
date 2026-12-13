@@ -38,10 +38,6 @@
       inset: 0;
       z-index: 999999;
 
-      background-image: url("./logo.svg");
-      background-position: center;
-      background-repeat: no-repeat;
-      background-size: 180px;
       background-color: var(--bg-color);
 
       text-align: center;
@@ -49,6 +45,62 @@
       /* Disable any possible fade */
       animation: none !important;
       transition: none !important;
+    }
+
+    /* Each part is its own layer so the pulse runs on the compositor; animating
+       the SVG itself repaints it every frame and slows startup on weak devices. */
+    .splash-logo {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 180px;
+      height: 149.66px;
+      transform: translate(-50%, -50%);
+    }
+
+    .splash-logo img {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      animation: splash-pulse 1500ms linear infinite;
+    }
+
+    .splash-logo .slash-left {
+      transform-origin: 41.295% 50%;
+      animation-delay: 300ms;
+    }
+
+    .splash-logo .slash-right {
+      transform-origin: 58.643% 50%;
+      animation-delay: 600ms;
+    }
+
+    .splash-logo .chevron-right {
+      transform-origin: 81.75% 51.518%;
+      animation-delay: 900ms;
+    }
+
+    .splash-logo .chevron-left {
+      transform-origin: 18.221% 51.518%;
+    }
+
+    @keyframes splash-pulse {
+      0%,
+      20% {
+        animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+      }
+
+      0%,
+      40%,
+      100% {
+        transform: scale(1);
+      }
+
+      20% {
+        transform: scale(1.13);
+      }
     }
 
     .splash-version {
@@ -210,6 +262,12 @@
 
 <body class="loading" data-version="" data-small-msg="">
   <div id="splash">
+    <div class="splash-logo">
+      <img class="slash-left" src="./splash/slash-left.svg" alt="">
+      <img class="slash-right" src="./splash/slash-right.svg" alt="">
+      <img class="chevron-right" src="./splash/chevron-right.svg" alt="">
+      <img class="chevron-left" src="./splash/chevron-left.svg" alt="">
+    </div>
     <div class="splash-version"></div>
     <div class="splash-message"></div>
   </div>

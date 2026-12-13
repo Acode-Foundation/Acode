@@ -7,4 +7,5 @@ export const EMPTY_PRIVACY_STATE = Object.freeze({
 export const BANNER_SUPPRESSION_REASON = Object.freeze({
 	PRO: "pro",
 	REWARDED_PASS: "rewarded-pass",
+	SWIPE_BACK: "swipe-back",
 });

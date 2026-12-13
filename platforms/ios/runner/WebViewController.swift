@@ -18,6 +18,13 @@ final class WebViewController: UIViewController {
         let statusBar = view.window?.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
         return prefersStatusBarHidden || statusBar == 0 ? safeTop : min(safeTop, statusBar)
     }
+    var systemBottomInset: CGFloat {
+        if isFullscreenLayout { return 0 }
+        let safeBottom = view.safeAreaInsets.bottom
+        if bannerInsets.bottom > 0 { return safeBottom }
+        // Match the 8 pt below the 5 pt home indicator with 8 pt above it.
+        return min(safeBottom, 21)
+    }
     private var normalLayout: [NSLayoutConstraint] = []
     private var fullscreenLayout: [NSLayoutConstraint] = []
     var isFullscreenLayout: Bool { fullscreenLayout.first?.isActive == true }
@@ -130,8 +137,7 @@ final class WebViewController: UIViewController {
     private func updateContentInsets() {
         contentTop.constant = systemTopInset + bannerInsets.top
         contentAboveKeyboard.constant = -bannerInsets.bottom
-        // The home indicator overlays content, but not bottom banners, which stay tappable above it.
-        contentBottom.constant = bannerInsets.bottom > 0 ? -(bannerInsets.bottom + view.safeAreaInsets.bottom) : 0
+        contentBottom.constant = -(bannerInsets.bottom + systemBottomInset)
     }
 
     func setFullscreenLayout(_ active: Bool) {
@@ -171,9 +177,7 @@ final class WebViewController: UIViewController {
               let frame = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
               let screen = view.window?.screen else { return }
         let localFrame = view.convert(frame, from: screen.coordinateSpace)
-        // Content only stops above the home indicator when a bottom banner is shown.
-        let homeIndicator = bannerInsets.bottom > 0 ? view.safeAreaInsets.bottom : 0
-        keyboardHeight = max(0, view.bounds.intersection(localFrame).height - homeIndicator)
+        keyboardHeight = max(0, view.bounds.intersection(localFrame).height - systemBottomInset)
         isKeyboardVisible = keyboardHeight > 0
         webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('keyboardshow', { detail: { height: \(keyboardHeight) } }))", completionHandler: nil)
     }
@@ -209,6 +213,7 @@ final class WebViewController: UIViewController {
 
     func setThemeType(_ type: String) {
         themeType = type
+        (webView as? AppWebView)?.setKeyboardStyle(type == "light" ? .light : .dark)
         fullscreen?.updateControls()
         updateStatusBar()
     }

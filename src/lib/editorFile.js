@@ -33,6 +33,9 @@ import saveFile from "./saveFile";
 import appSettings from "./settings";
 
 let mainCSSStyleSheet = null;
+// Read main.css once at startup: parsing its text for the first tab page is
+// much cheaper than serializing every rule of the document's sheet.
+const mainCSSText = preloadMainCSSText();
 // Internal save origin; plugin save events keep their existing shape.
 export const AUTO_SAVE = Symbol("auto-save");
 
@@ -53,6 +56,21 @@ function restoreSessionSelection(state, selection) {
 	return state.update({
 		selection: EditorSelection.create(ranges, mainIndex),
 	}).state;
+}
+
+function preloadMainCSSText() {
+	const preload = { value: null };
+	const href = document.querySelector(
+		'link[rel="stylesheet"][href$="main.css"]',
+	)?.href;
+	if (!href) return preload;
+	fetch(href)
+		.then((response) => (response.ok ? response.text() : null))
+		.then((text) => {
+			if (!mainCSSStyleSheet) preload.value = text;
+		})
+		.catch((error) => console.warn("Failed to preload main.css", error));
+	return preload;
 }
 
 function getMainCSSStyleSheet() {
@@ -569,11 +587,16 @@ export default class EditorFile {
 								CSSStyleSheet.prototype.replaceSync
 							) {
 								try {
-									const cssText = Array.from(sharedSheet.cssRules)
-										.map((rule) => rule.cssText)
-										.join("\n");
-									const constructedSheet = new CSSStyleSheet();
+									const cssText =
+										mainCSSText.value ??
+										Array.from(sharedSheet.cssRules)
+											.map((rule) => rule.cssText)
+											.join("\n");
+									const constructedSheet = new CSSStyleSheet({
+										baseURL: sharedSheet.href,
+									});
 									constructedSheet.replaceSync(cssText);
+									mainCSSText.value = null;
 									shadow.adoptedStyleSheets = [constructedSheet];
 									adopted = true;
 									mainCSSStyleSheet = constructedSheet;
