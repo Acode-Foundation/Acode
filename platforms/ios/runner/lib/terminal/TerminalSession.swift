@@ -14,13 +14,14 @@ final class TerminalSession {
     private var scrollback = Data()
     private var pending = Data()
     private var unsent = 0
-    private var attached = false
-    private var flushScheduled = false
+    private var flushTimer: DispatchSourceTimer?
+    private var coalesceUntil = DispatchTime.now()
     private var socket: LocalWebSocket?
     private var input = Data()
     private var handle: OpaquePointer?
     private var status: Int32?
     private(set) var pid: Int32 = 0
+    var webRuntime: WebTerminalRuntime?
     var onFinish: (() -> Void)?
     var onExit: ((Int32) -> Void)?
 
@@ -40,7 +41,7 @@ final class TerminalSession {
     var congested: Bool {
         output.lock()
         defer { output.unlock() }
-        return attached && unsent > Self.unsentLimit
+        return flushTimer != nil && unsent > Self.unsentLimit
     }
 
     func started(pid: Int32, handle: OpaquePointer) {
@@ -56,11 +57,15 @@ final class TerminalSession {
             return
         }
         self.socket?.close()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.setEventHandler { [weak self] in self?.flush() }
+        timer.activate()
         output.lock()
         let history = scrollback.suffix(Self.replayLimit)
         pending.removeAll()
         unsent = 0
-        attached = true
+        coalesceUntil = .now()
+        flushTimer = timer
         output.unlock()
         self.socket = socket
         socket.onMessage = { [weak self] data, _ in self?.write(data) }
@@ -73,6 +78,7 @@ final class TerminalSession {
 
     func resize(rows: Int, cols: Int) {
         guard let handle else { return }
+        webRuntime?.resize(rows: rows, cols: cols)
         alpine_terminal_resize(handle, Int32(rows), Int32(cols))
     }
 
@@ -99,29 +105,39 @@ final class TerminalSession {
     /// Runs on guest threads.
     func receive(_ data: Data) {
         output.lock()
+        defer { output.unlock() }
         scrollback.append(data)
         if scrollback.count > scrollbackLimit * 2 {
             scrollback = Data(scrollback.suffix(scrollbackLimit))
         }
-        guard attached else { output.unlock(); return }
+        guard let flushTimer else { return }
+        let previousCount = pending.count
         pending.append(data)
         unsent += data.count
-        let immediate = pending.count >= Self.frameSize
-        let schedule = !flushScheduled
-        flushScheduled = true
-        output.unlock()
-        if immediate { queue.async { self.flush() } }
-        else if schedule { queue.asyncAfter(deadline: .now() + Self.coalesceDelay) { self.flush() } }
+        // An idle echo is already due. During a burst, advance the same timer once per full frame.
+        if previousCount < Self.frameSize && pending.count >= Self.frameSize && coalesceUntil > .now() {
+            flushTimer.schedule(deadline: .now())
+        } else if previousCount == 0 {
+            flushTimer.schedule(deadline: coalesceUntil)
+        }
     }
 
     private func flush() {
         output.lock()
+        if status != nil {
+            flushTimer?.cancel()
+            flushTimer = nil
+        }
         let data = pending
         pending.removeAll(keepingCapacity: true)
-        flushScheduled = false
+        coalesceUntil = .now() + Self.coalesceDelay
         output.unlock()
         guard !data.isEmpty, let socket else { return }
-        socket.send(data) { [weak self] in self?.acknowledge(data.count) }
+        let count = data.count
+        socket.send(data) { [weak self, weak socket] in
+            guard let self, let socket, self.socket === socket else { return }
+            self.acknowledge(count)
+        }
     }
 
     private func acknowledge(_ count: Int) {
@@ -134,7 +150,8 @@ final class TerminalSession {
     private func detach() {
         socket = nil
         output.lock()
-        attached = false
+        flushTimer?.cancel()
+        flushTimer = nil
         pending.removeAll()
         unsent = 0
         output.unlock()
@@ -164,6 +181,8 @@ final class TerminalSession {
     }
 
     private func close() {
+        webRuntime?.finish()
+        webRuntime = nil
         guard let handle else { return }
         self.handle = nil
         input.removeAll()

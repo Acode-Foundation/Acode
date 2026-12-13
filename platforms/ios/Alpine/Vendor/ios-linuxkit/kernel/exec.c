@@ -829,7 +829,10 @@ dword_t sys_execve(addr_t filename_addr, addr_t argv_addr, addr_t envp_addr) {
         if (strcmp(base, "node") == 0) {
             bool skip_node_arg_injection = false;
             for (char *e = envp; *e != '\0'; e += strlen(e) + 1) {
-                if (strcmp(e, "ISH_NODE_NO_ARG_INJECTION=1") == 0) {
+                // A Web Terminal shim is a shell script. Native Node children still need V8 flags.
+                const char scoped[] = "ISH_NODE_NO_ARG_INJECTION=";
+                if (strcmp(e, "ISH_NODE_NO_ARG_INJECTION=1") == 0 ||
+                        (strncmp(e, scoped, sizeof(scoped) - 1) == 0 && strcmp(e + sizeof(scoped) - 1, filename) == 0)) {
                     skip_node_arg_injection = true;
                     break;
                 }
@@ -845,6 +848,9 @@ dword_t sys_execve(addr_t filename_addr, addr_t argv_addr, addr_t envp_addr) {
             const char *inject_args[NODE_RUNTIME_ARGS_MAX +
                                     sizeof(optional_requires)/sizeof(optional_requires[0])];
             size_t inject_count = node_runtime_args(filename, inject_args);
+            for (char *e = envp; *e; e += strlen(e) + 1)
+                if (strncmp(e, "NODE_OPTIONS=", 13) == 0)
+                    node_filter_options(e + 13, inject_args, inject_count);
             for (size_t i = 0; i < sizeof(optional_requires)/sizeof(optional_requires[0]); i++) {
                 // Extract path after "--require="
                 const char *path = optional_requires[i] + 10; // strlen("--require=")

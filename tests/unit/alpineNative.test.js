@@ -9,6 +9,19 @@ const hasClang = spawnSync("clang", ["--version"]).status === 0;
 const nativeTest = test.skipIf(!hasClang && !process.env.CI);
 const sanitizers = hasClang ? sanitizerFlags() : [];
 
+nativeTest("Alpine instruction fetches preserve pending code writes", () => {
+	const result = runNative(
+		[
+			// The ARM64 emulator also compiles a 128-bit atomic operation.
+			...(process.arch === "x64" ? ["-mcx16"] : []),
+			"platforms/ios/Alpine/Tests/tlb-dirty-page.c",
+			`${kernel}/emu/tlb.c`,
+		],
+		[],
+	);
+	expect(result.stdout.trim()).toBe("TLB_DIRTY_PAGE_PASS");
+});
+
 nativeTest(
 	"Alpine encodes Linux interface dumps and rejects unsupported requests",
 	() => {

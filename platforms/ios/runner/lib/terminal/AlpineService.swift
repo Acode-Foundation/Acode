@@ -18,7 +18,7 @@ final class AlpineService: BaseService {
                     try runtime.shareFiles()
                     let failsafe = args[safe: 0] as? Bool == true
                     let start = {
-                        TerminalServer.shared.start(shell: failsafe ? "exec sh" : "exec bash --rcfile /initrc -i") { error in
+                        TerminalServer.shared.start(failsafe: failsafe) { error in
                             if let error { callback.error(error.localizedDescription) } else { callback.success() }
                         }
                     }

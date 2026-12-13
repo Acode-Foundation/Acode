@@ -26,6 +26,15 @@ static int clockid_to_real(uint_t clock, clockid_t *real) {
     return 0;
 }
 
+// Guest tasks run on host threads. Dart queries the thread CPU clock while
+// compiling, but this clock cannot be used for sleeps or timerfds.
+static int readable_clock(uint_t clock, clockid_t *real) {
+    if (clock != CLOCK_THREAD_CPUTIME_ID_)
+        return clockid_to_real(clock, real);
+    *real = CLOCK_THREAD_CPUTIME_ID;
+    return 0;
+}
+
 static struct timer_spec timer_spec_to_real(struct itimerspec_ itspec) {
     struct timer_spec spec = {
         .value.tv_sec = itspec.value.sec,
@@ -69,7 +78,7 @@ dword_t sys_clock_gettime(dword_t clock, addr_t tp) {
         ts.tv_nsec = rusage.utime.usec * 1000;
     } else {
         clockid_t clock_id;
-        if (clockid_to_real(clock, &clock_id)) return _EINVAL;
+        if (readable_clock(clock, &clock_id)) return _EINVAL;
         int err = clock_gettime(clock_id, &ts);
         if (err < 0)
             return errno_map();
@@ -86,7 +95,7 @@ dword_t sys_clock_gettime(dword_t clock, addr_t tp) {
 dword_t sys_clock_getres(dword_t clock, addr_t res_addr) {
     STRACE("clock_getres(%d, %#x)", clock, res_addr);
     clockid_t clock_id;
-    if (clockid_to_real(clock, &clock_id)) return _EINVAL;
+    if (readable_clock(clock, &clock_id)) return _EINVAL;
 
     struct timespec res;
     int err = clock_getres(clock_id, &res);

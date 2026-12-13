@@ -1,0 +1,81 @@
+#!/bin/bash
+# Keep Linux children (including npm's native package launchers) on the original PATH.
+[[ ${ISH_NODE_NO_ARG_INJECTION-} == 1 ]] || unset ISH_NODE_NO_ARG_INJECTION
+name=${0##*/}
+bin=${0%/*}
+PATH=:${PATH}:
+PATH=${PATH//:"$bin":/:}
+PATH=${PATH#:}
+export PATH=${PATH%:}
+linux() {
+  unset ACODE_WEB_PORT ACODE_WEB_KEY ACODE_WEB_FOLDERS
+  if ! command -v "$name" >/dev/null; then
+    echo "$name needs Linux Node.js. Install it with: apk add nodejs npm" >&2
+    exit 127
+  fi
+  exec "$name" "$@"
+}
+[[ -n ${ACODE_WEB_PORT-} && ${ACODE_LINUX-} != 1 ]] || linux "$@"
+case "$name" in
+  node)
+    case ${1-} in
+      -e|--eval|-p|--print|-v|--version) ;;
+      /*|../*|*opencode*|*node_modules/.bin/*) linux "$@" ;;
+      *.mjs|*.js|*.cjs|*.ts) ;;
+      *) linux "$@" ;;
+    esac ;;
+  npm|npx)
+    [[ ${npm_config_global-} != true && ${NPM_CONFIG_GLOBAL-} != true && ${npm_config_location-} != global && ${NPM_CONFIG_LOCATION-} != global ]] || linux "$@"
+    # Never send a private package name to a different registry after an upgrade.
+    [[ -z ${npm_config_userconfig-}${NPM_CONFIG_USERCONFIG-}${npm_config_registry-}${NPM_CONFIG_REGISTRY-} ]] || linux "$@"
+    for config in .npmrc "$HOME/.npmrc" "${NPM_CONFIG_GLOBALCONFIG:-/acode/npmrc}"; do
+      if [[ -f $config ]] && grep -Eiq '^[[:space:]]*((global|location|prefix|(@[^:]+:)?registry)[[:space:]]*=|.*(_auth|_password))' "$config"; then
+        linux "$@"
+      fi
+    done
+    for arg in "$@"; do
+      case $arg in
+        next|next@*|sharp|sharp@*|canvas|canvas@*|node-sass|node-sass@*|better-sqlite3|better-sqlite3@*) linux "$@" ;;
+        -g*|--global*|--location|--location=global|--prefix*|*opencode*|--userconfig*) linux "$@" ;;
+      esac
+    done
+    if [[ $name == npm ]]; then
+      case ${1-} in
+        i|install|ci|run|run-script|start|test|exec|ls|list|uninstall|-v|--version) ;;
+        *) linux "$@" ;;
+      esac
+    else
+      case ${1-} in
+        vite|tsc|prettier|eslint|--version|-v) ;;
+        *) linux "$@" ;;
+      esac
+    fi ;;
+esac
+# web-exec reports the physical getcwd, so route on it rather than a symlinked $PWD.
+cd -P . 2>/dev/null || linux "$@"
+# Do not import the whole home directory or a guest-only location.
+case "$PWD/" in
+  /public/?*/|/home/?*/|/root/?*/) ;;
+  /public/|/root/|/home/)
+    case ${1-} in -v|--version) ;; *) linux "$@" ;; esac ;;
+  *)
+    shared=false
+    while IFS= read -r folder; do
+      [[ -n $folder && ( "$PWD/" == "$folder/"* || "$PWD" == "${folder%/}/"* ) ]] && shared=true
+    done <<< "$ACODE_WEB_FOLDERS"
+    "$shared" || linux "$@" ;;
+esac
+[[ ! -f binding.gyp && ! -f npm-shrinkwrap.json && ! -e node_modules && ! -L node_modules ]] || linux "$@"
+# A VM rooted at the current folder cannot resolve existing Linux dependencies above it.
+parent=${PWD%/*}
+while [[ -n $parent ]]; do
+  [[ ! -e "$parent/node_modules" && ! -L "$parent/node_modules" ]] || linux "$@"
+  if [[ ! -f package.json && -f "$parent/package.json" ]]; then linux "$@"; fi
+  parent=${parent%/*}
+done
+# Keep the install and the scripts on the same engine. SWC and other native
+# add-ons cannot be selected safely after the dev server has started.
+if [[ -f package.json ]] && grep -Eq '"(next|sharp|canvas|node-sass|better-sqlite3|opencode-ai)"[[:space:]]*:' package.json; then
+  linux "$@"
+fi
+exec "$bin/web-exec" "$ACODE_WEB_PORT" "$ACODE_WEB_KEY" "$name" "$@"

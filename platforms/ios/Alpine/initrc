@@ -1,0 +1,36 @@
+source /initrc
+if [[ -n ${ACODE_WEB_PORT-} ]]; then
+    source /acode-assets/web-initrc
+fi
+
+# Only replace the generated prompt. Some versions of sh expand \033 when writing it.
+[[ ${PROMPT_COMMAND-} == '_PS1_PATH=$(_shorten_path); _PS1_EXIT=$?' ]] || return 0
+[[ ${#PROMPT_COMMAND[@]} == 1 && -n ${PS1-} ]] || return 0
+declare -F acode_prompt >/dev/null && return 0
+[[ ${PS1//$'\e'/\\033} == '\[\033[1;32m\]\u\[\033[0m\]@localhost \[\033[1;34m\]$_PS1_PATH\[\033[0m\] \[$([ $_PS1_EXIT -ne 0 ] && echo "\033[31m")\]$\[\033[0m\] ' ]] || return 0
+# A user may have replaced just the helper in .bashrc. Inspect its source once at startup.
+[[ $(shopt -s extdebug; declare -F _shorten_path) == *" /initrc" ]] || return 0
+
+# Both command substitutions in the original prompt fork a Linux process on every redraw.
+acode_prompt() {
+    local status=$? path=$PWD
+    acodePromptColor=
+    if (( status != 0 )); then acodePromptColor=$'\033[31m'; fi
+
+    if [[ $HOME != / && ( $path == "$HOME" || $path == "$HOME/"* ) ]]; then
+        path="~${path#"$HOME"}"
+    fi
+    acodePromptPath=
+    if [[ $path == /* ]]; then
+        acodePromptPath=/
+        path=${path#/}
+    fi
+    while [[ $path == */* ]]; do
+        acodePromptPath+="${path:0:1}/"
+        path=${path#*/}
+    done
+    acodePromptPath+="$path"
+}
+
+PROMPT_COMMAND=acode_prompt
+PS1='\[\033[1;32m\]\u\[\033[0m\]@localhost \[\033[1;34m\]$acodePromptPath\[\033[0m\] \[$acodePromptColor\]$\[\033[0m\] '

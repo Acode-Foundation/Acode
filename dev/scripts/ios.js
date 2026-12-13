@@ -3,6 +3,9 @@ const { spawnSync } = require("node:child_process");
 const { getAppConfig, getRequestedMode } = require("../config");
 const { sync } = require("../sync");
 const { prepareAds } = require("./iosAds");
+const {
+	prepareWebTerminal,
+} = require("../../platforms/ios/WebTerminal/prepare.cjs");
 const root = path.resolve(__dirname, "../..");
 
 module.exports = { parseOptions, build, launch };
@@ -62,6 +65,7 @@ function prepare(options) {
 		);
 	}
 	prepareAds(options.mode);
+	prepareWebTerminal();
 }
 
 function build(options) {

@@ -8,7 +8,7 @@ final class LocalHTTPConnection {
     private var parser = LocalHTTPParser()
     private var sentContinue = false
     private var started = false
-    private var finished = false
+    private(set) var finished = false
     private var headOnly = false
     private var deadline: DispatchWorkItem?
     var onClose: (() -> Void)?

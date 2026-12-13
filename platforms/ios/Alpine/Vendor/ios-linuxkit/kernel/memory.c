@@ -629,7 +629,11 @@ int pt_set_flags(struct mem *mem, page_t start, pages_t pages, int flags) {
             // force to be page aligned
             data = (void *) ((uintptr_t) data & ~(real_page_size - 1));
             int prot = PROT_READ;
-            if (flags & P_WRITE) prot |= PROT_WRITE;
+            // Several anonymous guest pages may share this host page. Restoring
+            // read access on one must not revoke writes on its neighbours.
+            // Guest write permissions are checked per page in mem_ptr_nofault.
+            if ((flags & P_WRITE) || ((old_flags & P_ANONYMOUS) && real_page_size > PAGE_SIZE))
+                prot |= PROT_WRITE;
             if (mprotect(data, real_page_size, prot) < 0)
                 return errno_map();
         }
@@ -699,9 +703,35 @@ static void *mem_ptr_nofault(struct mem *mem, addr_t addr, int type) {
     struct pt_entry *entry = mem_pt(mem, PAGE(addr));
     if (entry == NULL)
         return NULL;
+    // A protected anonymous page may still have a readable host neighbour.
+    if ((entry->flags & (P_ANONYMOUS | P_RWX)) == P_ANONYMOUS)
+        return NULL;
     if (type == MEM_WRITE && !P_WRITABLE(entry->flags))
         return NULL;
     return entry->data->data + entry->offset + PGOFFSET(addr);
+}
+
+// Called with the write lock. Four adjacent 4 KiB faults on Apple Silicon
+// otherwise consume four separate 16 KiB host pages in a dense Bun heap.
+static void fault_reservation(struct mem *mem, page_t page) {
+    struct mem_reservation *res = mem_find_reservation(mem, page);
+    if (!res || !(res->flags & P_RWX))
+        return;
+
+    page_t start = page, end = page + 1;
+    if (!(res->flags & P_SHARED) && real_page_size > PAGE_SIZE) {
+        pages_t group = real_page_size / PAGE_SIZE;
+        page_t base = page - page % group;
+        while (start > base && start > res->start && !mem_pt(mem, start - 1))
+            start--;
+        while (end < base + group && end < res->start + res->pages && !mem_pt(mem, end))
+            end++;
+    }
+    if (pt_map_nothing(mem, start, end - start, res->flags & ~P_GROWSDOWN) < 0)
+        return;
+#if ANON_MMAP_LIMIT_PAGES > 0
+    atomic_fetch_add(&anon_page_count, (long)(end - start));
+#endif
 }
 
 void *mem_ptr(struct mem *mem, addr_t addr, int type) {
@@ -772,8 +802,7 @@ void *mem_ptr(struct mem *mem, addr_t addr, int type) {
         goto have_entry;
 
 check_reservation: ;
-        struct mem_reservation *res = mem_find_reservation(mem, page);
-        if (res == NULL)
+        if (mem_find_reservation(mem, page) == NULL)
             return NULL;
         read_wrunlock(&mem->lock);
         if (in_jit) {
@@ -784,14 +813,9 @@ check_reservation: ;
         } else {
             write_wrlock(&mem->lock);
         }
-        entry = mem_pt(mem, page);
-        if (entry == NULL) {
-#if ANON_MMAP_LIMIT_PAGES > 0
-            atomic_fetch_add(&anon_page_count, 1);
-#endif
-            if (pt_map_nothing(mem, page, 1, res->flags & ~P_GROWSDOWN) >= 0)
-                mem_changed(mem);
-        }
+        // Both the mapping and the reservation can change during lock upgrade.
+        if (mem_pt(mem, page) == NULL)
+            fault_reservation(mem, page);
         write_wrunlock(&mem->lock);
         read_wrlock(&mem->lock);
         entry = mem_pt(mem, page);

@@ -32,6 +32,7 @@ test("iPhone development always prepares advertising metadata before opening Xco
 	const result = runScript(["run", "--device", "--skip-web"]);
 	expect(result.process.exitCode).toBeUndefined();
 	expect(result.prepareAds).toHaveBeenCalledWith("Debug");
+	expect(result.prepareWebTerminal).toHaveBeenCalledOnce();
 	expect(result.spawn.mock.calls.map(([command]) => command)).toEqual(["open"]);
 	expect(result.log.mock.calls.flat().join("\n")).toContain("runner scheme");
 });
@@ -122,6 +123,7 @@ function runScript(args) {
 		stderr: "",
 	}));
 	const prepareAds = vi.fn();
+	const prepareWebTerminal = vi.fn();
 	const sync = vi.fn();
 	const module = { exports: {} };
 	const scriptProcess = {
@@ -139,6 +141,8 @@ function runScript(args) {
 			};
 		if (name === "../sync") return { sync };
 		if (name === "./iosAds") return { prepareAds };
+		if (name === "../../platforms/ios/WebTerminal/prepare.cjs")
+			return { prepareWebTerminal };
 		return require(name);
 	};
 	scriptRequire.main = module;
@@ -156,5 +160,13 @@ function runScript(args) {
 		},
 		{ filename },
 	);
-	return { spawn, prepareAds, sync, process: scriptProcess, log, error };
+	return {
+		spawn,
+		prepareAds,
+		prepareWebTerminal,
+		sync,
+		process: scriptProcess,
+		log,
+		error,
+	};
 }

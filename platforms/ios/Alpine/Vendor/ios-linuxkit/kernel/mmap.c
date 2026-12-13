@@ -58,9 +58,14 @@ static addr_t do_mmap(addr_t addr, uint64_t len, dword_t prot, dword_t flags, fd
     if (!pages) return _EINVAL;
     page_t page;
     bool caller_hint_used = false;
-    if (addr != 0) {
-        if (PGOFFSET(addr) != 0)
+    // Linux rounds an optional address hint (e.g. a Dart function pointer)
+    // down to a page boundary. Only a fixed mapping requires exact alignment.
+    if (PGOFFSET(addr) != 0) {
+        if (flags & MMAP_FIXED)
             return _EINVAL;
+        addr -= PGOFFSET(addr);
+    }
+    if (addr != 0) {
         page = PAGE(addr);
 #ifdef GUEST_ARM64
         // ARM64 has a 48-bit guest page table, so high-address hints are

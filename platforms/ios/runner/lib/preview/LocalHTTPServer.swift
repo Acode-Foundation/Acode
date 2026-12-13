@@ -22,7 +22,6 @@ final class LocalHTTPServer {
         } else {
             listener = try NWListener(using: parameters, on: endpoint)
         }
-        listener.newConnectionLimit = 64
     }
 
     func start(_ completion: @escaping (Result<Int, Error>) -> Void) {
@@ -39,6 +38,7 @@ final class LocalHTTPServer {
             }
         }
         listener.newConnectionHandler = { [weak self] transport in
+            // NWListener.newConnectionLimit counts lifetime accepts. Cap live requests only.
             guard let self, self.connections.count < 64 else { transport.cancel(); return }
             let client = LocalHTTPConnection(transport, queue: self.queue)
             self.connections[client.id] = client

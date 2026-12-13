@@ -5,14 +5,19 @@ import UIKit
 /// passes through emulated sockets. Guest shells are the only emulated part.
 final class TerminalServer {
     static let shared = TerminalServer()
-    private static let port = 8767
+    #if targetEnvironment(simulator)
+    // Concurrent simulators share the Mac's loopback interface.
+    static let port = ProcessInfo.processInfo.environment["ACODE_TEST_TERMINAL_PORT"].flatMap(UInt16.init).map(Int.init) ?? 8767
+    #else
+    static let port = 8767
+    #endif
     private static let origins: Set = ["https://localhost", "acode://localhost"]
     private static let captureLimit = 16 * 1024 * 1024
     private let queue = DispatchQueue(label: "app.acode.terminal", qos: .userInitiated)
     private let runtime = AlpineRuntime.shared
     private var server: LocalHTTPServer?
     private var listening = false
-    private var shell = ""
+    private var failsafe = false
     private var sessions: [Int32: TerminalSession] = [:]
 
     private init() {
@@ -24,10 +29,10 @@ final class TerminalServer {
 
     var isRunning: Bool { queue.sync { listening } }
 
-    func start(shell: String, completion: @escaping (Error?) -> Void) {
+    func start(failsafe: Bool, completion: @escaping (Error?) -> Void) {
         queue.async { [self] in
             guard server == nil else { completion(nil); return }
-            self.shell = shell
+            self.failsafe = failsafe
             listen(completion)
         }
     }
@@ -81,7 +86,7 @@ final class TerminalServer {
         case ("OPTIONS", _): respond(204, "")
         case ("GET", 0): respond(200, "Acode terminal server")
         case ("GET", 1) where parts[0] == "status": respond(200, "OK")
-        case ("POST", 1) where parts[0] == "terminals": create(request, respond)
+        case ("POST", 1) where parts[0] == "terminals": create(request, client, respond)
         case ("POST", 1) where parts[0] == "execute-command": execute(request, respond)
         case ("GET", 2) where parts[0] == "terminals":
             guard let session else { respond(404, ["error": "Session not found"]); return }
@@ -101,13 +106,33 @@ final class TerminalServer {
         }
     }
 
-    private func create(_ request: LocalHTTPRequest, _ respond: @escaping (Int, Any) -> Void) {
+    private func create(_ request: LocalHTTPRequest, _ client: LocalHTTPConnection, _ respond: @escaping (Int, Any) -> Void) {
         guard let size = Self.size(request.body) else { respond(400, ["error": "Invalid terminal size"]); return }
-        let shell = shell
+        // Every client, including plugins and older editors, opens the same installed shell.
+        // WebKit is optional at boot. Never restart a shell or replay a command on failure.
+        let shell = failsafe ? "exec sh" : "exec bash --rcfile /acode-assets/initrc -i"
+        guard !failsafe, let web = try? WebTerminalRuntime(queue: queue) else {
+            launch(shell, size, nil, client, respond)
+            return
+        }
+        web.start { [self, web] environment in
+            guard listening, !client.finished else { web.stop(); return }
+            if environment != nil { web.resize(rows: size.rows, cols: size.cols) }
+            launch((environment ?? "") + shell, size, environment == nil ? nil : web, client, respond)
+        }
+    }
+
+    private func launch(_ shell: String, _ size: (rows: Int, cols: Int), _ web: WebTerminalRuntime?,
+                        _ client: LocalHTTPConnection, _ respond: @escaping (Int, Any) -> Void) {
         runtime.queue.async { [self] in
             do {
                 let session = try runtime.startTerminal(shell, rows: size.rows, cols: size.cols, queue: queue)
                 queue.async { [self, session] in
+                    guard listening, !client.finished else { web?.stop(); terminate(session); return }
+                    session.webRuntime = web
+                    web?.onFailure = { [weak session] in
+                        session?.receive(Data("\r\nWeb runtime stopped. Open a new terminal or use ACODE_LINUX=1.\r\n".utf8))
+                    }
                     sessions[session.pid] = session
                     session.onFinish = { [weak self, weak session] in
                         if let session { self?.sessions.removeValue(forKey: session.pid) }
@@ -115,7 +140,7 @@ final class TerminalServer {
                     respond(200, String(session.pid))
                 }
             } catch {
-                queue.async { respond(500, ["error": error.localizedDescription]) }
+                queue.async { web?.stop(); respond(500, ["error": error.localizedDescription]) }
             }
         }
     }

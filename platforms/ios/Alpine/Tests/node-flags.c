@@ -43,6 +43,11 @@ int main(int argc, char **argv) {
 
     const char *args[NODE_RUNTIME_ARGS_MAX];
     assert(node_runtime_args_for(NODE_V8_VERSION(13, 6), args) == NODE_RUNTIME_ARGS_MAX);
+    char options[] = "--no-lazy --title=\"keep --no-opt here\" --single-threaded --max-old-space-size=512 --no-opt-extra";
+    node_filter_options(options, args, NODE_RUNTIME_ARGS_MAX);
+    assert(!strstr(options, "--no-lazy") && !strstr(options, "--single-threaded"));
+    assert(strstr(options, "--title=\"keep --no-opt here\""));
+    assert(strstr(options, "--max-old-space-size=512 --no-opt-extra"));
     size_t count = node_runtime_args_for(0, args);
     assert(!includes(args, count, "--no-maglev") && !includes(args, count, "--no-sparkplug"));
     assert(includes(args, count, "--single-threaded") && includes(args, count, "--no-lazy"));

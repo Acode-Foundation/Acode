@@ -254,7 +254,9 @@ dword_t sys_clone3(addr_t args_addr, size_t size) {
     if (user_read(args_addr, &args, size))
         return _EFAULT;
 
-    if (args.pidfd != 0 || args.set_tid != 0 || args.set_tid_size != 0 || args.cgroup != 0)
+    // glibc fills pidfd even for ordinary pthreads. The pointer is unused
+    // without CLONE_PIDFD, which sys_clone rejects as an unsupported flag.
+    if (args.set_tid != 0 || args.set_tid_size != 0 || args.cgroup != 0)
         return _EINVAL;
     if (args.exit_signal & ~0xffULL)
         return _EINVAL;

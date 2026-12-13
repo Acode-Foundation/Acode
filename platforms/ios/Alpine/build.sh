@@ -63,6 +63,26 @@ if [[ -n "${TARGET_BUILD_DIR:-}" ]]; then
     mkdir -p "$resources"
     cp "$alpine_dir/../../android/app/src/store/assets/alpine_assets/arm64/alpine.rootfs" "$resources/alpine.rootfs"
     cp "$alpine_dir/../../android/app/src/main/assets/init-alpine.sh" "$resources/init-alpine.sh"
+    cp "$alpine_dir/initrc" "$resources/initrc"
+    web="$alpine_dir/../WebTerminal"
+    web_assets="$alpine_dir/../../../.ios-build/web-terminal"
+    # Direct Xcode builds may bypass dev/scripts/ios.js.
+    for input in package-lock.json package.json prepare.cjs fetch.js; do
+        if [[ ! -s "$web_assets/index.js" || ! -s "$web_assets/vendor/npm-pack.bin" || "$web/$input" -nt "$web_assets/index.js" ]]; then
+            command -v node >/dev/null || { echo "error: Run node platforms/ios/WebTerminal/prepare.cjs before building in Xcode."; exit 1; }
+            node "$web/prepare.cjs"
+            break
+        fi
+    done
+    mkdir -p "$resources/web-bin" "$resources/WebTerminal"
+    cp -R "$web_assets/." "$resources/WebTerminal/"
+    cp "$web/runtime.js" "$web/project.js" "$web/store.js" "$web/index.html" "$resources/WebTerminal/"
+    cp "$web/initrc" "$resources/web-initrc"
+    for name in node npm npx; do
+        install -m 755 "$web/command" "$resources/web-bin/$name"
+    done
+    /usr/bin/clang -target aarch64-linux-gnu -ffreestanding -fno-stack-protector -Os -c "$web/exec.c" -o "$build_dir/web-exec.o"
+    ld.lld -static -s "$build_dir/web-exec.o" -o "$resources/web-exec"
     cp "$alpine_dir/Assets/axs" "$resources/axs"
     cp "$alpine_dir/Vendor/ios-linuxkit/LICENSE.md" "$resources/ios-linuxkit-LICENSE.md"
     cp "$alpine_dir/Vendor/ios-linuxkit/LICENSE.IOS" "$resources/LICENSE.IOS"
