@@ -1,8 +1,11 @@
 package com.foxdebug.acode.runtime
 
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.webkit.JavascriptInterface
+import androidx.core.os.HandlerCompat
 import com.foxdebug.acode.runtime.webview.AppWebView
 import kotlin.collections.LinkedHashMap
 
@@ -16,6 +19,10 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
         ServiceRegistry.definitions.associateBy { definition -> definition.name.key }
 
     private val services: MutableMap<String, Service> = LinkedHashMap()
+
+    // Asynchronous messages skip the sync barrier a pending frame posts, so
+    // bridge calls don't wait for the next draw while the page is busy.
+    private val mainHandler: Handler = HandlerCompat.createAsync(Looper.getMainLooper())
 
     @Volatile
     var generation: Long = 0
@@ -55,7 +62,7 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
             return true
         }
         val requestGeneration = generation
-        webView.post {
+        mainHandler.post {
             if (generation != requestGeneration) return@post
             try {
                 val service = getService(definition)
@@ -79,6 +86,10 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
             }
         }
         return true
+    }
+
+    fun postToMain(task: Runnable) {
+        mainHandler.post(task)
     }
 
     fun remapUri(uri: Uri?): Uri? {
