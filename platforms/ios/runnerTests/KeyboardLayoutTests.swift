@@ -44,9 +44,8 @@ final class KeyboardLayoutTests: BridgeTestCase {
 
     func testKeyboardResizeKeepsTheEditorCaretVisible() async throws {
         let webView = try await editorWebView()
-        var responder: UIResponder? = webView
-        while responder != nil, !(responder is WebViewController) { responder = responder?.next }
-        let controller = try XCTUnwrap(responder as? WebViewController)
+        let controller = try webViewController(for: webView)
+        let window = try XCTUnwrap(webView.window)
         let originalFrame = webView.frame
         addTeardownBlock { @MainActor in
             _ = try? await webView.callAsyncJavaScript("""
@@ -93,7 +92,8 @@ final class KeyboardLayoutTests: BridgeTestCase {
         let frame = CGRect(x: 0, y: controller.view.bounds.height - height,
                            width: controller.view.bounds.width, height: height)
         NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
-            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: controller.view.convert(frame, to: nil)])
+            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: controller.view.convert(frame, to: window.screen.coordinateSpace)])
+        XCTAssertEqual(controller.keyboardHeight, height - controller.systemBottomInset, accuracy: 1)
         // Resize WebKit directly so free-edition banner layout cannot undo the fixture.
         webView.frame.size.height -= min(200, webView.bounds.height / 3)
         let result = try await webView.callAsyncJavaScript("""

@@ -57,7 +57,7 @@ export default {
 	},
 	/**
 	 * Pop action from stack
-	 * @param {number} repeat pop action multiple times
+	 * @param {number} [repeat] pop action multiple times
 	 * @returns
 	 */
 	async pop(repeat) {

@@ -208,7 +208,7 @@ module.exports = (env, options) => {
           {
             from: 'src/index.html',
             to: 'index.html',
-            // iOS lets the home indicator overlay the web view; env(safe-area-inset-*) is 0 without cover.
+            // iOS needs viewport-fit=cover to expose the landscape cutout insets.
             ...(platform === 'ios' && {
               transform: (content) => {
                 const html = content.toString();
