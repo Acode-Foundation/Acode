@@ -16,6 +16,10 @@
 - iOS: files with malformed text decode like on Android instead of failing to open.
 - iOS on Mac: removed a phantom keyboard inset that hid the bottom quick tools row.
 - Translations: updated Spanish (es-sv).
+- [`acode.select()`](https://github.com/Acode-Foundation/Acode/blob/main/src/lib/acode.js) and [`select()`](https://github.com/Acode-Foundation/Acode/blob/main/src/dialogs/select.js):
+  - The returned `Promise` now resolves with `undefined` when dismissed instead of staying pending forever, so code after `await` or inside `.then()` runs and callers (including plugins) should guard against `undefined` results. Passing `true` as the third argument* rejects the `Promise` on dismissal instead of resolving `undefined`.
+  <br><br><sub>*Via the current `typeof arguments[2] === "boolean"` check (for now) rather than checking for an object and coercing non-object value with `!!`</sub>
+  - Saving a file on the same tab after dismissing the "Select folder" dialog (during initial save of a new file or "Save As") now works as expected because the underlying `select()` promise settles cleanly.
 
 ## v1.13.7
 
