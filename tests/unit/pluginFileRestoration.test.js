@@ -137,6 +137,7 @@ function setup() {
 				select: selectLocation,
 				addFolder: vi.fn(),
 			},
+			"lib/reviewPrompt": { recordSave: vi.fn() },
 			"pages/fileBrowser": {},
 			"utils/helpers": helpers,
 			"utils/Url": url,

@@ -58,6 +58,19 @@ describe("format on save", () => {
 	});
 });
 
+describe("review prompt", () => {
+	it("counts manual saves but not automatic ones", async () => {
+		const file = createFile("content");
+		const ctx = createSaveHarness(file, () => {});
+
+		expect(await ctx.saveFile(file, false, { automatic: true })).toBe(true);
+		expect(ctx.recordSave).not.toHaveBeenCalled();
+
+		expect(await ctx.saveFile(file)).toBe(true);
+		expect(ctx.recordSave).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe("prettier formatter", () => {
 	it("does not overwrite the editor when its document changed while formatting", async () => {
 		const formatting = createDeferred();
@@ -140,6 +153,7 @@ function createFile(content) {
 function createSaveHarness(file, format) {
 	const diskText = file.session.doc.toString();
 	const writeFile = vi.fn(async () => true);
+	const recordSave = vi.fn();
 	const manager = {
 		activeFile: file,
 		TIMEOUT_VALUE: 10,
@@ -165,6 +179,7 @@ function createSaveHarness(file, format) {
 			"dialogs/prompt": async () => null,
 			"dialogs/select": async () => null,
 			"lib/recents": { addFolder: vi.fn(), addFile: vi.fn() },
+			"lib/reviewPrompt": { recordSave },
 			"pages/fileBrowser": {},
 			"utils/eol": { detectEol, getEolSeparator, normalizeEol },
 			"utils/helpers": {
@@ -183,5 +198,5 @@ function createSaveHarness(file, format) {
 			acode: { exec: (key) => key === "format" && format() },
 		},
 	);
-	return { saveFile, writeFile };
+	return { saveFile, writeFile, recordSave };
 }
