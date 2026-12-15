@@ -4,31 +4,45 @@ import UIKit
 /// Serves the AXS HTTP/WebSocket API from the host so terminal traffic never
 /// passes through emulated sockets. Guest shells are the only emulated part.
 final class TerminalServer {
-    static let shared = TerminalServer()
-    private static let port = 8767
+    static let shared = TerminalServer(queue: DispatchQueue(label: "app.acode.terminal", qos: .userInitiated),
+                                       notifications: .default, makeListener: LocalHTTPServer.makeListener)
     private static let origins: Set = ["https://localhost", "acode://localhost"]
     private static let captureLimit = 16 * 1024 * 1024
-    private let queue = DispatchQueue(label: "app.acode.terminal", qos: .userInitiated)
+    private let queue: DispatchQueue
+    private let listener: TerminalListener
     private let runtime = AlpineRuntime.shared
-    private var server: LocalHTTPServer?
-    private var listening = false
-    private var shell = ""
+    private(set) var shell = ""
     private var sessions: [Int32: TerminalSession] = [:]
 
-    private init() {
+    init(queue: DispatchQueue, notifications: NotificationCenter, makeListener: @escaping LocalHTTPServer.ListenerFactory) {
+        self.queue = queue
+        listener = TerminalListener(queue: queue, makeListener: makeListener)
+        listener.onRequest = { [weak self] request, client in self?.route(request, client) }
         // iOS reclaims listening sockets of suspended apps; sessions outlive the listener.
-        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.queue.async { self?.relisten() }
+        notifications.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { self?.listener.relisten() }
         }
     }
 
-    var isRunning: Bool { queue.sync { listening } }
+    #if DEBUG
+    /// Seed an isolated registry without starting guest processes or a listener.
+    convenience init(queue: DispatchQueue, sessionIDs: [Int32]) {
+        self.init(queue: queue, notifications: NotificationCenter(), makeListener: LocalHTTPServer.makeListener)
+        for pid in sessionIDs { sessions[pid] = TerminalSession(queue: queue) }
+    }
+    #endif
+
+    var isRunning: Bool { queue.sync { listener.isRunning } }
+    var sessionIDs: [String] { queue.sync { sessions.keys.map(String.init) } }
+
+    func terminateSession(_ pid: Int32) {
+        queue.sync { closeSession(pid) }
+    }
 
     func start(shell: String, completion: @escaping (Error?) -> Void) {
         queue.async { [self] in
-            guard server == nil else { completion(nil); return }
-            self.shell = shell
-            listen(completion)
+            if listener.isIdle { self.shell = shell }
+            listener.start(completion)
         }
     }
 
@@ -36,36 +50,8 @@ final class TerminalServer {
         queue.async { [self] in
             for session in sessions.values { terminate(session) }
             sessions.removeAll()
-            server?.stop()
-            server = nil
-            listening = false
+            listener.stop()
         }
-    }
-
-    private func listen(_ completion: @escaping (Error?) -> Void = { _ in }) {
-        do {
-            let server = try LocalHTTPServer(port: Self.port, loopback: true, queue: queue)
-            self.server = server
-            server.onRequest = { [weak self] request, client in self?.route(request, client) }
-            server.start { [weak self, weak server] result in
-                guard let self, self.server === server else { return }
-                switch result {
-                case .success:
-                    listening = true
-                    completion(nil)
-                case .failure(let error):
-                    self.server = nil
-                    listening = false
-                    completion(error)
-                }
-            }
-        } catch { completion(error) }
-    }
-
-    private func relisten() {
-        guard let server else { return }
-        listening = false
-        server.stop { [weak self] in self?.queue.async { self?.listen() } }
     }
 
     private func route(_ request: LocalHTTPRequest, _ client: LocalHTTPConnection) {
@@ -94,8 +80,7 @@ final class TerminalServer {
             respond(200, ["success": true])
         case ("POST", 3) where parts[0] == "terminals" && parts[2] == "terminate":
             guard let session else { respond(404, ["error": "Session not found"]); return }
-            sessions.removeValue(forKey: session.pid)
-            terminate(session)
+            closeSession(session.pid)
             respond(200, ["success": true])
         default: respond(404, ["error": "Not found"])
         }
@@ -110,7 +95,8 @@ final class TerminalServer {
                 queue.async { [self, session] in
                     sessions[session.pid] = session
                     session.onFinish = { [weak self, weak session] in
-                        if let session { self?.sessions.removeValue(forKey: session.pid) }
+                        guard let self, let session, self.sessions[session.pid] === session else { return }
+                        self.sessions.removeValue(forKey: session.pid)
                     }
                     respond(200, String(session.pid))
                 }
@@ -161,6 +147,11 @@ final class TerminalServer {
                 queue.async { answer(500, "", error.localizedDescription) }
             }
         }
+    }
+
+    private func closeSession(_ pid: Int32) {
+        guard let session = sessions.removeValue(forKey: pid) else { return }
+        terminate(session)
     }
 
     private func terminate(_ session: TerminalSession) {

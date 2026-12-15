@@ -60,6 +60,24 @@ final class PreviewServerTests: BridgeTestCase {
         XCTAssertEqual(result, true)
     }
 
+    func testPreviewServerOnlyAcceptsIPv4LoopbackConnections() async throws {
+        let port = try await startPreviewServer()
+        try await assertPreview(host: "localhost", port: port)
+        try await assertConnectionRefused(host: "[::1]", port: port)
+    }
+
+    func testPreviewServerRefusesNonLoopbackIPv4() async throws {
+        let webView = try await appWebView()
+        let addresses = try await webView.callAsyncJavaScript("""
+            return await new Promise((resolve,reject)=>Bridge.exec(resolve,reject,'Native','getIpAddresses',[]));
+            """, arguments: [:], in: nil, contentWorld: .page) as? [String]
+        guard let address = try XCTUnwrap(addresses).first(where: { !$0.contains(":") }) else {
+            throw XCTSkip("No non-loopback IPv4 interface available")
+        }
+        let port = try await startPreviewServer()
+        try await assertConnectionRefused(host: address, port: port)
+    }
+
     func testServerBridgeFilesRangesAndParallelRequests() async throws {
         let webView = try await appWebView()
         let file = AppFiles.shared.cache.appendingPathComponent("preview # ✓.bin")
@@ -111,5 +129,40 @@ final class PreviewServerTests: BridgeTestCase {
             return true;
             """, arguments: ["port": port, "file": file.absoluteString], in: nil, contentWorld: .page) as? Bool
         XCTAssertEqual(result, true)
+    }
+
+    private func startPreviewServer() async throws -> Int {
+        let webView = try await appWebView()
+        let port = Int.random(in: 49152...60000)
+        _ = try await webView.callAsyncJavaScript("""
+            await new Promise((resolve,reject)=>{
+                const server=CreateServer(port,resolve,reject);
+                server.setOnRequestHandler(request=>server.send(request.requestId,{status:200,body:'preview'}),reject);
+            });
+            """, arguments: ["port": port], in: nil, contentWorld: .page)
+        addTeardownBlock { @MainActor in
+            _ = try await webView.callAsyncJavaScript("""
+                await new Promise((resolve,reject)=>Bridge.exec(resolve,reject,'Server','stop',[port]));
+                """, arguments: ["port": port], in: nil, contentWorld: .page)
+        }
+        try await assertPreview(host: "127.0.0.1", port: port)
+        return port
+    }
+
+    private func assertPreview(host: String, port: Int) async throws {
+        let url = try XCTUnwrap(URL(string: "http://\(host):\(port)"))
+        let (body, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 5))
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), "preview")
+    }
+
+    private func assertConnectionRefused(host: String, port: Int) async throws {
+        let url = try XCTUnwrap(URL(string: "http://\(host):\(port)"))
+        do {
+            _ = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 5))
+            XCTFail("Preview accepted an HTTP request on \(host)")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .cannotConnectToHost, "Unexpected error connecting to \(host): \(error)")
+        }
     }
 }

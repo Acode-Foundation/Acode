@@ -17,6 +17,7 @@ import {
 	getResolvedKeyBindingsVersion,
 } from "cm/commandRegistry";
 import fonts from "lib/fonts";
+import platform from "lib/platform";
 import appSettings from "lib/settings";
 import { quotePosixShellArg } from "utils/shell";
 import LigaturesAddon from "./ligatures";
@@ -29,6 +30,7 @@ import TerminalThemeManager from "./terminalThemeManager";
 import TerminalTouchScrolling from "./terminalTouchScrolling";
 import TerminalTouchSelection from "./terminalTouchSelection";
 
+const AXS_PORT = 8767;
 // Backoff for re-attaching to a live PTY after the socket drops (e.g. app suspension).
 const RECONNECT_DELAYS = [0, 500, 1500, 3000];
 const DISCONNECTED_NOTICE =
@@ -44,7 +46,7 @@ export default class TerminalComponent {
 			scrollOnUserInput: true,
 			rows: options.rows || 24,
 			cols: options.cols || 80,
-			port: options.port || 8767,
+			port: options.port || AXS_PORT,
 			renderer: options.renderer || "auto", // 'auto' | 'canvas' | 'webgl'
 			fontSize: terminalSettings.fontSize,
 			fontFamily: terminalSettings.fontFamily,
@@ -945,13 +947,41 @@ export default class TerminalComponent {
 		});
 	}
 
+	get usesNativeSession() {
+		return (
+			platform.isIOS &&
+			this.serverMode &&
+			!this.remoteSsh &&
+			Number(this.options.port) === AXS_PORT
+		);
+	}
+
 	/**
 	 * Re-attach to the same PTY after an unexpected disconnect. When the backend
 	 * stays unreachable the tab is kept and marked disconnected: the shell may
 	 * still be alive, so only its exit or an explicit close ends the session.
 	 */
 	async reconnectToSession() {
+		if (this.intentionalClose || this.processExited) return;
 		if (this.reconnectAttempts >= RECONNECT_DELAYS.length) {
+			if (this.usesNativeSession) {
+				// The old socket may have closed before delivering the shell's exit.
+				const pid = this.pid;
+				const ids = await Terminal.getSessionIds().catch(() => null);
+				if (
+					this.intentionalClose ||
+					this.processExited ||
+					this.isConnected ||
+					this.pid !== pid
+				) {
+					return;
+				}
+				if (Array.isArray(ids) && !ids.includes(String(pid))) {
+					this.processExited = true;
+					this.onDisconnect?.({ processExited: true });
+					return;
+				}
+			}
 			this.reconnectAttempts = 0;
 			this.disconnected = true;
 			this.terminal.write(DISCONNECTED_NOTICE);
@@ -1496,6 +1526,12 @@ export default class TerminalComponent {
 
 		if (this.pid && this.serverMode) {
 			try {
+				if (this.usesNativeSession) {
+					if (!this.processExited) {
+						await Terminal.terminateSession(String(this.pid));
+					}
+					return;
+				}
 				await new Promise((resolve, reject) => {
 					Bridge.http.sendRequest(
 						`http://127.0.0.1:${this.options.port}/terminals/${this.pid}/terminate`,

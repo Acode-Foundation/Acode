@@ -11,20 +11,29 @@ final class ServerService: BaseService {
         init(_ transport: LocalHTTPServer) { self.transport = transport }
     }
 
-    private let queue = DispatchQueue(label: "app.acode.preview")
+    private let queue: DispatchQueue
+    private let makeListener: LocalHTTPServer.ListenerFactory
     private var servers: [Int: Server] = [:]
     private var stopping: [Int: Server] = [:]
 
+    required convenience init(bridge: Bridge) {
+        self.init(bridge: bridge, queue: DispatchQueue(label: "app.acode.preview"), makeListener: LocalHTTPServer.makeListener)
+    }
+
+    init(bridge: Bridge, queue: DispatchQueue, makeListener: @escaping LocalHTTPServer.ListenerFactory) {
+        self.queue = queue
+        self.makeListener = makeListener
+        super.init(bridge: bridge)
+    }
+
     override func reset() {
         queue.async {
-            let active = Array(self.servers.values)
-            self.servers.removeAll()
-            for server in active { server.handler?.release(); server.transport.stop() }
             for server in self.stopping.values {
                 server.replacementHandler?.release(); server.replacementHandler = nil
                 for callback in server.starters { callback.error("Server stopped") }
                 server.starters.removeAll()
             }
+            for port in Array(self.servers.keys) { self.stop(port) }
         }
     }
 
@@ -34,23 +43,7 @@ final class ServerService: BaseService {
             do {
                 switch action {
                 case "start": try self.start(port, callback: callback)
-                case "stop":
-                    guard let server = self.servers.removeValue(forKey: port) else { callback.error("Server not started on port \(port)"); return }
-                    server.handler?.release()
-                    self.stopping[port] = server
-                    server.transport.stop { [weak self] in
-                        guard let self else { return }
-                        self.stopping.removeValue(forKey: port)
-                        callback.success()
-                        let starters = server.starters; server.starters.removeAll()
-                        for starter in starters {
-                            do { try self.start(port, callback: starter) }
-                            catch { starter.error(error.localizedDescription) }
-                        }
-                        if let replacement = self.servers[port] { replacement.handler = server.replacementHandler }
-                        else { server.replacementHandler?.release() }
-                        server.replacementHandler = nil
-                    }
+                case "stop": stop(port, callback: callback)
                 case "setOnRequestHandler":
                     if let server = self.servers[port] {
                         server.handler?.release(); server.handler = callback
@@ -72,6 +65,24 @@ final class ServerService: BaseService {
         }
     }
 
+    private func stop(_ port: Int, callback: Callback? = nil) {
+        guard let server = servers.removeValue(forKey: port) else { callback?.error("Server not started on port \(port)"); return }
+        server.handler?.release()
+        stopping[port] = server
+        server.transport.stop { [weak self] in
+            guard let self, let server = self.stopping.removeValue(forKey: port) else { return }
+            callback?.success()
+            let starters = server.starters; server.starters.removeAll()
+            for starter in starters {
+                do { try self.start(port, callback: starter) }
+                catch { starter.error(error.localizedDescription) }
+            }
+            if let replacement = self.servers[port] { replacement.handler = server.replacementHandler }
+            else { server.replacementHandler?.release() }
+            server.replacementHandler = nil
+        }
+    }
+
     private func start(_ port: Int, callback: Callback) throws {
         if let server = stopping[port] { server.starters.append(callback); return }
         if let server = servers[port] {
@@ -79,9 +90,13 @@ final class ServerService: BaseService {
             else { server.starters.append(callback) }
             return
         }
-        let server = Server(try LocalHTTPServer(port: port, queue: queue))
+        let server = Server(try LocalHTTPServer(port: port, queue: queue, makeListener: makeListener))
         servers[port] = server
         server.starters.append(callback)
+        server.transport.onFailure = { [weak self, weak server] in
+            guard let self, let server, self.servers[port] === server else { return }
+            self.stop(port)
+        }
         server.transport.onRequest = { [weak server] request, client in
             guard let server, let handler = server.handler else { client.respond(status: 503); return }
             server.pending[client.id] = (request, client)
@@ -103,7 +118,7 @@ final class ServerService: BaseService {
                 server.ready = true
                 for callback in callbacks { callback.success("Server started on port \(port)") }
             case .failure(let error):
-                if self?.servers[port] === server { self?.servers.removeValue(forKey: port); server.handler?.release() }
+                if self?.servers[port] === server { self?.stop(port) }
                 for callback in callbacks { callback.error(error.localizedDescription) }
             }
         }

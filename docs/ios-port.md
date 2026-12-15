@@ -309,6 +309,12 @@ that sequence across four server generations and verifies each response comes
 from the replacement handler. Five focused server, parser and editor-preview
 checks pass in each edition.
 
+If a preview listener fails after startup, iOS removes its registration.
+Calling `stop` on an unregistered port invokes `onError` with
+`Server not started on port <port>`, matching Android. Both the preview server
+and the embedded proxy wait for cancellation before reusing a port. The proxy's
+`startServer` result indicates acceptance, and `hasServer` reports readiness.
+
 Both editions also passed a manual preview-to-Safari round trip on the iPad iOS
 18.6 simulator, including the free app's Split View session. Safari visibly loaded
 the unsaved HTML page through Acode's actual preview server. Returning to Acode

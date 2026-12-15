@@ -12,6 +12,16 @@ final class AlpineService: BaseService {
                 case "isAxsRunning":
                     try runtime.shareFiles()
                     callback.success(TerminalServer.shared.isRunning)
+                case "getSessionIds":
+                    try runtime.shareFiles()
+                    callback.success(TerminalServer.shared.sessionIDs)
+                case "terminateSession":
+                    guard let id = args.first as? String, let pid = Int32(id), pid > 0 else {
+                        callback.error("Invalid terminal session")
+                        return
+                    }
+                    TerminalServer.shared.terminateSession(pid)
+                    callback.success()
                 case "install": try install(callback)
                 case "backup", "restore", "uninstall", "clearBackup": try AlpineMaintenance.perform(action, callback: callback)
                 case "startAxs":
