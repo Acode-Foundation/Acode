@@ -8,7 +8,7 @@ import select from "dialogs/select";
 import purchaseListener from "handlers/purchase";
 import auth from "lib/auth";
 import config from "lib/config";
-import loadPlugin from "lib/loadPlugin";
+import { setPluginEnabled } from "lib/loadPlugins";
 import settings from "lib/settings";
 import { interstitialAd } from "lib/startAd";
 import uninstallPlugin from "lib/uninstallPlugin";
@@ -988,19 +988,9 @@ async function more_plugin_action(id, pluginName) {
 		case strings.disable || "Disable":
 		// fallthrough
 		case strings.enable || "Enable":
-			if (enabled) {
-				disabledMap[id] = true; // Disabling
-			} else {
-				delete disabledMap[id]; // Enabling
-			}
-
-			settings.update({ pluginsDisabled: disabledMap }, false);
-
-			// INFO: I don't know how to get all loaded plugins(not installed).
 			const choice = await select(
 				strings.info,
 				[
-					// { value: "reload_plugins", text: strings["reload_plugins"] || "Reload Plugins" },
 					{
 						value: "restart_app",
 						text: strings["restart_app"] || "Restart App",
@@ -1017,24 +1007,13 @@ async function more_plugin_action(id, pluginName) {
 				},
 			);
 
-			// if (choice === "reload_plugins") {
-			// 	// Unmount all currently loaded plugins before reloading
-			// 	if (window.acode && typeof window.acode.getLoadedPluginIds === "function") {
-			// 		for (const pluginId of window.acode.getLoadedPluginIds()) {
-			// 			window.acode.unmountPlugin(pluginId);
-			// 		}
-			// 	}
-			// 	await window.loadPlugins?.();
-			// 	window.toast(strings.success);
-			// }
 			if (choice === "restart_app") {
-				location.reload();
+				await setPluginEnabled(id, !enabled, true);
 			} else if (choice === "single") {
+				await setPluginEnabled(id, !enabled);
 				if (enabled) {
-					window.acode.unmountPlugin(id);
 					window.toast(strings["plugin_disabled"] || "Plugin Disabled");
 				} else {
-					await loadPlugin(id);
 					window.toast(strings["plugin_enabled"] || "Plugin enabled");
 				}
 				if (!$explore.collapsed) {

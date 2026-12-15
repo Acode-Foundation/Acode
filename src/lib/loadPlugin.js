@@ -5,7 +5,7 @@ import Url from "utils/Url";
 import actionStack from "./actionStack";
 import fileIcons from "./fileIcons";
 import generatePluginContext, { connect } from "./pluginContext";
-import { isPreinstalled, recordActivation } from "./preinstall/state";
+import { isPreinstalled } from "./preinstall/state";
 
 export default async function loadPlugin(
 	pluginId,
@@ -55,6 +55,9 @@ export default async function loadPlugin(
 	const mainFiles = [...new Set([pluginJson.main, "main.js"].filter(Boolean))];
 
 	await new Promise((resolve, reject) => {
+		// Pending scripts can be abandoned. Once init starts, its owner must
+		// wait for it to settle before unmounting or starting another version.
+		signal?.addEventListener("abort", resolve, { once: true });
 		const load = (index) => {
 			if (signal?.aborted) return resolve();
 			const $script = (
@@ -99,17 +102,16 @@ export default async function loadPlugin(
 				try {
 					const [cacheFileUrl, ctx] = await initInputs;
 					if (signal?.aborted) return resolve();
+					signal?.removeEventListener("abort", resolve);
 					await acode.initPlugin(pluginId, baseUrl, $page, {
 						fileIcons: iconApi,
 						cacheFileUrl,
 						cacheFile: fsOperation(cacheFile),
 						firstInit: justInstalled,
 						preinstalled: !justInstalled && isPreinstalled(pluginId),
+						signal,
 						ctx,
 					});
-
-					if (!justInstalled && !signal?.aborted)
-						await recordActivation(pluginId, pluginJson, signal);
 					resolve();
 				} catch (error) {
 					if (signal?.aborted) return resolve();
@@ -122,6 +124,7 @@ export default async function loadPlugin(
 		};
 		load(0);
 	});
+	return pluginJson;
 }
 
 /**

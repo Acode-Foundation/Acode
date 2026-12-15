@@ -36,8 +36,8 @@ function setup(plugins) {
 			},
 			"./pluginStorage": { pendingSwaps: new Set() },
 			"./preinstall/state": {
-				isPreinstalled: () => false,
 				readState: () => null,
+				withPluginLock: (id, action) => action(),
 			},
 			"./settings": {
 				__esModule: true,

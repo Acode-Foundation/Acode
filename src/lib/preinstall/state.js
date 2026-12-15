@@ -55,7 +55,7 @@ export function receiptFile(id) {
 	return `.preinstall-${id}.json`;
 }
 
-export async function recordActivation(id, plugin, signal) {
+export async function recordActivation(id, plugin) {
 	const state = readState(id);
 	if (
 		state?.phase !== "activating" ||
@@ -78,7 +78,6 @@ export async function recordActivation(id, plugin, signal) {
 		receiptFile(id),
 		JSON.stringify(completed),
 	);
-	if (signal?.aborted || readState(id)?.phase !== "activating") return;
 	updateState(id, completed);
 	window.dispatchEvent(new CustomEvent("preinstall-ready", { detail: plugin }));
 }

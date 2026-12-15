@@ -33,7 +33,7 @@ export async function commitInitial(id, version, catchUp) {
 }
 
 async function placeInitial(id, version, catchUp) {
-	const activation = { phase: "activating", version, catchUp };
+	const activation = { phase: "activating", version, catchUp, fallback: false };
 	await fsOperation(DATA_STORAGE, staging, id).createFile(
 		".preinstall",
 		JSON.stringify(activation),
@@ -127,6 +127,8 @@ export async function activateDefault(pin, load) {
 		}
 	}
 	try {
+		if (state.fallback && state.version !== pin.version)
+			throw new Error("Previous plugin activation timed out");
 		await load();
 	} catch (error) {
 		if (

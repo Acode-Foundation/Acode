@@ -3,9 +3,11 @@ import { Storage } from "happy-dom";
 import JSZip from "jszip";
 import installPlugin from "lib/installPlugin";
 import loadPlugins, {
+	LOADED_PLUGINS,
 	loadPluginWithTimeout,
 	onPluginLoadCallback,
 	onPluginsLoadCompleteCallback,
+	setPluginEnabled,
 } from "lib/loadPlugins";
 import { pendingSwaps, recoverPluginSwaps } from "lib/pluginStorage";
 import { startPreinstalls } from "lib/preinstall";
@@ -14,9 +16,9 @@ import {
 	needsSync,
 	readState,
 	receiptFile,
-	recordActivation,
 	setupDefaults,
 	takeManualControl,
+	updateState,
 	withPluginLock,
 } from "lib/preinstall/state";
 import { recover } from "lib/preinstall/storage";
@@ -40,7 +42,13 @@ vi.mock("handlers/purchase", () => ({ default: vi.fn() }));
 vi.mock("utils/helpers", () => ({ default: {} }));
 vi.mock("lib/platform", () => ({ default: {} }));
 vi.mock("lib/settings", () => ({
-	default: { value: { pluginsDisabled: disabled } },
+	default: {
+		value: { pluginsDisabled: disabled },
+		async update({ pluginsDisabled }) {
+			for (const id of Object.keys(disabled)) delete disabled[id];
+			Object.assign(disabled, pluginsDisabled);
+		},
+	},
 }));
 vi.mock("lib/loadPlugin", () => ({ default: load }));
 vi.mock("lib/fileTypeHandler", () => ({ default: {} }));
@@ -58,6 +66,7 @@ let newest;
 
 beforeEach(async () => {
 	files.clear();
+	LOADED_PLUGINS.clear();
 	delete disabled[ai];
 	delete disabled[academy];
 	online = { onLine: true };
@@ -96,10 +105,8 @@ beforeEach(async () => {
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 	load.mockReset().mockImplementation(async (id, manual) => {
 		if (manual) return;
-		const plugin = installed(id);
 		expect(isPreinstalled(id)).toBe(true);
-		await recordActivation(id, plugin);
-		return true;
+		return installed(id);
 	});
 });
 
@@ -359,14 +366,27 @@ it("serializes manual installation past the soft timeout without counting the do
 	expect(sent.filter((item) => item.id === ai)).toHaveLength(1);
 });
 
-it("abandons a stuck remote initializer at the hard timeout and credits the bundle once", async () => {
+it("waits for late registration and cleanup after timeout before activating the bundle", async () => {
 	vi.useFakeTimers();
 	const normal = load.getMockImplementation();
+	const resume = Promise.withResolvers();
+	const events = [];
+	acode.unmountPlugin.mockImplementation(async (id) => {
+		if (id !== ai) return;
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		events.push("cleanup");
+	});
 	let candidate;
 	load.mockImplementation(async (id, manual, signal) => {
-		if (installed(id).version !== "2.0.0") return normal(id, manual);
+		if (id !== ai) return normal(id, manual);
+		if (installed(id).version === "1.0.0") {
+			events.push("bundle");
+			return normal(id, manual);
+		}
 		candidate = signal;
-		return new Promise(() => {});
+		await resume.promise;
+		events.push("late registration");
+		return normal(id, manual);
 	});
 	const running = launch();
 	await vi.waitFor(() => expect(candidate).toBeDefined());
@@ -375,10 +395,70 @@ it("abandons a stuck remote initializer at the hard timeout and credits the bund
 	expect(candidate.aborted).toBe(false);
 	expect(readState(ai).receipt).toBeUndefined();
 	await vi.advanceTimersByTimeAsync(45000);
-	await vi.waitFor(() => expect(readState(ai).reported).toBe(true));
 	expect(candidate.aborted).toBe(true);
+	expect(events).toEqual([]);
+	expect(readState(ai).fallback).toBe(true);
+	expect(installed(ai).version).toBe("2.0.0");
+	resume.resolve();
+	await vi.waitFor(() => expect(readState(ai).reported).toBe(true));
+	expect(events).toEqual(["late registration", "cleanup", "bundle"]);
 	expect(installed(ai).version).toBe("1.0.0");
 	expect(sent.filter((item) => item.id === ai)).toHaveLength(1);
+});
+
+it("skips a timed-out remote initializer on the next launch if it never settled", async () => {
+	const dir = `${PLUGIN_DIR}/${ai}`;
+	const activation = { phase: "activating", version: "2.0.0", catchUp: false };
+	files.set(dir, null);
+	files.set(`${dir}/plugin.json`, JSON.stringify(newest.pin));
+	files.set(`${dir}/.preinstall`, JSON.stringify(activation));
+	updateState(ai, { ...activation, fallback: true });
+	await recover(ai);
+	await loadPluginWithTimeout(ai);
+	expect(installed(ai).version).toBe("1.0.0");
+	expect(readState(ai).receipt).toBeDefined();
+	expect(load).toHaveBeenCalledOnce();
+});
+
+it("saves disable during activation and cleans up before a later enable can register", async () => {
+	const resume = Promise.withResolvers();
+	const normal = load.getMockImplementation();
+	load.mockImplementation(async (id) => {
+		if (id === ai) await resume.promise;
+		return normal(id);
+	});
+	const launchTask = launch();
+	await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+	const disabling = setPluginEnabled(ai, false);
+	await vi.waitFor(() => expect(disabled[ai]).toBe(true));
+	expect(acode.unmountPlugin).not.toHaveBeenCalled();
+	resume.resolve();
+	await Promise.all([launchTask, disabling]);
+	expect(acode.unmountPlugin).toHaveBeenCalledExactlyOnceWith(ai);
+	expect(LOADED_PLUGINS.has(ai)).toBe(false);
+	expect(acode[onPluginLoadCallback]).not.toHaveBeenCalledWith(ai);
+	expect(readState(ai).receipt).toBeUndefined();
+	expect(sent.map((item) => item.id)).toEqual([academy]);
+	await setPluginEnabled(ai, true);
+	await vi.waitFor(() => expect(readState(ai).reported).toBe(true));
+	expect(LOADED_PLUGINS.has(ai)).toBe(true);
+	expect(disabled[ai]).toBeUndefined();
+	expect(sent.map((item) => item.id)).toEqual([academy, ai]);
+});
+
+it("keeps the last disable when an earlier enable is still queued", async () => {
+	await launch();
+	const cleanup = Promise.withResolvers();
+	acode.unmountPlugin.mockReturnValueOnce(cleanup.promise);
+	const first = setPluginEnabled(ai, false);
+	await vi.waitFor(() => expect(acode.unmountPlugin).toHaveBeenCalledWith(ai));
+	const enable = setPluginEnabled(ai, true);
+	const last = setPluginEnabled(ai, false);
+	cleanup.resolve();
+	await Promise.all([first, enable, last]);
+	expect(disabled[ai]).toBe(true);
+	expect(LOADED_PLUGINS.has(ai)).toBe(false);
+	expect(sent).toHaveLength(2);
 });
 
 it("keeps the old directory across failed writes, failed initialization and an interrupted manual update", async () => {

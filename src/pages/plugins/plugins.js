@@ -11,7 +11,7 @@ import actionStack from "lib/actionStack";
 import auth from "lib/auth";
 import config from "lib/config";
 import installPlugin from "lib/installPlugin";
-import loadPlugin from "lib/loadPlugin";
+import { setPluginEnabled } from "lib/loadPlugins";
 import settings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
 import Plugin from "pages/plugin";
@@ -805,17 +805,10 @@ export default function PluginsInclude(updates) {
 	}
 
 	async function onToggleEnabled(id, enabled) {
-		const disabledMap = settings.value.pluginsDisabled || {};
-
+		await setPluginEnabled(id, !enabled);
 		if (enabled) {
-			disabledMap[id] = true;
-			settings.update({ pluginsDisabled: disabledMap }, false);
-			window.acode.unmountPlugin(id);
 			window.toast(strings["plugin_disabled"] || "Plugin Disabled");
 		} else {
-			delete disabledMap[id];
-			settings.update({ pluginsDisabled: disabledMap }, false);
-			await loadPlugin(id);
 			window.toast(strings["plugin_enabled"] || "Plugin enabled");
 		}
 
