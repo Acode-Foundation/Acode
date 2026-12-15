@@ -65,6 +65,7 @@ import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
+import requestStoragePermissions from "lib/requestStoragePermissions";
 import restoreFiles from "lib/restoreFiles";
 import reviewPrompt from "lib/reviewPrompt";
 import settings from "lib/settings";
@@ -252,8 +253,7 @@ async function onDeviceReady() {
 			Number.isInteger(window.ANDROID_SDK_INT) &&
 			window.ANDROID_SDK_INT < 33
 		) {
-			await ensurePermission("android.permission.READ_EXTERNAL_STORAGE");
-			await ensurePermission("android.permission.WRITE_EXTERNAL_STORAGE");
+			await requestStoragePermissions(system, logger);
 		}
 		await ensurePermission("android.permission.POST_NOTIFICATIONS");
 	}
