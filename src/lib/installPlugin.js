@@ -3,44 +3,38 @@ import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
 import loader from "dialogs/loader";
 import purchaseListener from "handlers/purchase";
-import JSZip from "jszip";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import { isVersionGreater } from "utils/version";
 import config from "./config";
 import formatDownloadProgress from "./downloadProgress";
-import InstallState from "./installState";
-import { loadPluginWithTimeout } from "./loadPlugins";
+import { loadCandidate, markPluginLoaded } from "./loadPlugins";
 import platform from "./platform";
-
-/** @type {import("dialogs/loader").Loader} */
-let loaderDialog;
-/** @type {Array<() => Promise<void>>} */
-let depsLoaders;
+import { readPluginArchive } from "./pluginManifest.mjs";
+import { activateStaged, pendingSwaps, stage } from "./pluginStorage";
+import {
+	readState,
+	takeManualControl,
+	withPluginLock,
+} from "./preinstall/state";
+import settings from "./settings";
 
 /**
  * Installs a plugin.
  * @param {string} id
  * @param {string} name
  * @param {string} purchaseToken
- * @param {boolean} isDependency
+ * @param {object} [parent]
  */
-export default async function installPlugin(
-	id,
-	name,
-	purchaseToken,
-	isDependency,
-) {
-	if (!isDependency) {
-		loaderDialog = loader.create(name || "Plugin", strings.installing, {
-			timeout: 6000,
-		});
-		depsLoaders = [];
-	}
+export default async function installPlugin(id, name, purchaseToken, parent) {
+	const isDependency = !!parent;
+	const loaderDialog =
+		parent?.loaderDialog ??
+		loader.create(name || "Plugin", strings.installing, { timeout: 6000 });
+	const depsLoaders = parent?.depsLoaders ?? [];
 
-	let pluginDir;
+	const fromRegistry = !/^(https?|file|content):/.test(id);
 	let pluginUrl;
-	let state;
 
 	try {
 		if (!(await fsOperation(PLUGIN_DIR).exists())) {
@@ -50,17 +44,19 @@ export default async function installPlugin(
 		window.log("error", error);
 	}
 
-	if (!/^(https?|file|content):/.test(id)) {
-		pluginUrl = Url.join(
-			config.API_BASE,
-			"plugin/download/",
-			`${id}?device=${device.uuid}`,
-		);
+	if (fromRegistry) {
+		const previous = await withPluginLock(id, () => {
+			const state = readState(id);
+			// A manual install wins the initial race. A failed update download
+			// should leave the currently installed plugin untouched.
+			if (state?.phase === "pending" || state?.phase === "activating")
+				takeManualControl(id);
+			return state;
+		});
+		pluginUrl = Url.join(config.API_BASE, "plugin/download/", id);
+		pluginUrl += `?package=${BuildInfo.packageName}&version=${device.version}`;
+		if (!previous?.receipt) pluginUrl += `&device=${device.uuid}`;
 		if (purchaseToken) pluginUrl += `&token=${purchaseToken}`;
-		pluginUrl += `&package=${BuildInfo.packageName}`;
-		pluginUrl += `&version=${device.version}`;
-
-		pluginDir = Url.join(PLUGIN_DIR, id);
 	} else {
 		pluginUrl = id;
 	}
@@ -102,35 +98,16 @@ export default async function installPlugin(
 		}
 
 		if (plugin) {
-			const zip = new JSZip();
-			await zip.loadAsync(plugin);
-
-			if (!zip.files["plugin.json"]) {
-				throw new Error(strings["invalid plugin"]);
-			}
-
-			/** @type {{ dependencies: string[] }} */
-			const pluginJson = JSON.parse(
-				await zip.files["plugin.json"].async("text"),
+			const archive = await readPluginArchive(
+				plugin,
+				strings["invalid plugin"],
 			);
-
-			/** patch main in manifest */
-			if (!zip.files[pluginJson.main]) {
-				pluginJson.main = "main.js";
-			}
-
-			/** patch icon in manifest */
-			if (!zip.files[pluginJson.icon]) {
-				pluginJson.icon = "icon.png";
-			}
-
-			/** patch readme in manifest */
-			if (!zip.files[pluginJson.readme]) {
-				pluginJson.readme = "readme.md";
-			}
-
-			if (!zip.files[pluginJson.main]) {
+			const pluginJson = archive.plugin;
+			if (fromRegistry && pluginJson.id.toLowerCase() !== id.toLowerCase())
 				throw new Error(strings["invalid plugin"]);
+			if (!fromRegistry) {
+				pluginJson.source = pluginUrl;
+				id = pluginJson.id;
 			}
 
 			if (!isDependency && pluginJson.dependencies) {
@@ -153,7 +130,10 @@ export default async function installPlugin(
 
 				if (shouldInstall) {
 					for (const manifest of manifests) {
-						const hasError = await resolveDep(manifest);
+						const hasError = await resolveDep(manifest, {
+							loaderDialog,
+							depsLoaders,
+						});
 						if (hasError) throw new Error(strings.failed);
 					}
 				} else {
@@ -161,233 +141,50 @@ export default async function installPlugin(
 				}
 			}
 
-			if (!pluginDir) {
-				pluginJson.source = pluginUrl;
-				id = pluginJson.id;
-				pluginDir = Url.join(PLUGIN_DIR, id);
-			}
-
-			state = await InstallState.new(id);
-
-			if (!(await fsOperation(pluginDir).exists())) {
-				await fsOperation(PLUGIN_DIR).createDirectory(id);
-			}
-
-			// Track unsafe absolute entries to skip
-			const ignoredUnsafeEntries = new Set();
-
-			const files = Object.keys(zip.files);
-			const limit = 2;
-
-			async function processFile(file) {
-				try {
-					const entry = zip.files[file];
-
-					let correctFile = file.replace(/\\/g, "/");
-					const isDirEntry = entry.dir || correctFile.endsWith("/");
-
-					if (isUnsafeAbsolutePath(file)) {
-						ignoredUnsafeEntries.add(file);
-						return;
+			const install = () =>
+				withPluginLock(id, async () => {
+					const skipped = await stage(id, archive, true);
+					if (!isDependency && skipped.size) {
+						const sample = [...skipped].slice(0, 3).join(", ");
+						loaderDialog.setMessage(
+							`Skipped ${skipped.size} unsafe archive entr${skipped.size === 1 ? "y" : "ies"} (e.g., ${sample})`,
+						);
 					}
-
-					correctFile = sanitizeZipPath(correctFile, isDirEntry);
-					if (!correctFile) return;
-
-					const fileUrl = Url.join(pluginDir, correctFile);
-
-					// Handle directory entries
-					if (isDirEntry) {
-						await createFileRecursive(pluginDir, correctFile, true);
-						return;
+					let started = false;
+					try {
+						await activateStaged(
+							id,
+							async () => {
+								started = true;
+								await loadCandidate(id, true);
+								takeManualControl(id);
+							},
+							true,
+						);
+					} catch (error) {
+						if (
+							started &&
+							!pendingSwaps.has(id) &&
+							!settings.value.pluginsDisabled?.[id] &&
+							(await fsOperation(PLUGIN_DIR, id).exists())
+						) {
+							await loadCandidate(id, false);
+						}
+						throw error;
 					}
-
-					// Ensure parent directory exists
-					const lastSlash = correctFile.lastIndexOf("/");
-					if (lastSlash !== -1) {
-						const parentRel = correctFile.slice(0, lastSlash + 1);
-						await createFileRecursive(pluginDir, parentRel, true);
-					}
-
-					if (!state.exists(correctFile)) {
-						await createFileRecursive(pluginDir, correctFile, false);
-					}
-
-					let data = await entry.async("ArrayBuffer");
-
-					if (file === "plugin.json") {
-						data = JSON.stringify(pluginJson);
-					}
-
-					if (!(await state.isUpdated(correctFile, data))) return;
-
-					await fsOperation(fileUrl).writeFile(data);
-				} catch (error) {
-					console.error(`Error processing file ${file}:`, error);
-				}
-			}
-
-			// Process in batches
-			for (let i = 0; i < files.length; i += limit) {
-				const batch = files.slice(i, i + limit);
-				await Promise.allSettled(batch.map(processFile));
-
-				// Allow UI thread to breathe
-				await new Promise((r) => setTimeout(r, 0));
-			}
-			// Emit a non-blocking warning if any unsafe entries were skipped
-			if (!isDependency && ignoredUnsafeEntries.size) {
-				const sample = Array.from(ignoredUnsafeEntries).slice(0, 3).join(", ");
-				loaderDialog.setMessage(
-					`Skipped ${ignoredUnsafeEntries.size} unsafe archive entr${
-						ignoredUnsafeEntries.size === 1 ? "y" : "ies"
-					} (e.g., ${sample})`,
-				);
-				console.warn(
-					"Plugin installer: skipped unsafe absolute paths in archive:",
-					Array.from(ignoredUnsafeEntries),
-				);
-			}
-
-			if (isDependency) {
-				depsLoaders.push(async () => {
-					await loadPluginWithTimeout(id, true);
+					await markPluginLoaded(id, true);
 				});
-			} else {
-				for (const loader of depsLoaders) {
-					await loader();
-				}
-				await loadPluginWithTimeout(id, true);
+			if (isDependency) depsLoaders.push(install);
+			else {
+				for (const load of depsLoaders) await load();
+				await install();
 			}
-
-			await state.save();
-			deleteRedundantFiles(pluginDir, state);
 		}
-	} catch (err) {
-		console.error("plugin install error", err);
-		try {
-			// Clear the install state if installation fails
-			if (state) await state.clear();
-
-			// Delete the plugin directory if it was created
-			if (pluginDir && (await fsOperation(pluginDir).exists())) {
-				await fsOperation(pluginDir).delete();
-			}
-		} catch (cleanupError) {
-			console.error("Cleanup failed:", cleanupError);
-		}
-		throw err;
 	} finally {
 		if (!isDependency) {
 			loaderDialog.destroy();
 		}
 	}
-}
-
-/**
- * Create directory recursively
- * @param {string} parent
- * @param {Array<string> | string} dir
- */
-async function createFileRecursive(parent, dir, shouldBeDirAtEnd) {
-	let wantDirEnd = !!shouldBeDirAtEnd;
-	/** @type {string[]} */
-	let parts;
-	if (typeof dir === "string") {
-		if (dir.endsWith("/")) wantDirEnd = true;
-		dir = dir.replace(/\\/g, "/");
-		parts = dir.split("/");
-	} else {
-		parts = dir;
-	}
-	parts = parts.filter((d) => d);
-	const cd = parts.shift();
-	if (!cd) return;
-	const newParent = Url.join(parent, cd);
-
-	const isLast = parts.length === 0;
-	const needDir = !isLast || wantDirEnd;
-	if (!(await fsOperation(newParent).exists())) {
-		if (needDir) {
-			try {
-				await fsOperation(parent).createDirectory(cd);
-			} catch (e) {
-				// If another concurrent task created it, consider it fine
-				if (!(await fsOperation(newParent).exists())) throw e;
-			}
-		} else {
-			try {
-				await fsOperation(parent).createFile(cd);
-			} catch (e) {
-				if (!(await fsOperation(newParent).exists())) throw e;
-			}
-		}
-	}
-	if (parts.length) {
-		await createFileRecursive(newParent, parts, wantDirEnd);
-	}
-}
-
-/**
- * Sanitize zip entry path to ensure it's relative and safe under pluginDir
- * - Normalizes separators to '/'
- * - Strips leading slashes and Windows drive prefixes (e.g., C:/)
- * - Resolves '.' and '..' segments
- * - Preserves trailing slash for directory entries
- * @param {string} p
- * @param {boolean} isDir
- * @returns {string} sanitized relative path
- */
-function sanitizeZipPath(p, isDir) {
-	if (!p) return "";
-	let path = String(p);
-	// Normalize separators
-	path = path.replace(/\\/g, "/");
-	// Remove URL-like scheme if present accidentally
-	path = path.replace(/^[a-zA-Z]+:\/\//, "");
-	// Strip leading slashes
-	path = path.replace(/^\/+/, "");
-	// Strip Windows drive letter, e.g., C:/
-	path = path.replace(/^[A-Za-z]:\//, "");
-
-	const parts = path.split("/");
-	const stack = [];
-	for (const part of parts) {
-		if (!part || part === ".") continue;
-		if (part === "..") {
-			if (stack.length) stack.pop();
-			continue;
-		}
-		stack.push(part);
-	}
-	let safe = stack.join("/");
-	if (isDir && safe && !safe.endsWith("/")) safe += "/";
-	return safe;
-}
-
-/**
- * Detects unsafe absolute paths in zip entries that should be ignored.
- * Treats leading '/' as absolute, Windows drive roots like 'C:/' as absolute,
- * and common Android/Linux device roots like '/data', '/root', '/system'.
- * @param {string} p
- */
-function isUnsafeAbsolutePath(p) {
-	if (!p) return false;
-	const s = String(p);
-	if (/^[A-Za-z]:[\\\/]/.test(s)) return true; // Windows drive root
-	if (s.startsWith("//")) return true; // network path
-	if (s.startsWith("/")) {
-		return (
-			s.startsWith("/data") ||
-			s.startsWith("/system") ||
-			s.startsWith("/vendor") ||
-			s.startsWith("/storage") ||
-			s.startsWith("/sdcard") ||
-			s.startsWith("/root") ||
-			true // any leading slash is unsafe
-		);
-	}
-	return false;
 }
 
 /**
@@ -442,7 +239,8 @@ async function resolveDepsManifest(deps) {
  * @param {object} manifest
  * @returns {Promise<boolean>} has error
  */
-async function resolveDep(manifest) {
+async function resolveDep(manifest, parent) {
+	const { loaderDialog } = parent;
 	let purchaseToken;
 	let product;
 	let isPaid = false;
@@ -498,43 +296,11 @@ async function resolveDep(manifest) {
 	loaderDialog.setMessage(
 		`${strings.installing.replace("...", "")} ${manifest.name}...`,
 	);
-	await installPlugin(manifest.id, undefined, purchaseToken, true);
+	await installPlugin(manifest.id, undefined, purchaseToken, parent);
 
 	async function getPurchase(sku) {
 		const purchases = await helpers.promisify(iap.getPurchases);
 		const purchase = purchases.find((p) => p.productIds.includes(sku));
 		return purchase;
-	}
-}
-
-/**
- *
- * @param {string} dir
- * @param {Array<string>} files
- */
-async function listFileRecursive(dir, files) {
-	for (const child of await fsOperation(dir).lsDir()) {
-		const fileUrl = Url.join(dir, child.name);
-		if (child.isDirectory) {
-			await listFileRecursive(fileUrl, files);
-		} else {
-			files.push(fileUrl);
-		}
-	}
-}
-
-/**
- *
- * @param {Record<string, boolean>} files
- */
-async function deleteRedundantFiles(pluginDir, state) {
-	/** @type {string[]} */
-	let files = [];
-	await listFileRecursive(pluginDir, files);
-
-	for (const file of files) {
-		if (!state.exists(file.replace(`${pluginDir}/`, ""))) {
-			fsOperation(file).delete();
-		}
 	}
 }

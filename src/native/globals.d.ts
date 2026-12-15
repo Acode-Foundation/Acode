@@ -5,6 +5,12 @@ import type { IOSReply } from "../platforms/ios";
 declare global {
 	const Bridge: NativeBridge;
 	const __FREE__: boolean;
+	const __PREINSTALLED_PLUGINS__: {
+		id: string;
+		version: string;
+		sha256: string;
+		publisher: string;
+	}[];
 	const __FDROID__: boolean;
 	const IS_IOS: boolean;
 	const IS_ANDROID: boolean;

@@ -1,3 +1,5 @@
+import Sidebar from "components/sidebar";
+
 /**@type {HTMLElement} */
 let $apps;
 /**@type {HTMLElement} */
@@ -18,6 +20,7 @@ export default class SidebarApp {
 	#active;
 	/**@type {(el:HTMLElement)=>void} */
 	#onselect;
+	#deferUntilVisible;
 	/**@type {Function|null} */
 	#cleanup = null;
 	/**@type {HTMLElement} */
@@ -30,8 +33,9 @@ export default class SidebarApp {
 	 * @param {string} title
 	 * @param {(el:HTMLElement)=>(void|Function)} init
 	 * @param {(el:HTMLElement)=>void} onselect
+	 * @param {{deferUntilVisible?: boolean}} [options]
 	 */
-	constructor(icon, id, title, init, onselect) {
+	constructor(icon, id, title, init, onselect, options) {
 		const emptyFunc = () => {};
 		this.#container = <div className="container"></div>;
 		this.#icon = <Icon icon={icon} id={id} title={title} />;
@@ -39,6 +43,7 @@ export default class SidebarApp {
 		this.#title = title;
 		this.#init = init || emptyFunc;
 		this.#onselect = onselect || emptyFunc;
+		this.#deferUntilVisible = options?.deferUntilVisible === true;
 		const cleanup = this.#init(this.#container);
 		if (typeof cleanup === "function") {
 			this.#cleanup = cleanup;
@@ -120,9 +125,20 @@ export default class SidebarApp {
 				}
 				$sidebar.appendChild($container);
 			}
-			this.#onselect(this.#container);
+			if (this.#deferUntilVisible && !$sidebar.activated) {
+				Sidebar.on("show", this.#onShow);
+			} else {
+				this.#onselect(this.#container);
+			}
+		} else if (this.#deferUntilVisible) {
+			Sidebar.off("show", this.#onShow);
 		}
 	}
+
+	#onShow = () => {
+		Sidebar.off("show", this.#onShow);
+		if (this.#active && this.#container) this.#onselect(this.#container);
+	};
 
 	/**@type {HTMLElement} */
 	get container() {
@@ -140,6 +156,7 @@ export default class SidebarApp {
 	}
 
 	remove() {
+		if (this.#deferUntilVisible) Sidebar.off("show", this.#onShow);
 		this.#cleanup?.();
 		this.#cleanup = null;
 		if (this.#icon) {

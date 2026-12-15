@@ -5,14 +5,20 @@ import Url from "utils/Url";
 import actionStack from "./actionStack";
 import fileIcons from "./fileIcons";
 import generatePluginContext, { connect } from "./pluginContext";
+import { isPreinstalled, recordActivation } from "./preinstall/state";
 
-export default async function loadPlugin(pluginId, justInstalled = false) {
+export default async function loadPlugin(
+	pluginId,
+	justInstalled = false,
+	signal,
+) {
 	// Establish the trusted native session BEFORE any plugin script is appended
 	// and run. Plugin main.js runs as soon as its <script> is appended below, so
 	// this must happen first, otherwise a malicious plugin could race us and
 	// steal the session, then request tokens for other plugins. This is the
 	// single choke point through which all plugin loads flow.
 	await connect();
+	if (signal?.aborted) return;
 
 	const pluginDir = Url.join(PLUGIN_DIR, pluginId);
 	const baseUrl = await toInternalUri(pluginDir, true);
@@ -26,7 +32,9 @@ export default async function loadPlugin(pluginId, justInstalled = false) {
 	// listeners, etc. — is lost and can never be called. Letting the framework
 	// invoke unmountPlugin() first ensures the OLD destroy() runs while it still
 	// exists, so all old-version resources are properly cleaned up.
-	acode.unmountPlugin(pluginId);
+	if (signal?.aborted) return;
+	await acode.unmountPlugin(pluginId);
+	if (signal?.aborted) return;
 
 	// Remove the old <script> tag so the browser fetches the new source.
 	const oldScript = document.getElementById(`${pluginId}-mainScript`);
@@ -48,6 +56,7 @@ export default async function loadPlugin(pluginId, justInstalled = false) {
 
 	await new Promise((resolve, reject) => {
 		const load = (index) => {
+			if (signal?.aborted) return resolve();
 			const $script = (
 				<script
 					id={`${pluginId}-mainScript`}
@@ -58,6 +67,7 @@ export default async function loadPlugin(pluginId, justInstalled = false) {
 			const iconApi = fileIcons.bindPlugin($script, pluginId);
 
 			$script.onerror = (error) => {
+				if (signal?.aborted) return resolve();
 				fileIcons.unregisterByPlugin(pluginId);
 				if (index + 1 < mainFiles.length) {
 					$script.remove();
@@ -88,16 +98,21 @@ export default async function loadPlugin(pluginId, justInstalled = false) {
 
 				try {
 					const [cacheFileUrl, ctx] = await initInputs;
+					if (signal?.aborted) return resolve();
 					await acode.initPlugin(pluginId, baseUrl, $page, {
 						fileIcons: iconApi,
 						cacheFileUrl,
 						cacheFile: fsOperation(cacheFile),
 						firstInit: justInstalled,
+						preinstalled: !justInstalled && isPreinstalled(pluginId),
 						ctx,
 					});
 
+					if (!justInstalled && !signal?.aborted)
+						await recordActivation(pluginId, pluginJson, signal);
 					resolve();
 				} catch (error) {
+					if (signal?.aborted) return resolve();
 					fileIcons.unregisterByPlugin(pluginId);
 					reject(error);
 				}

@@ -8,10 +8,10 @@ import select from "dialogs/select";
 import purchaseListener from "handlers/purchase";
 import auth from "lib/auth";
 import config from "lib/config";
-import InstallState from "lib/installState";
 import loadPlugin from "lib/loadPlugin";
 import settings from "lib/settings";
 import { interstitialAd } from "lib/startAd";
+import uninstallPlugin from "lib/uninstallPlugin";
 import FileBrowser from "pages/fileBrowser";
 import plugin from "pages/plugin";
 import helpers from "utils/helpers";
@@ -121,6 +121,9 @@ function initApp(el) {
 	}
 
 	Sidebar.on("show", onSelected);
+	window.addEventListener("preinstall-ready", () => {
+		if (!$installed.collapsed) $installed.ontoggle();
+	});
 	document.head.append($style);
 }
 
@@ -927,16 +930,7 @@ async function loadAd() {
 
 async function uninstall(id) {
 	try {
-		const pluginDir = Url.join(PLUGIN_DIR, id);
-		const state = await InstallState.new(id);
-		await Promise.all([
-			loadAd(),
-			fsOperation(pluginDir).delete(),
-			state.delete(state.storeUrl),
-		]);
-		const pluginMainScript = document.getElementById(`${id}-mainScript`);
-		if (pluginMainScript) document.head.removeChild(pluginMainScript);
-		acode.unmountPlugin(id);
+		await Promise.all([loadAd(), uninstallPlugin(id)]);
 
 		const searchInput = container.querySelector('input[name="search-ext"]');
 		if (searchInput) {

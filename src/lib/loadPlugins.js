@@ -2,6 +2,8 @@ import fsOperation from "../fileSystem";
 import Url from "../utils/Url";
 import fileTypeHandler from "./fileTypeHandler";
 import loadPlugin from "./loadPlugin";
+import { pendingSwaps } from "./pluginStorage";
+import { isPreinstalled, readState, withPluginLock } from "./preinstall/state";
 import settings from "./settings";
 
 // theme-related keywords for determining theme plugins
@@ -56,10 +58,17 @@ export default async function loadPlugins(loadOnlyTheme = false) {
 	}
 
 	try {
-		const plugins = await fsOperation(PLUGIN_DIR).lsDir();
+		const plugins = (await fsOperation(PLUGIN_DIR).lsDir()).filter(
+			(entry) => !pendingSwaps.has(Url.basename(entry.url)),
+		);
 		const results = [];
 
-		if (plugins.length > 0) {
+		// The early theme scan can run before a pending receipt is recovered.
+		const hasManualPlugins = plugins.some((plugin) => {
+			const state = readState(Url.basename(plugin.url));
+			return !state || state.phase === "manual";
+		});
+		if (hasManualPlugins) {
 			toast(strings["loading plugins"]);
 		}
 
@@ -141,17 +150,33 @@ export function waitForInitialPluginLoad() {
 	return new Promise((resolve) => initialPluginLoadWaiters.push(resolve));
 }
 
-export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
+export async function loadPluginWithTimeout(
+	pluginId,
+	justInstalled = false,
+	initialPin,
+) {
 	const pluginState = { settled: false };
-	const pluginLoadPromise = loadPlugin(pluginId, justInstalled)
+	const state = isPreinstalled(pluginId) && readState(pluginId);
+	const pin =
+		initialPin ||
+		((state?.phase === "activating" || state?.staged) &&
+			__PREINSTALLED_PLUGINS__.find((release) => release.id === pluginId));
+	// The editor's soft timeout must not release ownership of a pending install.
+	const activation = pin
+		? withPluginLock(pluginId, async () => {
+				const { activateDefault } = await import("./preinstall/storage");
+				return activateDefault(pin, () => loadCandidate(pluginId, false));
+			})
+		: loadPlugin(pluginId, justInstalled);
+	const pluginLoadPromise = activation
 		.catch(async (error) => {
 			pluginState.settled = true;
-			await markPluginBroken(pluginId, error);
+			if (!pin) await markPluginBroken(pluginId, error);
 			throw error;
 		})
-		.then(async () => {
+		.then(async (loaded) => {
 			pluginState.settled = true;
-			await markPluginLoaded(pluginId, justInstalled);
+			if (loaded !== false) await markPluginLoaded(pluginId, justInstalled);
 		});
 
 	try {
@@ -169,7 +194,7 @@ export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 		return true;
 	} catch (error) {
 		if (error instanceof PluginLoadTimeoutError) {
-			markPluginTimedOut(pluginId, pluginState);
+			if (!pin) markPluginTimedOut(pluginId, pluginState);
 			SLOW_PLUGIN_LOADS.add(pluginId);
 			const finished = () => {
 				SLOW_PLUGIN_LOADS.delete(pluginId);
@@ -183,7 +208,30 @@ export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 	}
 }
 
-async function markPluginLoaded(pluginId, justInstalled = false) {
+// Staged installs must settle before committing, including slow initializers.
+export async function loadCandidate(pluginId, justInstalled) {
+	const controller = new AbortController();
+	let timer;
+	try {
+		await Promise.race([
+			loadPlugin(pluginId, justInstalled, controller.signal),
+			new Promise((resolve, reject) => {
+				timer = setTimeout(() => {
+					controller.abort();
+					reject(new PluginLoadTimeoutError());
+				}, PLUGIN_DISABLE_TIMEOUT);
+			}),
+		]);
+	} catch (error) {
+		document.getElementById(`${pluginId}-mainScript`)?.remove();
+		await acode.unmountPlugin(pluginId);
+		throw error;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+export async function markPluginLoaded(pluginId, justInstalled = false) {
 	LOADED_PLUGINS.add(pluginId);
 	acode[onPluginLoadCallback](pluginId);
 

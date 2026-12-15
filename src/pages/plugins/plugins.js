@@ -231,7 +231,9 @@ export default function PluginsInclude(updates) {
 		action: $page.hide,
 	});
 
+	if (!updates) window.addEventListener("preinstall-ready", refreshInstalled);
 	$page.onhide = function () {
+		window.removeEventListener("preinstall-ready", refreshInstalled);
 		actionStack.remove("plugins");
 	};
 
@@ -643,6 +645,10 @@ export default function PluginsInclude(updates) {
 		} finally {
 			isLoading = false;
 		}
+	}
+
+	function refreshInstalled() {
+		void getInstalledPlugins().catch(console.warn);
 	}
 
 	async function getInstalledPlugins(updates) {
