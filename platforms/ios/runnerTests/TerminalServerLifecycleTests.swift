@@ -16,7 +16,7 @@ final class TerminalServerLifecycleTests: XCTestCase {
     }
 
     func testTerminateSessionOnlyRemovesRequestedPIDWhileListenerIsDown() {
-        let offline = TerminalServer(queue: queue, sessionIDs: [317, 318])
+        let offline = TerminalServer(queue: queue, sessions: [317: .init(queue: queue), 318: .init(queue: queue)])
         XCTAssertFalse(offline.isRunning)
         XCTAssertEqual(offline.sessionIDs.sorted(), ["317", "318"])
 
@@ -27,6 +27,17 @@ final class TerminalServerLifecycleTests: XCTestCase {
         XCTAssertEqual(offline.sessionIDs, ["318"])
 
         offline.terminateSession(318)
+        XCTAssertTrue(offline.sessionIDs.isEmpty)
+    }
+
+    func testDetachedExitDropsOnlyTheFinishedPIDFromLiveSessions() {
+        let detached = TerminalSession(queue: queue)
+        let offline = TerminalServer(queue: queue, sessions: [317: detached, 318: .init(queue: queue)])
+        XCTAssertEqual(offline.sessionIDs.sorted(), ["317", "318"])
+
+        detached.finish(0)
+        XCTAssertEqual(offline.sessionIDs, ["318"])
+        offline.stop()
         XCTAssertTrue(offline.sessionIDs.isEmpty)
     }
 
@@ -75,8 +86,39 @@ final class TerminalServerLifecycleTests: XCTestCase {
         XCTAssertEqual(queue.sync { server.shell }, failsafe)
     }
 
+    func testFailedReplacementKeepsShellUntilExplicitStop() throws {
+        start(shell: "bash")
+        try send(.ready)
+        try send(.failed(.posix(.ENETDOWN)))
+        try send(.cancelled)
+        try send(.failed(.posix(.EADDRINUSE)))
+        try send(.cancelled)
+        XCTAssertFalse(server.isRunning)
+
+        start(shell: "sh")
+        try send(.ready)
+        XCTAssertTrue(server.isRunning)
+        XCTAssertEqual(queue.sync { server.shell }, "bash")
+
+        server.stop()
+        start(shell: "sh")
+        try send(.cancelled)
+        try send(.ready)
+        XCTAssertEqual(queue.sync { server.shell }, "sh")
+    }
+
+    func testFailedInitialBindAllowsDifferentShellOnRetry() throws {
+        start(shell: "bash")
+        try send(.failed(.posix(.EADDRINUSE)))
+        try send(.cancelled)
+        start(shell: "sh")
+        try send(.ready)
+        XCTAssertTrue(server.isRunning)
+        XCTAssertEqual(queue.sync { server.shell }, "sh")
+    }
+
     func testAutomaticRecoveryStopsOnBindFailureAndRetriesOnForeground() throws {
-        start()
+        start(shell: "bash")
         try send(.ready)
         try send(.failed(.posix(.ENETDOWN)))
         try send(.cancelled)
@@ -90,9 +132,11 @@ final class TerminalServerLifecycleTests: XCTestCase {
         XCTAssertEqual(replies.compactMap { $0 as? NWError }, [.posix(.EADDRINUSE)])
 
         notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        start(shell: "sh")
         try send(.ready)
         XCTAssertEqual(listeners.count, 3)
         XCTAssertTrue(server.isRunning)
+        XCTAssertEqual(queue.sync { server.shell }, "bash")
     }
 
     func testStopCancelsPendingRecoveryAndImmediateRestartWaitsForCancellation() throws {

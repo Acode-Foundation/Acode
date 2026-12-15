@@ -73,7 +73,6 @@ final class PreviewServerLifecycleTests: XCTestCase {
 final class TestHTTPListener: LocalHTTPListener {
     let port: NWEndpoint.Port?
     let initialState: NWListener.State
-    var newConnectionLimit = 0
     var newConnectionHandler: (@Sendable (NWConnection) -> Void)?
     var stateUpdateHandler: (@Sendable (NWListener.State) -> Void)?
     var cancelled = false

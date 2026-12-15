@@ -145,13 +145,15 @@ class TerminalManager {
 		try {
 			const { sessions, changed } = this.readPersistedSessions();
 			if (sessions.length && platform.isIOS) {
-				// iOS keeps shells alive while replacing the AXS listener.
+				// A detached shell may have an exit frame waiting for its saved tab.
 				const checked = new Set(sessions.map(({ pid }) => pid));
-				const live = new Set(await Terminal.getSessionIds());
+				const restorable = new Set(
+					await Terminal.getRestorableSessionIds([...checked]),
+				);
 				// Only prune IDs checked above. Tabs may change during the native call.
 				const current = this.readPersistedSessions();
 				const kept = current.sessions.filter(
-					({ pid }) => !checked.has(pid) || live.has(pid),
+					({ pid }) => !checked.has(pid) || restorable.has(pid),
 				);
 				if (current.changed || kept.length !== current.sessions.length) {
 					this.savePersistedSessions(kept);

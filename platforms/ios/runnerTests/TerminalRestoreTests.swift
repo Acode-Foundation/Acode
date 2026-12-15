@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class TerminalRestoreTests: BridgeTestCase {
-    private enum Session { case reconnects, offline, ended }
+    private enum Session { case reconnects, offline, ended, pendingExit, pendingDuringOutage }
 
     private func reloadTerminal(_ session: Session) async throws -> WKWebView {
         let view = try await editorWebView()
@@ -25,11 +25,15 @@ final class TerminalRestoreTests: BridgeTestCase {
                 {pid:'317', name:'Work', pinned:false}, {pid:'426', name:'Stale', pinned:false}
             ]));
             document.addEventListener('deviceready', () => {
-                window.restoreProbe = {attempts:0, lookups:0, closed:[], httpCloses:0};
+                window.restoreProbe = {attempts:0, lookups:0, closed:[], httpCloses:0, exits:0};
+                const pending = \(session == .pendingExit || session == .pendingDuringOutage);
+                restoreProbe.available = \(session == .pendingExit);
                 const exec = Bridge.exec, send = Bridge.http.sendRequest, Socket = window.WebSocket;
                 Bridge.exec = (success, error, service, action, ...args) => {
                     if (service !== 'Alpine') return exec(success, error, service, action, ...args);
-                    if (action === 'getSessionIds') {
+                    if (action === 'getSessionIds') return success(pending ? [] : ['317']);
+                    if (action === 'getRestorableSessionIds') {
+                        if (!args[0][0].includes('317')) return success([]);
                         if (++restoreProbe.lookups > 1) return success(\(session == .ended) ? [] : ['317']);
                         const tabs = JSON.parse(localStorage.getItem('acodeTerminalSessions'));
                         tabs[0].pinned = true;
@@ -40,7 +44,7 @@ final class TerminalRestoreTests: BridgeTestCase {
                         restoreProbe.closed.push(args[0][0]);
                         return success();
                     }
-                    if (action === 'isAxsRunning') return success(false);
+                    if (action === 'isAxsRunning') return success(restoreProbe.available);
                     if (action === 'isInstalled') return success(true);
                     error?.('Unexpected Alpine action ' + action);
                 };
@@ -56,7 +60,16 @@ final class TerminalRestoreTests: BridgeTestCase {
                     constructor(url, ...args) {
                         super();
                         if (!url.includes('/terminals/')) return new Socket(url, ...args);
-                        const fail = ++restoreProbe.attempts === 1 || !\(session == .reconnects);
+                        restoreProbe.attempts++;
+                        if (pending && restoreProbe.available && url.endsWith('/317')) {
+                            queueMicrotask(() => {
+                                this.onopen?.();
+                                restoreProbe.exits++;
+                                this.onmessage?.({data:JSON.stringify({type:'exit',data:{exit_code:7}})});
+                            });
+                            return;
+                        }
+                        const fail = restoreProbe.attempts === 1 || !\(session == .reconnects);
                         queueMicrotask(() => fail ? this.onerror?.({}) : this.onopen?.({}));
                     }
                     send() {}
@@ -82,6 +95,41 @@ final class TerminalRestoreTests: BridgeTestCase {
                 && restoreProbe.attempts === 2 && restoreProbe.closed.length === 0 && restoreProbe.httpCloses === 0;
             """, arguments: [:], in: nil, contentWorld: .page) as? Bool
         XCTAssertEqual(restored, true)
+    }
+
+    func testReloadDeliversDetachedExitOnce() async throws {
+        try await checkPendingExit(.pendingExit)
+    }
+
+    func testRetryExhaustionKeepsPendingExitUntilReattach() async throws {
+        try await checkPendingExit(.pendingDuringOutage)
+    }
+
+    private func checkPendingExit(_ session: Session) async throws {
+        let view = try await reloadTerminal(session)
+        let delivered = try await view.callAsyncJavaScript("""
+            const terminal = acode.require('terminal');
+            if (!restoreProbe.available) {
+                const deadline = Date.now() + 15000;
+                while (Date.now() < deadline && !terminal.get('317')?.component.disconnected)
+                    await new Promise(resolve => setTimeout(resolve, 50));
+                const tab = terminal.get('317');
+                if (!tab?.component.disconnected || restoreProbe.lookups !== 2) return false;
+                restoreProbe.available = true;
+                tab.component.resumeConnection();
+            }
+            const deadline = Date.now() + 5000;
+            while (Date.now() < deadline) {
+                if (document.querySelector('#toast .message')?.textContent === 'Process exited with code 7') {
+                    return !terminal.get('317') && !terminal.get('426') && restoreProbe.exits === 1
+                        && !JSON.parse(localStorage.getItem('acodeTerminalSessions')).length
+                        && !restoreProbe.closed.length && !restoreProbe.httpCloses;
+                }
+                await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            return false;
+            """, arguments: [:], in: nil, contentWorld: .page) as? Bool
+        XCTAssertEqual(delivered, true)
     }
 
     func testLiveSessionSurvivesOutageUntilExplicitClose() async throws {

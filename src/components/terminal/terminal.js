@@ -965,9 +965,11 @@ export default class TerminalComponent {
 		if (this.intentionalClose || this.processExited) return;
 		if (this.reconnectAttempts >= RECONNECT_DELAYS.length) {
 			if (this.usesNativeSession) {
-				// The old socket may have closed before delivering the shell's exit.
+				// Keep the tab while a later attach can still deliver an exit.
 				const pid = this.pid;
-				const ids = await Terminal.getSessionIds().catch(() => null);
+				const ids = await Terminal.getRestorableSessionIds([String(pid)]).catch(
+					() => null,
+				);
 				if (
 					this.intentionalClose ||
 					this.processExited ||

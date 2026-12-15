@@ -9,7 +9,7 @@ final class TerminalListener {
     private var starters: [(Error?) -> Void] = []
     private var resumeOnForeground = false
     private(set) var isRunning = false
-    var isIdle: Bool { server == nil && starters.isEmpty }
+    var isIdle: Bool { !resumeOnForeground && server == nil && starters.isEmpty }
     var onRequest: ((LocalHTTPRequest, LocalHTTPConnection) -> Void)?
 
     init(queue: DispatchQueue, makeListener: @escaping LocalHTTPServer.ListenerFactory) {

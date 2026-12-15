@@ -3,7 +3,6 @@ import Network
 
 protocol LocalHTTPListener: AnyObject {
     var port: NWEndpoint.Port? { get }
-    var newConnectionLimit: Int { get set }
     var newConnectionHandler: (@Sendable (NWConnection) -> Void)? { get set }
     var stateUpdateHandler: (@Sendable (NWListener.State) -> Void)? { get set }
     func start(queue: DispatchQueue)
@@ -15,6 +14,8 @@ extension NWListener: LocalHTTPListener {}
 final class LocalHTTPServer {
     typealias ListenerFactory = (NWParameters) throws -> LocalHTTPListener
     static let makeListener: ListenerFactory = { try NWListener(using: $0) }
+    // NWListener.newConnectionLimit counts down over the listener's lifetime.
+    private static let maxConcurrentHTTPClients = 64
 
     private enum State { case active, stopping, stopped }
     private let listener: LocalHTTPListener
@@ -34,7 +35,6 @@ final class LocalHTTPServer {
         // A port passed to `on:` as well as in requiredLocalEndpoint fails with EINVAL.
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: endpoint)
         listener = try makeListener(parameters)
-        listener.newConnectionLimit = 64
     }
 
     func start(_ completion: @escaping (Result<Int, Error>) -> Void) {
@@ -61,7 +61,10 @@ final class LocalHTTPServer {
             }
         }
         listener.newConnectionHandler = { [weak self] transport in
-            guard let self, self.state == .active, self.connections.count < 64 else { transport.cancel(); return }
+            guard let self, self.state == .active, self.connections.count < Self.maxConcurrentHTTPClients else {
+                transport.cancel()
+                return
+            }
             let client = LocalHTTPConnection(transport, queue: self.queue)
             self.connections[client.id] = client
             client.onClose = { [weak self, weak client] in if let client { self?.connections.removeValue(forKey: client.id) } }

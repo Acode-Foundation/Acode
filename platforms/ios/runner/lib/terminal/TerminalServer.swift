@@ -12,7 +12,7 @@ final class TerminalServer {
     private let listener: TerminalListener
     private let runtime = AlpineRuntime.shared
     private(set) var shell = ""
-    private var sessions: [Int32: TerminalSession] = [:]
+    private let sessions = TerminalSessionRegistry()
 
     init(queue: DispatchQueue, notifications: NotificationCenter, makeListener: @escaping LocalHTTPServer.ListenerFactory) {
         self.queue = queue
@@ -25,15 +25,26 @@ final class TerminalServer {
     }
 
     #if DEBUG
-    /// Seed an isolated registry without starting guest processes or a listener.
-    convenience init(queue: DispatchQueue, sessionIDs: [Int32]) {
-        self.init(queue: queue, notifications: NotificationCenter(), makeListener: LocalHTTPServer.makeListener)
-        for pid in sessionIDs { sessions[pid] = TerminalSession(queue: queue) }
+    /// Seed an isolated registry without starting guest processes.
+    convenience init(queue: DispatchQueue, sessions: [Int32: TerminalSession],
+                     makeListener: @escaping LocalHTTPServer.ListenerFactory = LocalHTTPServer.makeListener) {
+        self.init(queue: queue, notifications: NotificationCenter(), makeListener: makeListener)
+        for (pid, session) in sessions { self.sessions.register(session, pid: pid) }
     }
     #endif
 
     var isRunning: Bool { queue.sync { listener.isRunning } }
-    var sessionIDs: [String] { queue.sync { sessions.keys.map(String.init) } }
+    var sessionIDs: [String] { queue.sync { sessions.live.keys.map(String.init) } }
+
+    /// A saved tab can still attach once to receive a detached shell's exit.
+    func restorableSessionIDs(_ candidates: [String]) -> [String] {
+        queue.sync {
+            candidates.filter { id in
+                guard let pid = Int32(id), pid > 0, String(pid) == id else { return false }
+                return sessions.contains(pid)
+            }
+        }
+    }
 
     func terminateSession(_ pid: Int32) {
         queue.sync { closeSession(pid) }
@@ -48,7 +59,7 @@ final class TerminalServer {
 
     func stop() {
         queue.async { [self] in
-            for session in sessions.values { terminate(session) }
+            for session in sessions.live.values { terminate(session) }
             sessions.removeAll()
             listener.stop()
         }
@@ -62,7 +73,7 @@ final class TerminalServer {
         // Browsers send cross-origin simple POSTs and WebSocket upgrades without a
         // preflight, so preview or in-app browser pages could otherwise run commands.
         guard Self.allows(origin: request.headers["origin"]) else { respond(403, ["error": "Origin not allowed"]); return }
-        let session = parts.count >= 2 && parts[0] == "terminals" ? Int32(parts[1]).flatMap { sessions[$0] } : nil
+        let pid = parts.count >= 2 && parts[0] == "terminals" ? Int32(parts[1]) : nil
         switch (request.method, parts.count) {
         case ("OPTIONS", _): respond(204, "")
         case ("GET", 0): respond(200, "Acode terminal server")
@@ -70,17 +81,18 @@ final class TerminalServer {
         case ("POST", 1) where parts[0] == "terminals": create(request, respond)
         case ("POST", 1) where parts[0] == "execute-command": execute(request, respond)
         case ("GET", 2) where parts[0] == "terminals":
-            guard let session else { respond(404, ["error": "Session not found"]); return }
+            guard let pid, sessions.contains(pid) else { respond(404, ["error": "Session not found"]); return }
             guard let socket = LocalWebSocket.accept(request, client: client) else { respond(400, ["error": "WebSocket upgrade required"]); return }
-            session.attach(socket)
+            if let code = sessions.takeExit(pid) { TerminalSession.sendExit(code, to: socket) }
+            else { sessions.live[pid]?.attach(socket) }
         case ("POST", 3) where parts[0] == "terminals" && parts[2] == "resize":
-            guard let session else { respond(404, ["error": "Session not found"]); return }
+            guard let pid, sessions.contains(pid) else { respond(404, ["error": "Session not found"]); return }
             guard let size = Self.size(request.body) else { respond(400, ["error": "Invalid terminal size"]); return }
-            session.resize(rows: size.rows, cols: size.cols)
+            sessions.live[pid]?.resize(rows: size.rows, cols: size.cols)
             respond(200, ["success": true])
         case ("POST", 3) where parts[0] == "terminals" && parts[2] == "terminate":
-            guard let session else { respond(404, ["error": "Session not found"]); return }
-            closeSession(session.pid)
+            guard let pid, sessions.contains(pid) else { respond(404, ["error": "Session not found"]); return }
+            closeSession(pid)
             respond(200, ["success": true])
         default: respond(404, ["error": "Not found"])
         }
@@ -93,11 +105,7 @@ final class TerminalServer {
             do {
                 let session = try runtime.startTerminal(shell, rows: size.rows, cols: size.cols, queue: queue)
                 queue.async { [self, session] in
-                    sessions[session.pid] = session
-                    session.onFinish = { [weak self, weak session] in
-                        guard let self, let session, self.sessions[session.pid] === session else { return }
-                        self.sessions.removeValue(forKey: session.pid)
-                    }
+                    sessions.register(session, pid: session.pid)
                     respond(200, String(session.pid))
                 }
             } catch {
@@ -150,7 +158,7 @@ final class TerminalServer {
     }
 
     private func closeSession(_ pid: Int32) {
-        guard let session = sessions.removeValue(forKey: pid) else { return }
+        guard let session = sessions.remove(pid) else { return }
         terminate(session)
     }
 

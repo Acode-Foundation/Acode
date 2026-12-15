@@ -15,6 +15,10 @@ final class AlpineService: BaseService {
                 case "getSessionIds":
                     try runtime.shareFiles()
                     callback.success(TerminalServer.shared.sessionIDs)
+                case "getRestorableSessionIds":
+                    guard let ids = args.first as? [String] else { callback.error("Invalid terminal sessions"); return }
+                    try runtime.shareFiles()
+                    callback.success(TerminalServer.shared.restorableSessionIDs(ids))
                 case "terminateSession":
                     guard let id = args.first as? String, let pid = Int32(id), pid > 0 else {
                         callback.error("Invalid terminal session")
