@@ -1,5 +1,40 @@
 # Change Log
 
+## v1.13.9
+
+- Startup: cold start is faster on slow devices. The splash animation no longer blocks the main thread, and native bridge calls no longer wait behind pending frames.
+- Welcome page: a new "Show welcome page on startup" switch. With it off, Acode opens an untitled file instead.
+- Rating: Acode now asks engaged users for a rating with the store's own review sheet (Play In-App Review on Android, StoreKit on iOS), replacing the old star dialog in Settings.
+- Editor: pressing Enter inside a `/** */` comment continues the ` * ` prefix, and Enter after an unclosed `/**` adds the closing `*/`.
+- Editor: typing `>` in an opening HTML or JSX tag in canvas mode inserts the `>` and the closing tag again.
+- Editor: files sent over the native bridge decode much faster, so large files open quicker.
+- Save: format on save finishes before the file is written. If the formatter fails, the unformatted text is saved instead of the save being blocked.
+- Search in files: editing a file re-searches only that file instead of the whole project.
+- Search in files: Replace all updates open tabs in the background instead of switching through each one, and keeps split panes and autosave in sync.
+- Tabs: the mouse wheel scrolls the tab bar horizontally.
+- Sidebar: on Android phones in landscape, the sidebar docks again instead of falling back to an overlay.
+- Plugins: opening a PDF, DOCX or other binary file now recommends plugins that can open it.
+- Key bindings: legacy bindings written with `+` (such as `Ctrl+S`) are parsed correctly.
+- Deep links: `acode.app/plugin/<id>` links open the plugin page in Acode instead of showing a file error, and other `acode.app` links open in the browser.
+- Open in Browser: no longer fails when no browser is registered as the default; it falls back to a chooser.
+- Preview server: binds to `127.0.0.1` only and rejects path traversal, so it is no longer reachable from the local network.
+- SFTP: fixed SSH connections failing in release builds, a regression in v1.13.8.
+- Terminal: file paths from the terminal open correctly again.
+- Terminal (Android): proot is now compiled from source.
+- Android: no longer crashes when the system starts Acode for a backup or restore.
+- Account: the app no longer requests account details on startup when signed out.
+- iOS: quick tools, the bottom open-file list and the sidebar footer stay above the home indicator.
+- iOS: the keyboard follows the app's light or dark theme.
+- iOS: the quick tools Esc key closes the keyboard when there is nothing else to dismiss.
+- iOS: swipe from the left edge to go back from pages, and to close the console and preview.
+- iOS: removed the Exit menu item.
+- Languages: added Dutch (Nederlands); the language list is sorted by name with English first.
+- Translations: updated Spanish (es-sv), Portuguese (pt-br) and Hungarian (hu-hu).
+- [`acode.select()`](https://github.com/Acode-Foundation/Acode/blob/main/src/lib/acode.js) and [`select()`](https://github.com/Acode-Foundation/Acode/blob/main/src/dialogs/select.js):
+  - The returned `Promise` now resolves with `undefined` when dismissed instead of staying pending forever, so code after `await` or inside `.then()` runs and callers (including plugins) should guard against `undefined` results. Passing `true` as the third argument* rejects the `Promise` on dismissal instead of resolving `undefined`.
+  <br><br><sub>*Via the current `typeof arguments[2] === "boolean"` check (for now) rather than checking for an object and coercing non-object value with `!!`</sub>
+  - Saving a file on the same tab after dismissing the "Select folder" dialog (during initial save of a new file or "Save As") now works as expected because the underlying `select()` promise settles cleanly.
+
 ## v1.13.8
 
 - Cursor controller: a new quick tools knob for moving the caret precisely by dragging, with settings to configure it. Its settings are disabled while quick tools are off.
@@ -16,10 +51,6 @@
 - iOS: files with malformed text decode like on Android instead of failing to open.
 - iOS on Mac: removed a phantom keyboard inset that hid the bottom quick tools row.
 - Translations: updated Spanish (es-sv).
-- [`acode.select()`](https://github.com/Acode-Foundation/Acode/blob/main/src/lib/acode.js) and [`select()`](https://github.com/Acode-Foundation/Acode/blob/main/src/dialogs/select.js):
-  - The returned `Promise` now resolves with `undefined` when dismissed instead of staying pending forever, so code after `await` or inside `.then()` runs and callers (including plugins) should guard against `undefined` results. Passing `true` as the third argument* rejects the `Promise` on dismissal instead of resolving `undefined`.
-  <br><br><sub>*Via the current `typeof arguments[2] === "boolean"` check (for now) rather than checking for an object and coercing non-object value with `!!`</sub>
-  - Saving a file on the same tab after dismissing the "Select folder" dialog (during initial save of a new file or "Save As") now works as expected because the underlying `select()` promise settles cleanly.
 
 ## v1.13.7
 

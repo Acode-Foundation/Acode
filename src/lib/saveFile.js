@@ -5,6 +5,7 @@ import confirm from "dialogs/confirm";
 import prompt from "dialogs/prompt";
 import select from "dialogs/select";
 import recents from "lib/recents";
+import reviewPrompt from "lib/reviewPrompt";
 import FileBrowser from "pages/fileBrowser";
 import { detectEol, getEolSeparator } from "utils/eol";
 import helpers from "utils/helpers";
@@ -213,6 +214,8 @@ async function saveFile(
 			eol: savedEol,
 		});
 		saved = true;
+
+		if (!automatic) reviewPrompt.recordSave();
 
 		if (file.location) {
 			recents.addFolder(file.location);

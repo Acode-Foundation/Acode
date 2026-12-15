@@ -66,6 +66,7 @@ import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
 import restoreFiles from "lib/restoreFiles";
+import reviewPrompt from "lib/reviewPrompt";
 import settings from "lib/settings";
 import { migrateLegacySftpProfiles } from "lib/sftpProfiles";
 import startAd, {
@@ -478,6 +479,7 @@ async function getAndroidSdkInt() {
  * @param {Promise<void>} proPurchaseCheck
  */
 async function onAppRendered(proPurchaseCheck) {
+	reviewPrompt.recordLaunch();
 	document.body.removeAttribute("data-small-msg");
 	app.classList.remove("loading", "splash");
 	if (typeof iap !== "undefined") {
@@ -827,10 +829,14 @@ async function loadApp() {
 	window.log("info", "Started app and its services...");
 
 	if (!files.length) {
-		const { default: openWelcomeTab } = await import(
-			/* webpackChunkName: "welcome" */ "pages/welcome"
-		);
-		openWelcomeTab();
+		if (settings.value.showWelcomeOnStart) {
+			const { default: openWelcomeTab } = await import(
+				/* webpackChunkName: "welcome" */ "pages/welcome"
+			);
+			openWelcomeTab();
+		} else {
+			new EditorFile();
+		}
 	}
 
 	// Plugins read Pro status while initializing, so let it settle first.

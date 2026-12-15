@@ -15,6 +15,7 @@ enum class ServiceName(val key: String) {
     FILE("File"),
     FTP("Ftp"),
     IAP("Iap"),
+    REVIEW("Review"),
     TEE("Tee"),
     SD_CARD("SDcard"),
     SERVER("Server"),

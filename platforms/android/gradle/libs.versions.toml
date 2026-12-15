@@ -5,6 +5,7 @@ agp = "9.4.1"
 #needs more attention
 billing = "8.0.0"
 playServicesAds = "25.4.0"
+playReview = "2.0.2"
 
 appcompat = "1.8.0"
 bouncycastle = "1.86"
@@ -46,6 +47,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 maverick-synergy-client = { module = "com.sshtools:maverick-synergy-client", version.ref = "maverick" }
 nanohttpd = { module = "org.nanohttpd:nanohttpd", version.ref = "nanohttpd" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+play-review = { module = "com.google.android.play:review", version.ref = "playReview" }
 play-services-ads = { module = "com.google.android.gms:play-services-ads", version.ref = "playServicesAds" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 user-messaging-platform = { module = "com.google.android.ump:user-messaging-platform", version.ref = "userMessagingPlatform" }
