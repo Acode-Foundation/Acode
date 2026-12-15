@@ -829,10 +829,14 @@ async function loadApp() {
 	window.log("info", "Started app and its services...");
 
 	if (!files.length) {
-		const { default: openWelcomeTab } = await import(
-			/* webpackChunkName: "welcome" */ "pages/welcome"
-		);
-		openWelcomeTab();
+		if (settings.value.showWelcomeOnStart) {
+			const { default: openWelcomeTab } = await import(
+				/* webpackChunkName: "welcome" */ "pages/welcome"
+			);
+			openWelcomeTab();
+		} else {
+			new EditorFile();
+		}
 	}
 
 	// Plugins read Pro status while initializing, so let it settle first.

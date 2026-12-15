@@ -936,5 +936,6 @@
 	"cursor controller": "Cursorbesturing",
 	"cursor controller haptics": "Haptiek van cursorbesturing",
 	"settings-info-app-cursor-controller": "Toon een pointing-stick-knop tussen de rijen van de snelle hulpmiddelen. Sleep hem om de cursor precies met je vinger te verplaatsen; houd hem eerst stil om tekst te selecteren.",
-	"settings-info-app-cursor-controller-haptics": "Voel een tik telkens wanneer de cursorbesturing de cursor verplaatst. Volgt ook 'Trillen bij tikken' en de systeeminstelling voor aanraakfeedback."
+	"settings-info-app-cursor-controller-haptics": "Voel een tik telkens wanneer de cursorbesturing de cursor verplaatst. Volgt ook 'Trillen bij tikken' en de systeeminstelling voor aanraakfeedback.",
+	"show welcome on startup": "Show welcome page on startup"
 }
