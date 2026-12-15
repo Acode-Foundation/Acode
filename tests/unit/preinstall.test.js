@@ -73,11 +73,7 @@ beforeEach(async () => {
 	sent = [];
 	vi.stubGlobal("localStorage", new Storage());
 	vi.stubGlobal("navigator", online);
-	vi.stubGlobal("window", new EventTarget());
-	vi.stubGlobal(
-		"document",
-		Object.assign(new EventTarget(), { getElementById: () => null }),
-	);
+	resetWebViewEvents();
 	vi.stubGlobal("acode", {
 		unmountPlugin: vi.fn(),
 		[onPluginLoadCallback]: vi.fn(),
@@ -524,6 +520,9 @@ it("removes partial destinations on a failed first move and retries without extr
 	await launch();
 	const failed = releases.find(({ id }) => !readState(id).receipt);
 	expect(files.has(`${PLUGIN_DIR}/${failed.id}`)).toBe(false);
+	expect(sent).toHaveLength(1);
+	// Only the new WebView should receive retry events after a restart.
+	resetWebViewEvents();
 	await recover(failed.id);
 	await launch();
 	expect(sent).toHaveLength(2);
@@ -554,6 +553,14 @@ it("recovers after Android flushes only the pending WebView state without changi
 	).toEqual(original);
 	expect(load).toHaveBeenCalledTimes(2);
 });
+
+function resetWebViewEvents() {
+	vi.stubGlobal("window", new EventTarget());
+	vi.stubGlobal(
+		"document",
+		Object.assign(new EventTarget(), { getElementById: () => null }),
+	);
+}
 
 async function launch() {
 	setupDefaults(releases);
