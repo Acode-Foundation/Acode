@@ -40,4 +40,40 @@
       }
     }
   }
+
+  &.switch {
+    .box {
+      flex-shrink: 0;
+      width: 2.8rem;
+      height: 1.65rem;
+      margin: 0;
+      border: 1px solid var(--border-color);
+      border-radius: 999px;
+      background: color-mix(in srgb,
+          var(--secondary-color),
+          var(--popup-background-color) 30%);
+      transition:
+        background-color 160ms ease,
+        border-color 160ms ease;
+
+      .handle {
+        width: 1.25rem;
+        height: 1.25rem;
+        margin: 0.14rem;
+        align-self: center;
+        border-radius: 999px;
+        background: var(--popup-text-color);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+      }
+    }
+
+    input:checked+.box {
+      background: var(--button-background-color);
+      border-color: var(--button-background-color);
+
+      .handle {
+        background: var(--button-text-color);
+      }
+    }
+  }
 }

@@ -230,6 +230,7 @@ class Settings {
 			showShareButton: true,
 			appIcon: "default",
 			iconTheme: "builtin",
+			showWelcomeOnStart: true,
 		};
 		this.value = structuredClone(this.#defaultSettings);
 	}

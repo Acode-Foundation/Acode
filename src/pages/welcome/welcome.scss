@@ -153,6 +153,26 @@
       }
     }
   }
+
+  .welcome-startup {
+    padding-top: 16px;
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 30%, transparent);
+
+    .input-checkbox {
+      display: flex;
+      flex-direction: row-reverse;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      color: var(--secondary-text-color);
+
+      > span:last-child {
+        flex: 1;
+      }
+    }
+  }
 }
 
 @supports not (gap: 1px) {
