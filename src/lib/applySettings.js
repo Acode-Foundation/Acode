@@ -31,29 +31,8 @@ export default {
 	},
 	afterRender() {
 		const { value: settings } = appSettings;
-		const { $toggler } = quickTools;
-		const activeFile = window.editorManager?.activeFile;
-		if (settings.floatingButton && !activeFile?.hideQuickTools) {
-			clearTimeout($toggler._hideTimeout);
-			$toggler._hideTimeout = null;
-			$toggler.classList.remove("hide");
-			if (!$toggler.isConnected) {
-				root.appendOuter($toggler);
-			}
-		} else {
-			clearTimeout($toggler._hideTimeout);
-			$toggler.classList.add("hide");
-			$toggler._hideTimeout = setTimeout(() => {
-				$toggler.remove();
-				$toggler._hideTimeout = null;
-			}, 300);
-		}
-
-		if (activeFile?.hideQuickTools) {
-			actions("set-height", { height: 0, save: false });
-		} else {
-			actions("set-height", settings.quickTools);
-		}
+		// Startup failed before the editor existed; quick tools act on it.
+		if (window.editorManager) applyQuickTools(settings);
 		fonts.setAppFont(settings.appFont);
 		fonts.setEditorFont(settings.editorFont);
 		if (!themes.applied) {
@@ -61,3 +40,29 @@ export default {
 		}
 	},
 };
+
+function applyQuickTools(settings) {
+	const { $toggler } = quickTools;
+	const { activeFile } = window.editorManager;
+	if (settings.floatingButton && !activeFile?.hideQuickTools) {
+		clearTimeout($toggler._hideTimeout);
+		$toggler._hideTimeout = null;
+		$toggler.classList.remove("hide");
+		if (!$toggler.isConnected) {
+			root.appendOuter($toggler);
+		}
+	} else {
+		clearTimeout($toggler._hideTimeout);
+		$toggler.classList.add("hide");
+		$toggler._hideTimeout = setTimeout(() => {
+			$toggler.remove();
+			$toggler._hideTimeout = null;
+		}, 300);
+	}
+
+	if (activeFile?.hideQuickTools) {
+		actions("set-height", { height: 0, save: false });
+	} else {
+		actions("set-height", settings.quickTools);
+	}
+}
