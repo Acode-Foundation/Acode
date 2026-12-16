@@ -4,6 +4,9 @@ import WebKit
 
 @MainActor
 class BridgeTestCase: XCTestCase {
+    // Hosted simulators can take over 30 seconds to launch a WebContent process.
+    let pageLoadTimeoutSeconds = 60
+
     override func setUp() async throws {
         let webView = try await appWebView()
         let marker = "iosConsentFixture"

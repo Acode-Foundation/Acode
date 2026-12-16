@@ -156,7 +156,8 @@ final class PreviewBrowserTests: BridgeTestCase {
     }
 
     func waitForPage(_ webView: WKWebView, expression: String) async throws {
-        for _ in 0..<100 {
+        let deadline = ContinuousClock.now + .seconds(pageLoadTimeoutSeconds)
+        while ContinuousClock.now < deadline {
             if !webView.isLoading, (try? await webView.evaluateJavaScript(expression)) as? Bool == true { return }
             try await Task.sleep(for: .milliseconds(100))
         }
