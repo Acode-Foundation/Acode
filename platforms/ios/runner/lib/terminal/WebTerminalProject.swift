@@ -66,12 +66,13 @@ struct WebTerminalProject {
               let writes = json["writes"] as? [String: String] else { throw LocalHTTPError(400) }
         var versions = [String: String]()
         var files = [String: String]()
+        var directories = [String]()
         if let root {
             guard root.resolvingSymlinksInPath().path == root.path, fm.fileExists(atPath: root.path) else {
                 throw LocalHTTPError(409)
             }
             let applied = try apply(writes, under: root, revisions: revisions)
-            let props: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+            let props: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
             guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: Array(props)) else { throw LocalHTTPError(404) }
             var total = 0
             for case let url as URL in enumerator {
@@ -80,9 +81,15 @@ struct WebTerminalProject {
                     enumerator.skipDescendants()
                     continue
                 }
-                guard info.isRegularFile == true else { continue }
                 // On device the enumerator reports /private/var while root is resolved to /var.
                 let path = String(url.resolvingSymlinksInPath().path.dropFirst(root.path.count + 1))
+                // The VM recreates folders that hold no files, such as an empty output directory.
+                if info.isDirectory == true {
+                    guard directories.count < 16000 else { throw LocalHTTPError(413) }
+                    directories.append(path)
+                    continue
+                }
+                guard info.isRegularFile == true else { continue }
                 guard let version = try revision(url) else { continue }
                 guard versions.count < 16000 else { throw LocalHTTPError(413) }
                 versions[path] = version
@@ -94,7 +101,7 @@ struct WebTerminalProject {
         } else if !writes.isEmpty {
             throw LocalHTTPError(403)
         }
-        return try JSONSerialization.data(withJSONObject: ["versions": versions, "files": files])
+        return try JSONSerialization.data(withJSONObject: ["versions": versions, "files": files, "directories": directories])
     }
 
     private func apply(_ writes: [String: String], under root: URL, revisions: [String: String]) throws -> [String: String] {

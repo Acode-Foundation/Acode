@@ -84,3 +84,35 @@ test("an interrupted install cannot restore modules under an older lockfile", as
 	expect(await store.restore(job, "cache", "modules", digest)).toBe(false);
 	expect(vm.restore).toHaveBeenCalledOnce();
 });
+
+test("empty project folders exist in the browser runtime", async () => {
+	const folders = new Set();
+	const project = new Project(
+		{
+			fs: {
+				rm: () => {},
+				mkdir: (path) => folders.add(path),
+				writeFile: () => {},
+				stat: () => ({ size: 1, mtimeMs: 1 }),
+			},
+		},
+		"/project",
+		control,
+		"key",
+	);
+	vi.stubGlobal("fetch", async (url) =>
+		url.pathname.endsWith("/sync")
+			? Response.json({
+					files: {},
+					versions: {},
+					directories: ["data", "data/cache"],
+				})
+			: new Response(null, { status: 404 }),
+	);
+	await project.open(job, false);
+	expect([...folders]).toEqual([
+		"/project",
+		"/project/data",
+		"/project/data/cache",
+	]);
+});

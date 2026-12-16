@@ -148,13 +148,16 @@ export default class Project {
 		});
 		if (response.status === 409) throw new Error("Concurrent project edit. Open a new terminal to reload files.");
 		if (!response.ok) throw new Error("Project sync failed (HTTP " + response.status + ")");
-		const { files, versions } = await response.json();
+		const { files, versions, directories = [] } = await response.json();
 		if (versions[lockfile] !== this.versions[lockfile]) this.browserLock = undefined;
 		for (const name of Object.keys(this.versions)) {
 			if (Object.hasOwn(versions, name) || writes[name] === "-") continue;
 			await this.ensureUnchanged(name, current);
 			await this.vm.fs.rm(this.cwd + "/" + name, { force: true, recursive: false });
 			current.delete(name);
+		}
+		for (const name of directories) {
+			await this.vm.fs.mkdir(this.cwd + "/" + name, { recursive: true });
 		}
 		for (const [name, data] of Object.entries(files)) {
 			await this.ensureUnchanged(name, current);
