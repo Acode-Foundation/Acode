@@ -594,7 +594,12 @@ it("continues resume checks past unavailable, failing, and read-only HTTP provid
 			"utils/eol": { detectEol },
 			"utils/helpers": { getStatMtime: () => null },
 		},
-		{ editorManager: f.manager, strings: {}, console: { warn } },
+		{
+			editorManager: f.manager,
+			window: { editorManager: f.manager },
+			strings: {},
+			console: { warn },
+		},
 	);
 	f.cache.set("file:///local.js", "local\r\ncontent");
 	f.read.mockClear();
@@ -927,7 +932,12 @@ it("does not adopt a disk EOL after the user changes it during a file check", as
 			"utils/eol": { detectEol },
 			"utils/helpers": { getStatMtime: () => null },
 		},
-		{ editorManager: f.manager, strings: {}, console: { warn: vi.fn() } },
+		{
+			editorManager: f.manager,
+			window: { editorManager: f.manager },
+			strings: {},
+			console: { warn: vi.fn() },
+		},
 	);
 	let finishRead;
 	f.read.mockImplementationOnce(async (target) => {

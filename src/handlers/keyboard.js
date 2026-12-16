@@ -66,7 +66,7 @@ export default function keyboardHandler(e) {
 	if (!ctrlKey && !shiftKey && !altKey && !metaKey) return;
 	if (["Control", "Alt", "Meta", "Shift"].includes(key)) return;
 
-	const target = editorManager?.editor?.contentDOM;
+	const target = window.editorManager?.editor?.contentDOM;
 	if (!target) return;
 
 	// Physical keyboard events already reaching CodeMirror should not be

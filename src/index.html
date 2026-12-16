@@ -158,8 +158,16 @@
         return match ? Number(match[1]) : 0;
       }
 
+      var SLOW_STARTUP_MS = 10000;
+      var SLOW_NATIVE_CALL_MS = 5000;
+      var MAX_REPORTED_NATIVE_CALLS = 6;
+      var startupStartedAt = Date.now();
       var pendingStartupMessage = "";
       var hasPendingStartupMessageListener = false;
+      var hasStartupError = false;
+      var lastStartupStep = "";
+      var slowStartupMessage = "";
+      var slowStartupWatch = setInterval(watchSlowStartup, 2000);
 
       function isStartupLoading() {
         return !document.body || document.body.classList.contains("loading");
@@ -201,10 +209,13 @@
       window.__ACODE_WEBVIEW_MAJOR__ = getWebViewMajor();
       window.__ACODE_MIN_WEBVIEW_MAJOR__ = MIN_WEBVIEW_MAJOR;
 
-      if (!ios && hasES6 &&
-        window.__ACODE_WEBVIEW_MAJOR__ &&
-        window.__ACODE_WEBVIEW_MAJOR__ < MIN_WEBVIEW_MAJOR
-      ) {
+      var isOldWebView = !ios && (
+        !hasES6 ||
+        (window.__ACODE_WEBVIEW_MAJOR__ > 0 &&
+          window.__ACODE_WEBVIEW_MAJOR__ < MIN_WEBVIEW_MAJOR)
+      );
+
+      if (hasES6 && isOldWebView) {
         setStartupMessage(
           "Your Android System WebView is old. Update Android System WebView or Chrome if Acode stays on this screen."
         );
@@ -230,19 +241,60 @@
               : "Try restarting your device, or clearing the app data. ") + message;
         }
         return "Acode failed to start. " +
-          (ios
-            ? "Close and reopen Acode. If the problem continues, update Acode and your device software. "
-            : "Update Android System WebView or Chrome. ") + message;
+          (isOldWebView
+            ? "Update Android System WebView or Chrome. "
+            : ios
+              ? "Close and reopen Acode. If the problem continues, update Acode and your device software. "
+              : "Close and reopen Acode. If the problem continues, update Acode. ") + message;
+      }
+
+      function watchSlowStartup() {
+        if (!isStartupLoading()) {
+          clearInterval(slowStartupWatch);
+          return;
+        }
+        if (hasStartupError || Date.now() - startupStartedAt < SLOW_STARTUP_MS) {
+          return;
+        }
+        var shownMessage = document.body.getAttribute("data-small-msg") || "";
+        if (shownMessage !== slowStartupMessage) lastStartupStep = shownMessage;
+        var isFirstReport = !slowStartupMessage;
+        slowStartupMessage = describeSlowStartup();
+        setStartupMessage(slowStartupMessage);
+        if (isFirstReport && window.log) window.log("warn", slowStartupMessage);
+      }
+
+      function describeSlowStartup() {
+        var now = Date.now();
+        var runtime = window.Bridge;
+        var pendingCalls =
+          runtime && runtime.pendingCalls ? runtime.pendingCalls() : [];
+        var stuckCalls = pendingCalls
+          .filter(function (call) {
+            return now - call.since >= SLOW_NATIVE_CALL_MS;
+          })
+          .slice(0, MAX_REPORTED_NATIVE_CALLS)
+          .map(function (call) {
+            return call.name + " (" + Math.round((now - call.since) / 1000) + "s)";
+          });
+        var message = "Acode is taking too long to start.";
+        if (lastStartupStep) message += " Step: " + lastStartupStep;
+        if (!runtime) message += " Native bridge did not load.";
+        else if (stuckCalls.length) message += " Waiting for: " + stuckCalls.join(", ") + ".";
+        if (!ios) message += " WebView " + (window.__ACODE_WEBVIEW_MAJOR__ || "unknown") + ".";
+        return message;
       }
 
       function handleStartupError(event) {
         if (!isStartupLoading()) return;
+        hasStartupError = true;
         var message = event && event.message ? event.message : "Startup error";
         setStartupMessage(startupErrorMessage(event && event.error, message));
       }
 
       function handleStartupRejection(event) {
         if (!isStartupLoading()) return;
+        hasStartupError = true;
         var reason = event && event.reason;
         var message =
           reason && reason.message ? reason.message : "Startup promise failed";
