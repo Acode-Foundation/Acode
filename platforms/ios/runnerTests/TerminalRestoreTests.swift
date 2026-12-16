@@ -8,7 +8,8 @@ final class TerminalRestoreTests: BridgeTestCase {
     private func reloadTerminal(_ session: Session) async throws -> WKWebView {
         let view = try await editorWebView()
         let scripts = view.configuration.userContentController
-        let original = scripts.userScripts
+        // Snapshot the scripts before removeAllUserScripts mutates WebKit's bridged array.
+        let original = scripts.userScripts.map { $0 }
         let saved = try await view.evaluateJavaScript("localStorage.getItem('acodeTerminalSessions')") as? String
         addTeardownBlock { @MainActor in
             scripts.removeAllUserScripts()
