@@ -2,7 +2,7 @@
 // bash in charge of pipes, signals and terminal modes, including for background jobs.
 typedef unsigned long word;
 typedef unsigned int u32;
-enum { getcwd_nr = 17, ioctl_nr = 29, read_nr = 63, write_nr = 64, ppoll_nr = 73,
+enum { getcwd_nr = 17, fcntl_nr = 25, ioctl_nr = 29, read_nr = 63, write_nr = 64, ppoll_nr = 73,
        exit_nr = 93, getpgid_nr = 155, socket_nr = 198, connect_nr = 203 };
 #define ptr(p) ((word)(p))
 static long call(long nr, word a, word b, word c) {
@@ -20,10 +20,17 @@ static void fail(void) {
     call(write_nr, 2, ptr(msg), sizeof(msg) - 1);
     finish(125);
 }
+struct pollfd { int fd; short events, ready; };
+static void await(int fd, short events) {
+    struct pollfd entry = {fd, events, 0};
+    long ready = call(ppoll_nr, ptr(&entry), 1, 0);
+    if (ready < 0 && ready != -4) fail();
+}
 static void transfer(long operation, int fd, void *bytes, word count) {
     while (count) {
         long n = call(operation, fd, ptr(bytes), count);
         if (n == -4) continue;
+        if (n == -11) { await(fd, operation == read_nr ? 1 : 4); continue; }
         if (n <= 0) fail();
         bytes = (char *)bytes + n;
         count -= n;
@@ -81,7 +88,12 @@ void run(word *stack) {
     }
     // Responses are [stream byte, little-endian length, UTF-8]. Stream 3 holds exit status.
     // Input frames are length-prefixed, a zero length is EOF. Disconnect cancels the job.
-    struct { int fd; short events, ready; } poll[2] = {{fd, 1, 0}, {0, 1, 0}};
+    // Input waits in its own frame while the socket is full, so output keeps draining.
+    // A blocking input write could otherwise stall output acknowledgements and the job.
+    static struct { u32 length; char data[16384]; } frame;
+    u32 queued = 0, sent = 0;
+    if (call(fcntl_nr, fd, 4, 0x800) < 0) fail();
+    struct pollfd poll[2] = {{fd, 1, 0}, {0, 1, 0}};
     struct { long sec, nsec; } recheck = {0, 200000000};
     int input = 1;
     while (1) {
@@ -89,12 +101,13 @@ void run(word *stack) {
         // Job control can move this process at any time, so check again while waiting.
         int foreground, background = call(ioctl_nr, 0, 0x540f, ptr(&foreground)) == 0 &&
             foreground != call(getpgid_nr, 0, 0, 0);
-        poll[1].fd = input && !background ? 0 : -1;
+        poll[0].events = sent < queued ? 1 | 4 : 1;
+        poll[1].fd = input && !background && sent == queued ? 0 : -1;
         poll[0].ready = poll[1].ready = 0;
         long ready = call(ppoll_nr, ptr(poll), 2, input && background ? ptr(&recheck) : 0);
         if (ready == -4) continue;
         if (ready < 0) fail();
-        if (poll[0].ready) {
+        if (poll[0].ready & ~4) {
             unsigned char stream;
             u32 length;
             transfer(read_nr, fd, &stream, 1);
@@ -108,14 +121,19 @@ void run(word *stack) {
                 length -= count;
             }
         }
+        if ((poll[0].ready & 4) && sent < queued) {
+            long n = call(write_nr, fd, ptr(&frame) + sent, queued - sent);
+            if (n > 0) sent += n;
+            else if (n != -4 && n != -11) fail();
+        }
         if (poll[1].ready && poll[1].fd == 0) {
-            long count = call(read_nr, 0, ptr(fields), 16384);
-            if (count == -4) continue;
+            long count = call(read_nr, 0, ptr(frame.data), sizeof(frame.data));
+            if (count == -4 || count == -11) continue;
             // A closed or unreadable stdin ends input; it must not cancel the job.
             if (count < 0) count = 0;
-            u32 len = count;
-            transfer(write_nr, fd, &len, 4);
-            transfer(write_nr, fd, fields, len);
+            frame.length = count;
+            queued = 4 + count;
+            sent = 0;
             if (!count) input = 0;
         }
     }

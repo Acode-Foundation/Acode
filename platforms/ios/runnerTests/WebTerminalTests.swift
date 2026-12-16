@@ -35,6 +35,9 @@ final class WebTerminalTests: BridgeTestCase {
                 await expect("npx=10.9.1", `printf 'npx=%s\\n' "$(npx --version)"\r`);
                 await expect("file=42", `echo 6 > input; NUM=7 node -e 'const fs=require("fs");fs.writeFileSync("output",String(fs.readFileSync("input")*process.env.NUM))' && printf 'file=%s\\n' "$(cat output)"\r`);
                 await expect("pipe=HELLO", `printf hello | node -e 'process.stdin.on("data",d=>console.log("pipe="+d))' | tr a-z A-Z | sed s/PIPE/pipe/\r`);
+                // Large stdin and output at once must not stall the client's shared socket.
+                await expect("duplex=2097152", `printf 'duplex=%s\\n' "$(yes | head -c 2097152 | node -e 'process.stdin.pipe(process.stdout)' | wc -c | tr -d ' ')"\r`);
+                await expect("empty-0", `mkdir -p empty && node -e 'require("fs").readdirSync("empty")' && echo empty-$?\r`);
                 await expect("bytes=16387", `printf 'bytes=%s\\n' "$(node -e 'process.stdout.write("a".repeat(16383)+String.fromCodePoint(128512))' | wc -c | tr -d ' ')"\r`);
                 // Hold a pipe shut long enough to fill the output window, then check both streams.
                 await expect("drained=1048576", `printf 'drained=%s\\n' "$(node -e 'for(let i=0;i<32;i++){process.stdout.write("x".repeat(16384));process.stderr.write("y".repeat(16384))}' 2>&1 | { sleep 1; wc -c; } | tr -d ' ')"\r`);
