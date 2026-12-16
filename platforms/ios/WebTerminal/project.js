@@ -10,6 +10,7 @@ const replacements = new Map([
 export default class Project {
 	versions = {};
 	local = new Map();
+	folders = new Set();
 	active = new Set();
 	restored = false;
 	packagesRestored = false;
@@ -35,6 +36,7 @@ export default class Project {
 				// A prior dependency restore may have failed after importing the files.
 				// Never interpret an empty remount as a deletion of those files.
 				this.local.clear();
+				this.folders.clear();
 				this.versions = {};
 				this.browserLock = undefined;
 				await this.exchange(id);
@@ -85,7 +87,7 @@ export default class Project {
 
 	// Watch notifications are batched and can arrive after process exit.
 	// Reconcile metadata at command boundaries and transfer only changed bodies.
-	async scan(directory = "", result = new Map(), depth = 0) {
+	async scan(directory = "", result = new Map(), depth = 0, folders = new Set()) {
 		if (depth > 64) throw new Error("Project directory nesting exceeds 64 levels");
 		const path = this.cwd + "/" + directory;
 		const items = await this.vm.fs.readdir(path, { withFileTypes: true });
@@ -93,7 +95,8 @@ export default class Project {
 			if (["node_modules", ".git", ".next", ".vite", ".cache", ".npm"].includes(entry.name)) continue;
 			const name = directory + entry.name;
 			if (entry.isDirectory()) {
-				await this.scan(name + "/", result, depth + 1);
+				folders.add(name);
+				await this.scan(name + "/", result, depth + 1, folders);
 			} else if (entry.isFile()) {
 				if (result.size >= 16000) throw new Error("Project exceeds 16000 files");
 				result.set(name, await this.version(name));
@@ -119,7 +122,11 @@ export default class Project {
 	async exchange(id) {
 		if (!this.active.has(id)) return;
 		const writes = Object.create(null);
-		const current = this.restored ? await this.scan() : new Map();
+		const folders = new Set();
+		const current = this.restored ? await this.scan("", new Map(), 0, folders) : new Map();
+		// Folders have no revision, so reconcile them against the last agreed set.
+		const mkdir = [...folders].filter((name) => !this.folders.has(name));
+		const rmdir = [...this.folders].filter((name) => !folders.has(name));
 		let changedBytes = 0;
 		for (const [name, version] of current) {
 			if (this.local.get(name)?.revision !== version.revision) {
@@ -144,7 +151,7 @@ export default class Project {
 		}
 		const response = await this.store.request(id, "sync", {
 			method: "POST",
-			body: JSON.stringify({ versions: this.versions, writes }),
+			body: JSON.stringify({ versions: this.versions, writes, mkdir, rmdir }),
 		});
 		if (response.status === 409) throw new Error("Concurrent project edit. Open a new terminal to reload files.");
 		if (!response.ok) throw new Error("Project sync failed (HTTP " + response.status + ")");
@@ -156,8 +163,15 @@ export default class Project {
 			await this.vm.fs.rm(this.cwd + "/" + name, { force: true, recursive: false });
 			current.delete(name);
 		}
+		const disk = new Set(directories);
 		for (const name of directories) {
-			await this.vm.fs.mkdir(this.cwd + "/" + name, { recursive: true });
+			if (!folders.has(name)) await this.vm.fs.mkdir(this.cwd + "/" + name, { recursive: true });
+		}
+		// A folder removed outside the VM goes only once it is empty here too.
+		for (const name of [...folders].filter((name) => this.folders.has(name) && !disk.has(name)).sort().reverse()) {
+			try {
+				await this.vm.fs.rm(this.cwd + "/" + name, { recursive: false });
+			} catch {}
 		}
 		for (const [name, data] of Object.entries(files)) {
 			await this.ensureUnchanged(name, current);
@@ -166,6 +180,7 @@ export default class Project {
 		}
 		this.versions = versions;
 		this.local = current;
+		this.folders = disk;
 	}
 }
 

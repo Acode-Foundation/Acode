@@ -59,7 +59,12 @@ test("retrying a failed dependency restore cannot delete the project's files", a
 	);
 	project.close(job);
 	await project.open(crypto.randomUUID(), false);
-	expect(requests[1]).toEqual({ versions: {}, writes: {} });
+	expect(requests[1]).toEqual({
+		versions: {},
+		writes: {},
+		mkdir: [],
+		rmdir: [],
+	});
 	expect(new TextDecoder().decode(files.get("/project/index.js"))).toBe(
 		"original",
 	);
@@ -115,4 +120,44 @@ test("empty project folders exist in the browser runtime", async () => {
 		"/project/data",
 		"/project/data/cache",
 	]);
+});
+
+test("folder deletions on either side are not undone by the next sync", async () => {
+	const folders = new Set();
+	const fs = {
+		rm: (path) => folders.delete(path),
+		mkdir: (path) => folders.add(path),
+		writeFile: () => {},
+		stat: () => ({ size: 1, mtimeMs: 1 }),
+		readdir: (path) =>
+			[...folders]
+				.filter(
+					(folder) =>
+						folder.startsWith(path) && !folder.slice(path.length).includes("/"),
+				)
+				.map((folder) => ({
+					name: folder.slice(path.length),
+					isDirectory: () => true,
+					isFile: () => false,
+				})),
+	};
+	const project = new Project({ fs }, "/project", control, "key");
+	let disk = ["dist", "logs"];
+	const requests = [];
+	vi.stubGlobal("fetch", async (url, options) => {
+		if (!url.pathname.endsWith("/sync"))
+			return new Response(null, { status: 404 });
+		const body = JSON.parse(options.body);
+		requests.push(body);
+		disk = disk.filter((name) => !body.rmdir.includes(name)).concat(body.mkdir);
+		return Response.json({ files: {}, versions: {}, directories: disk });
+	});
+	await project.open(job, false);
+	folders.delete("/project/dist");
+	folders.add("/project/out");
+	disk = disk.filter((name) => name !== "logs");
+	await project.sync(job);
+	expect(requests[1]).toMatchObject({ mkdir: ["out"], rmdir: ["dist"] });
+	expect(disk).toEqual(["out"]);
+	expect([...folders].sort()).toEqual(["/project", "/project/out"]);
 });

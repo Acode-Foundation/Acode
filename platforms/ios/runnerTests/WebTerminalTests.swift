@@ -38,6 +38,7 @@ final class WebTerminalTests: BridgeTestCase {
                 // Large stdin and output at once must not stall the client's shared socket.
                 await expect("duplex=2097152", `printf 'duplex=%s\\n' "$(yes | head -c 2097152 | node -e 'process.stdin.pipe(process.stdout)' | wc -c | tr -d ' ')"\r`);
                 await expect("empty-0", `mkdir -p empty && node -e 'require("fs").readdirSync("empty")' && echo empty-$?\r`);
+                await expect("gone-0", `mkdir -p dist/sub && node -e 'require("fs").rmSync("dist",{recursive:true})' && test ! -e dist && node -e 'process.exit(+require("fs").existsSync("dist"))' && echo gone-$?\r`);
                 await expect("bytes=16387", `printf 'bytes=%s\\n' "$(node -e 'process.stdout.write("a".repeat(16383)+String.fromCodePoint(128512))' | wc -c | tr -d ' ')"\r`);
                 // Hold a pipe shut long enough to fill the output window, then check both streams.
                 await expect("drained=1048576", `printf 'drained=%s\\n' "$(node -e 'for(let i=0;i<32;i++){process.stdout.write("x".repeat(16384));process.stderr.write("y".repeat(16384))}' 2>&1 | { sleep 1; wc -c; } | tr -d ' ')"\r`);

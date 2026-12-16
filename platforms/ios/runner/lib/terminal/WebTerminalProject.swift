@@ -64,6 +64,9 @@ struct WebTerminalProject {
               let json = try JSONSerialization.jsonObject(with: request.body) as? [String: Any],
               let revisions = json["versions"] as? [String: String],
               let writes = json["writes"] as? [String: String] else { throw LocalHTTPError(400) }
+        let created = json["mkdir"] as? [String] ?? []
+        let removed = json["rmdir"] as? [String] ?? []
+        guard created.count + removed.count <= 16000 else { throw LocalHTTPError(413) }
         var versions = [String: String]()
         var files = [String: String]()
         var directories = [String]()
@@ -72,6 +75,7 @@ struct WebTerminalProject {
                 throw LocalHTTPError(409)
             }
             let applied = try apply(writes, under: root, revisions: revisions)
+            try applyFolders(created: created, removed: removed, under: root)
             let props: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
             guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: Array(props)) else { throw LocalHTTPError(404) }
             var total = 0
@@ -98,7 +102,7 @@ struct WebTerminalProject {
                 guard (info.fileSize ?? 0) <= Self.maximumFile, total <= 32 * 1024 * 1024 else { throw LocalHTTPError(413) }
                 files[path] = try Data(contentsOf: destination(path, under: root)).base64EncodedString()
             }
-        } else if !writes.isEmpty {
+        } else if !writes.isEmpty || !created.isEmpty || !removed.isEmpty {
             throw LocalHTTPError(403)
         }
         return try JSONSerialization.data(withJSONObject: ["versions": versions, "files": files, "directories": directories])
@@ -130,6 +134,22 @@ struct WebTerminalProject {
             }
         }
         return applied
+    }
+
+    // Folders carry no revision. Remove one only while it is still empty, deepest first,
+    // so files added outside the VM keep their folder.
+    private func applyFolders(created: [String], removed: [String], under root: URL) throws {
+        for path in created {
+            try AppFiles.shared.coordinate(destination(path, under: root), writing: true) { url in
+                do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+                catch { throw LocalHTTPError(409) }
+            }
+        }
+        for path in removed.sorted(by: >) {
+            try AppFiles.shared.coordinate(destination(path, under: root), writing: true) { url in
+                _ = rmdir(url.path)
+            }
+        }
     }
 
     private func destination(_ path: String, under root: URL) throws -> URL {
