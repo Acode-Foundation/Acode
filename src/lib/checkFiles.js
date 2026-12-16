@@ -17,7 +17,7 @@ Object.defineProperty(checkFiles, "check", {
 });
 
 export default async function checkFiles() {
-	if (!editorManager) return;
+	if (!window.editorManager) return;
 	if (checkFileEnabled === false) {
 		checkFileEnabled = true;
 		return;

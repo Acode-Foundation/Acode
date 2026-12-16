@@ -301,17 +301,6 @@ async function onDeviceReady() {
 		oldResolveURL.call(this, Url.safe(url), ...args);
 	};
 
-	setTimeout(async () => {
-		if (document.body.classList.contains("loading")) {
-			window.log("warn", "App is taking unexpectedly long time!");
-			document.body.setAttribute(
-				"data-small-msg",
-				"This is taking unexpectedly long time!",
-			);
-		}
-	}, 1000 * 10);
-
-	acode.setLoadingMessage("Loading settings...");
 	await settings.init();
 	fileIcons.bindSettings(settings);
 	fileIcons.syncFromSettings();

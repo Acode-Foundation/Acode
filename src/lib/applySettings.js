@@ -32,7 +32,7 @@ export default {
 	afterRender() {
 		const { value: settings } = appSettings;
 		const { $toggler } = quickTools;
-		const activeFile = editorManager.activeFile;
+		const activeFile = window.editorManager?.activeFile;
 		if (settings.floatingButton && !activeFile?.hideQuickTools) {
 			clearTimeout($toggler._hideTimeout);
 			$toggler._hideTimeout = null;
