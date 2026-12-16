@@ -291,6 +291,8 @@ async function saveFile(
 			["newname", strings["enter file name"]],
 		]);
 
+		if (!action) return;
+
 		if (action === "newname") {
 			filename = await getfilename(url, filename);
 		}

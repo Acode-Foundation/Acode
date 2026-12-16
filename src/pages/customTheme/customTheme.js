@@ -49,10 +49,12 @@ export default function CustomThemeInclude() {
 
 			if (action === "set-theme") {
 				try {
-					theme.type = await select(strings["theme type"], [
+					const type = await select(strings["theme type"], [
 						["light", strings["light"]],
 						["dark", strings["dark"]],
 					]);
+					if (!type) return;
+					theme.type = type;
 					applyTheme();
 				} catch (error) {
 					console.warn("Unable to update custom theme type.", error);

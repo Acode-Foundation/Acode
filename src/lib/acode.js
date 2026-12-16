@@ -400,7 +400,7 @@ class Acode {
 		this.define("fonts", fonts);
 		this.define("toast", toast);
 		this.define("alert", alert);
-		this.define("select", select);
+		this.define("select", pluginSelect);
 		this.define("loader", loader);
 		this.define("dialogBox", dialog);
 		this.define("prompt", prompt);
@@ -993,9 +993,8 @@ class Acode {
 		return confirmation;
 	}
 
-	async select(title, options, config) {
-		const response = await select(title, options, config);
-		return response;
+	select(title, options, config) {
+		return pluginSelect(title, options, config);
 	}
 
 	async multiPrompt(title, inputs, help) {
@@ -1120,3 +1119,15 @@ class Acode {
 
 const acode = new Acode();
 export default acode;
+
+/**
+ * Plugins rely on a dismissed select never settling (unless they opt into
+ * rejection), so only forward an actual choice.
+ */
+function pluginSelect(title, items, options) {
+	return new Promise((resolve, reject) => {
+		select(title, items, options).then((value) => {
+			if (value !== undefined) resolve(value);
+		}, reject);
+	});
+}

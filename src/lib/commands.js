@@ -130,7 +130,7 @@ async function closeTabs(files, options = {}) {
 			["close", closeLabel],
 			["cancel", strings["cancel"]],
 		]);
-		if (option === "cancel") return false;
+		if (!option || option === "cancel") return false;
 
 		if (option === "save") {
 			const doSave = await confirm(strings["warning"], saveWarning);
@@ -563,6 +563,7 @@ const commands = {
 	},
 	recent() {
 		recents.select().then((res) => {
+			if (!res) return;
 			const { type } = res;
 			if (helpers.isFile(type)) {
 				openFile(res.val, {
@@ -827,7 +828,7 @@ const commands = {
 		const eol = await select(strings["new line mode"], ["unix", "windows"], {
 			default: editorManager.activeFile.eol,
 		});
-		editorManager.activeFile.eol = eol;
+		if (eol) editorManager.activeFile.eol = eol;
 	},
 	"open-log-file"() {
 		openFile(Url.join(DATA_STORAGE, config.LOG_FILE_NAME));
