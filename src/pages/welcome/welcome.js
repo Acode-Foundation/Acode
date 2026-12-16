@@ -1,8 +1,10 @@
 import { getResolvedKeyBindings } from "cm/commandRegistry";
+import Checkbox from "components/checkbox";
 import logoSrc from "components/logo/logo.png?inline";
 import config from "lib/config";
 import EditorFile from "lib/editorFile";
 import platform from "lib/platform";
+import settings from "lib/settings";
 
 /**
  * Opens the Welcome tab as an EditorFile page
@@ -151,8 +153,24 @@ function createWelcomeContent() {
 					<LinkItem icon="discord" label="Discord" url={config.DISCORD_URL} />
 				</div>
 			</section>
+
+			<section className="welcome-section welcome-startup">
+				{createStartupToggle()}
+			</section>
 		</div>
 	);
+}
+
+function createStartupToggle() {
+	const $toggle = Checkbox({
+		text: strings["show welcome on startup"],
+		checked: settings.value.showWelcomeOnStart,
+		isSwitch: true,
+	});
+	$toggle.addEventListener("change", () => {
+		settings.update({ showWelcomeOnStart: $toggle.checked }, false);
+	});
+	return $toggle;
 }
 
 /**

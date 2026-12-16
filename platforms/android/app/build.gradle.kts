@@ -129,6 +129,7 @@ dependencies {
     "freeImplementation"(libs.play.services.ads)
     "freeImplementation"(libs.user.messaging.platform)
     "storeImplementation"(libs.billing.client)
+    "storeImplementation"(libs.play.review)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }

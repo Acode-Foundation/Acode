@@ -8,6 +8,9 @@ const Alpine = {
 	isSupported: () => call<boolean>("isSupported"),
 	isInstalled: () => call<boolean>("isInstalled"),
 	isAxsRunning: () => call<boolean>("isAxsRunning"),
+	getRestorableSessionIds: (ids: string[]) =>
+		call<string[]>("getRestorableSessionIds", [ids]),
+	terminateSession: (pid: string) => call<void>("terminateSession", [pid]),
 	stopAxs: () => call<void>("stopAxs"),
 	async startAxs(
 		installing = false,

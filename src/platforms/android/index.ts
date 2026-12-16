@@ -1,4 +1,8 @@
-import { createTransport, type NativeReply } from "../../native/bridge";
+import {
+	createTransport,
+	type NativeReply,
+	type NativeTransport,
+} from "../../native/bridge";
 
 export interface AndroidHost {
 	exec(
@@ -10,8 +14,8 @@ export interface AndroidHost {
 	callback(reply: NativeReply): void;
 }
 
-export default function setup() {
+export default function setup(): NativeTransport {
 	const transport = createTransport((...args) => window.Android.exec(...args));
 	window.Android.callback = transport.receive;
-	return transport.exec;
+	return transport;
 }

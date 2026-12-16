@@ -1,8 +1,9 @@
-import type { NativeExec } from "./bridge";
+import type { NativeExec, PendingCall } from "./bridge";
 import type { Channel } from "./channel";
 
 export interface NativeBridge {
 	exec: NativeExec;
+	pendingCalls(): PendingCall[];
 	platformId: string;
 	version: string;
 	fireDocumentEvent(name: string, data?: Record<string, unknown>): void;

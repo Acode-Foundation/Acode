@@ -25,7 +25,7 @@ final class WebTerminalNetworkTests: XCTestCase {
 
     func testPackageFetchesOutliveTheConcurrentConnectionLimit() async throws {
         let queue = DispatchQueue(label: "test.web-terminal.connections")
-        let server = try LocalHTTPServer(port: 0, loopback: true, queue: queue)
+        let server = try LocalHTTPServer(port: 0, queue: queue)
         server.onRequest = { _, client in client.respond(status: 204) }
         defer { queue.sync { server.stop() } }
         let port = try await start(server)
@@ -41,7 +41,7 @@ final class WebTerminalNetworkTests: XCTestCase {
 
     func testRelayCanAcceptAndDialThroughTheSameSessionWithoutReachingControlPorts() async throws {
         let queue = DispatchQueue(label: "test.web-terminal.network")
-        let server = try LocalHTTPServer(port: 0, loopback: true, queue: queue)
+        let server = try LocalHTTPServer(port: 0, queue: queue)
         let relay = WebTerminalNetwork(queue: queue)
         let token = "/" + UUID().uuidString
         server.onRequest = { request, client in
@@ -89,9 +89,9 @@ final class WebTerminalNetworkTests: XCTestCase {
 
     func testHTTPRedirectStripsCredentialsAndIsolatesRemoteHeaders() async throws {
         let queue = DispatchQueue(label: "test.web-terminal.fetch")
-        let control = try LocalHTTPServer(port: 0, loopback: true, queue: queue)
-        let source = try LocalHTTPServer(port: 0, loopback: true, queue: queue)
-        let target = try LocalHTTPServer(port: 0, loopback: true, queue: queue)
+        let control = try LocalHTTPServer(port: 0, queue: queue)
+        let source = try LocalHTTPServer(port: 0, queue: queue)
+        let target = try LocalHTTPServer(port: 0, queue: queue)
         let http = WebTerminalHTTP(queue: queue)
         let token = "/" + UUID().uuidString
         defer { queue.sync { http.stop(); control.stop(); source.stop(); target.stop() } }

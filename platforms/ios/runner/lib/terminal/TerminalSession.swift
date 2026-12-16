@@ -20,9 +20,9 @@ final class TerminalSession {
     private var input = Data()
     private var handle: OpaquePointer?
     private var status: Int32?
+    var pendingExit: Int32? { socket == nil ? status : nil }
     private(set) var pid: Int32 = 0
     var webRuntime: WebTerminalRuntime?
-    var onFinish: (() -> Void)?
     var onExit: ((Int32) -> Void)?
 
     /// Keeps the last `scrollbackLimit` bytes for replay on reattach or for `capturedOutput`.
@@ -51,11 +51,6 @@ final class TerminalSession {
 
     /// Replays recent output, then streams live output until the socket closes.
     func attach(_ socket: LocalWebSocket) {
-        if let status {
-            socket.send(Self.exitMessage(status), text: true) { socket.close() }
-            onFinish?()
-            return
-        }
         self.socket?.close()
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.setEventHandler { [weak self] in self?.flush() }
@@ -94,11 +89,9 @@ final class TerminalSession {
             status = code
             close()
             flush()
+            if let socket { Self.sendExit(code, to: socket) }
             onExit?(code)
             onExit = nil
-            guard let socket else { return }
-            socket.send(Self.exitMessage(code), text: true) { socket.close() }
-            onFinish?()
         }
     }
 
@@ -189,13 +182,14 @@ final class TerminalSession {
         alpine_terminal_close(handle)
     }
 
-    private static func exitMessage(_ code: Int32) -> Data {
+    static func sendExit(_ code: Int32, to socket: LocalWebSocket) {
         let message: [String: Any] = [
             "type": "exit",
             "data": ["exit_code": code, "signal": NSNull(),
                      "message": code == 0 ? "Process exited successfully" : "Process exited with non-zero status"],
         ]
-        return (try? JSONSerialization.data(withJSONObject: message)) ?? Data()
+        let data = (try? JSONSerialization.data(withJSONObject: message)) ?? Data()
+        socket.send(data, text: true) { socket.close() }
     }
 }
 

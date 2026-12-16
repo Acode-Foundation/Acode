@@ -197,11 +197,10 @@ final class AdsBridgeTests: BridgeTestCase {
         return ad
     }
 
-    func editorHeight(_ controller: WebViewController, top: CGFloat = 0, bottom: CGFloat = 0) -> CGFloat {
-        let view: UIView = controller.view
-        let resting = view.bounds.maxY - (bottom > 0 ? bottom + view.safeAreaInsets.bottom : 0)
-        let keyboard = controller.keyboardAvoidingGuide.layoutFrame.maxY - bottom
-        return min(resting, keyboard) - controller.systemTopInset - top
+    func editorHeight(_ controller: WebViewController, top: CGFloat = 0, bottom: CGFloat) -> CGFloat {
+        let resting = controller.view.safeAreaLayoutGuide.layoutFrame.maxY
+        let keyboard = controller.keyboardAvoidingGuide.layoutFrame.maxY
+        return min(resting, keyboard) - controller.systemTopInset - top - bottom
     }
 }
 

@@ -38,10 +38,6 @@
       inset: 0;
       z-index: 999999;
 
-      background-image: url("./logo.svg");
-      background-position: center;
-      background-repeat: no-repeat;
-      background-size: 180px;
       background-color: var(--bg-color);
 
       text-align: center;
@@ -49,6 +45,62 @@
       /* Disable any possible fade */
       animation: none !important;
       transition: none !important;
+    }
+
+    /* Each part is its own layer so the pulse runs on the compositor; animating
+       the SVG itself repaints it every frame and slows startup on weak devices. */
+    .splash-logo {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 180px;
+      height: 149.66px;
+      transform: translate(-50%, -50%);
+    }
+
+    .splash-logo img {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      animation: splash-pulse 1500ms linear infinite;
+    }
+
+    .splash-logo .slash-left {
+      transform-origin: 41.295% 50%;
+      animation-delay: 300ms;
+    }
+
+    .splash-logo .slash-right {
+      transform-origin: 58.643% 50%;
+      animation-delay: 600ms;
+    }
+
+    .splash-logo .chevron-right {
+      transform-origin: 81.75% 51.518%;
+      animation-delay: 900ms;
+    }
+
+    .splash-logo .chevron-left {
+      transform-origin: 18.221% 51.518%;
+    }
+
+    @keyframes splash-pulse {
+      0%,
+      20% {
+        animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+      }
+
+      0%,
+      40%,
+      100% {
+        transform: scale(1);
+      }
+
+      20% {
+        transform: scale(1.13);
+      }
     }
 
     .splash-version {
@@ -106,8 +158,16 @@
         return match ? Number(match[1]) : 0;
       }
 
+      var SLOW_STARTUP_MS = 10000;
+      var SLOW_NATIVE_CALL_MS = 5000;
+      var MAX_REPORTED_NATIVE_CALLS = 6;
+      var startupStartedAt = Date.now();
       var pendingStartupMessage = "";
       var hasPendingStartupMessageListener = false;
+      var hasStartupError = false;
+      var lastStartupStep = "";
+      var slowStartupMessage = "";
+      var slowStartupWatch = setInterval(watchSlowStartup, 2000);
 
       function isStartupLoading() {
         return !document.body || document.body.classList.contains("loading");
@@ -149,10 +209,13 @@
       window.__ACODE_WEBVIEW_MAJOR__ = getWebViewMajor();
       window.__ACODE_MIN_WEBVIEW_MAJOR__ = MIN_WEBVIEW_MAJOR;
 
-      if (!ios && hasES6 &&
-        window.__ACODE_WEBVIEW_MAJOR__ &&
-        window.__ACODE_WEBVIEW_MAJOR__ < MIN_WEBVIEW_MAJOR
-      ) {
+      var isOldWebView = !ios && (
+        !hasES6 ||
+        (window.__ACODE_WEBVIEW_MAJOR__ > 0 &&
+          window.__ACODE_WEBVIEW_MAJOR__ < MIN_WEBVIEW_MAJOR)
+      );
+
+      if (hasES6 && isOldWebView) {
         setStartupMessage(
           "Your Android System WebView is old. Update Android System WebView or Chrome if Acode stays on this screen."
         );
@@ -178,19 +241,60 @@
               : "Try restarting your device, or clearing the app data. ") + message;
         }
         return "Acode failed to start. " +
-          (ios
-            ? "Close and reopen Acode. If the problem continues, update Acode and your device software. "
-            : "Update Android System WebView or Chrome. ") + message;
+          (isOldWebView
+            ? "Update Android System WebView or Chrome. "
+            : ios
+              ? "Close and reopen Acode. If the problem continues, update Acode and your device software. "
+              : "Close and reopen Acode. If the problem continues, update Acode. ") + message;
+      }
+
+      function watchSlowStartup() {
+        if (!isStartupLoading()) {
+          clearInterval(slowStartupWatch);
+          return;
+        }
+        if (hasStartupError || Date.now() - startupStartedAt < SLOW_STARTUP_MS) {
+          return;
+        }
+        var shownMessage = document.body.getAttribute("data-small-msg") || "";
+        if (shownMessage !== slowStartupMessage) lastStartupStep = shownMessage;
+        var isFirstReport = !slowStartupMessage;
+        slowStartupMessage = describeSlowStartup();
+        setStartupMessage(slowStartupMessage);
+        if (isFirstReport && window.log) window.log("warn", slowStartupMessage);
+      }
+
+      function describeSlowStartup() {
+        var now = Date.now();
+        var runtime = window.Bridge;
+        var pendingCalls =
+          runtime && runtime.pendingCalls ? runtime.pendingCalls() : [];
+        var stuckCalls = pendingCalls
+          .filter(function (call) {
+            return now - call.since >= SLOW_NATIVE_CALL_MS;
+          })
+          .slice(0, MAX_REPORTED_NATIVE_CALLS)
+          .map(function (call) {
+            return call.name + " (" + Math.round((now - call.since) / 1000) + "s)";
+          });
+        var message = "Acode is taking too long to start.";
+        if (lastStartupStep) message += " Step: " + lastStartupStep;
+        if (!runtime) message += " Native bridge did not load.";
+        else if (stuckCalls.length) message += " Waiting for: " + stuckCalls.join(", ") + ".";
+        if (!ios) message += " WebView " + (window.__ACODE_WEBVIEW_MAJOR__ || "unknown") + ".";
+        return message;
       }
 
       function handleStartupError(event) {
         if (!isStartupLoading()) return;
+        hasStartupError = true;
         var message = event && event.message ? event.message : "Startup error";
         setStartupMessage(startupErrorMessage(event && event.error, message));
       }
 
       function handleStartupRejection(event) {
         if (!isStartupLoading()) return;
+        hasStartupError = true;
         var reason = event && event.reason;
         var message =
           reason && reason.message ? reason.message : "Startup promise failed";
@@ -210,6 +314,12 @@
 
 <body class="loading" data-version="" data-small-msg="">
   <div id="splash">
+    <div class="splash-logo">
+      <img class="slash-left" src="./splash/slash-left.svg" alt="">
+      <img class="slash-right" src="./splash/slash-right.svg" alt="">
+      <img class="chevron-right" src="./splash/chevron-right.svg" alt="">
+      <img class="chevron-left" src="./splash/chevron-left.svg" alt="">
+    </div>
     <div class="splash-version"></div>
     <div class="splash-message"></div>
   </div>

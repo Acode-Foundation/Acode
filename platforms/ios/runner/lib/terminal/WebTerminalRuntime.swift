@@ -29,7 +29,7 @@ final class WebTerminalRuntime {
         self.queue = queue
         network = WebTerminalNetwork(queue: queue)
         http = WebTerminalHTTP(queue: queue)
-        server = try LocalHTTPServer(port: 0, loopback: true, queue: queue)
+        server = try LocalHTTPServer(port: 0, queue: queue)
     }
 
     func start(_ completion: @escaping (String?) -> Void) {
