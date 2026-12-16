@@ -30,10 +30,6 @@
 - iOS: removed the Exit menu item.
 - Languages: added Dutch (Nederlands); the language list is sorted by name with English first.
 - Translations: updated Spanish (es-sv), Portuguese (pt-br) and Hungarian (hu-hu).
-- [`acode.select()`](https://github.com/Acode-Foundation/Acode/blob/main/src/lib/acode.js) and [`select()`](https://github.com/Acode-Foundation/Acode/blob/main/src/dialogs/select.js):
-  - The returned `Promise` now resolves with `undefined` when dismissed instead of staying pending forever, so code after `await` or inside `.then()` runs and callers (including plugins) should guard against `undefined` results. Passing `true` as the third argument* rejects the `Promise` on dismissal instead of resolving `undefined`.
-  <br><br><sub>*Via the current `typeof arguments[2] === "boolean"` check (for now) rather than checking for an object and coercing non-object value with `!!`</sub>
-  - Saving a file on the same tab after dismissing the "Select folder" dialog (during initial save of a new file or "Save As") now works as expected because the underlying `select()` promise settles cleanly.
 
 ## v1.13.8
 
