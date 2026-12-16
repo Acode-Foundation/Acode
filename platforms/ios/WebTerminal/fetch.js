@@ -39,6 +39,7 @@ const acodeLookup = (() => {
 		const response = await browserFetch(endpoint + "/dns", {
 			method: "POST", body: host, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
 		});
+		if (response.status === 404) return [];
 		if (!response.ok) throw new Error("DNS lookup failed");
 		const addresses = await response.json();
 		const wanted = { IPv4: 4, IPv6: 6 }[family] ?? family;

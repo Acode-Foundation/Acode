@@ -130,6 +130,36 @@ final class WebTerminalNetworkTests: XCTestCase {
         XCTAssertEqual(metadata?["status"] as? Int, 201)
     }
 
+    func testLookupsPastTheThreadCapWaitInsteadOfFailing() async throws {
+        let queue = DispatchQueue(label: "test.web-terminal.dns")
+        let control = try LocalHTTPServer(port: 0, queue: queue)
+        // A slow resolver keeps all eight slots busy while the rest arrive.
+        let http = WebTerminalHTTP(queue: queue) { _ in
+            Thread.sleep(forTimeInterval: 0.3)
+            return [["address": "127.0.0.1", "family": 4]]
+        }
+        defer { queue.sync { http.stop(); control.stop() } }
+        control.onRequest = { request, client in http.lookup(request, client) }
+        let port = try await start(control)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpMaximumConnectionsPerHost = 12
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let statuses = try await withThrowingTaskGroup(of: Int.self) { group in
+            for _ in 0..<12 {
+                group.addTask {
+                    var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/dns")!, timeoutInterval: 10)
+                    request.httpMethod = "POST"
+                    request.httpBody = Data("registry.npmjs.org".utf8)
+                    let (_, response) = try await session.data(for: request)
+                    return (response as? HTTPURLResponse)?.statusCode ?? 0
+                }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        XCTAssertEqual(statuses, Array(repeating: 200, count: 12))
+    }
+
     private func start(_ server: LocalHTTPServer) async throws -> Int {
         try await withCheckedThrowingContinuation { continuation in
             server.start { continuation.resume(with: $0) }

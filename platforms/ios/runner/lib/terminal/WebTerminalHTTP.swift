@@ -8,16 +8,25 @@ final class WebTerminalHTTP {
         let headers: [String: String]
     }
 
+    // getaddrinfo blocks a thread, so lookups past the cap wait for a free slot.
+    private static let concurrentLookups = 8
+    private static let queuedLookups = 256
     private let queue: DispatchQueue
+    private let resolve: (String) -> [[String: Any]]
     private var active: [String: HTTPTransport] = [:]
     private var lookups = 0
+    private var waitingLookups: [(host: String, client: LocalHTTPConnection)] = []
     var controlPort: UInt16?
 
-    init(queue: DispatchQueue) { self.queue = queue }
+    init(queue: DispatchQueue, resolve: @escaping (String) -> [[String: Any]] = WebTerminalHTTP.resolve) {
+        self.queue = queue
+        self.resolve = resolve
+    }
 
     func stop() {
         for transport in active.values { transport.cancel() }
         active.removeAll()
+        waitingLookups.removeAll()
     }
 
     // Vivari otherwise answers dns.lookup with loopback, even for public hosts.
@@ -26,19 +35,30 @@ final class WebTerminalHTTP {
               !request.body.contains(0), let host = String(data: request.body, encoding: .utf8) else {
             client.respond(status: 400); return
         }
-        guard lookups < 8 else { client.respond(status: 503); return }
-        lookups += 1
-        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak client, queue] in
-            let addresses = Self.resolve(host)
-            let bytes = try? JSONSerialization.data(withJSONObject: addresses)
-            queue.async { [weak self, weak client] in
-                self?.lookups -= 1
-                client?.respond(status: addresses.isEmpty ? 404 : 200, headers: ["Cache-Control": "no-store"], body: bytes ?? Data())
+        guard waitingLookups.count < Self.queuedLookups else { client.respond(status: 503); return }
+        waitingLookups.append((host, client))
+        startLookups()
+    }
+
+    private func startLookups() {
+        while lookups < Self.concurrentLookups, !waitingLookups.isEmpty {
+            let (host, client) = waitingLookups.removeFirst()
+            guard !client.finished else { continue }
+            lookups += 1
+            DispatchQueue.global(qos: .userInitiated).async { [weak self, weak client, queue, resolve] in
+                let addresses = resolve(host)
+                let bytes = try? JSONSerialization.data(withJSONObject: addresses)
+                queue.async { [weak self, weak client] in
+                    client?.respond(status: addresses.isEmpty ? 404 : 200, headers: ["Cache-Control": "no-store"], body: bytes ?? Data())
+                    guard let self else { return }
+                    lookups -= 1
+                    startLookups()
+                }
             }
         }
     }
 
-    private static func resolve(_ host: String) -> [[String: Any]] {
+    static func resolve(_ host: String) -> [[String: Any]] {
         var hints = addrinfo()
         hints.ai_socktype = SOCK_STREAM
         var head: UnsafeMutablePointer<addrinfo>?

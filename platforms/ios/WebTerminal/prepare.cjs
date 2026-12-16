@@ -135,13 +135,14 @@ function withNativeDNS(source) {
 		host,
 		`${host}
 		if (!isIP(host) && !isLoopbackName(host) && host !== "host.vivari.internal") {
-			const failed = () => callback(dnsError(host, "getaddrinfo"));
+			const failed = code => callback(dnsError(host, "getaddrinfo", code));
 			// Run the callback outside the tracked promise so its exceptions stay uncaught, as in Node.
+			// A rejected lookup never reached the resolver, so report it as temporary.
 			acodeTrackHost(acodeLookup(host, family).then(list => queueMicrotask(() => {
-				if (!list.length) failed();
+				if (!list.length) failed("ENOTFOUND");
 				else if (all) callback(null, list);
 				else callback(null, list[0].address, list[0].family);
-			}), () => queueMicrotask(failed)));
+			}), () => queueMicrotask(() => failed("EAI_AGAIN"))));
 			return;
 		}`,
 	);
