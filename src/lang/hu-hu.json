@@ -936,6 +936,6 @@
 	"cursor controller": "Kurzormozgató",
 	"cursor controller haptics": "Kurzormozgató rezgéses visszajelzése",
 	"settings-info-app-cursor-controller": "Egy mutatópálcát jelenít meg a „Gyorseszközök” sorai között. Húzza a pálcát az ujjával a kurzor pontos mozgatásához; szöveg kijelöléséhez először tartsa nyomva.",
-	"settings-info-app-cursor-controller-haptics": "Rezgést kelt minden alkalommal, amikor a kurzormozgatóval elmozdítja a kurzort. Követi a „Rezgés koppintáskor” és a rendszer érintési visszajelzési beállítását is.",
-	"show welcome on startup": "Show welcome page on startup"
+	"settings-info-app-cursor-controller-haptics": "Minden alkalommal rezgést kelt, amikor elmozdul a kurzor. Követi a „Rezgés koppintáskor” és a rendszer érintési visszajelzési beállítását is.",
+	"show welcome on startup": "Üdvözlőképernyő megjelenítése indításkor"
 }
