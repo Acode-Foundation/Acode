@@ -12,7 +12,7 @@ final class PluginWebViewTests: BridgeTestCase {
         let result = try await app.callAsyncJavaScript("""
             const view=await acode.require('webview').create({mode:'hidden',allowNavigation:false});
             const loaded=()=>new Promise((resolve,reject)=>{
-                const timer=setTimeout(()=>{view.off('pageFinished',listener);reject(Error('WebView load timed out'))},5000);
+                const timer=setTimeout(()=>{view.off('pageFinished',listener);reject(Error('WebView load timed out'))},loadTimeout);
                 function listener(){clearTimeout(timer);view.off('pageFinished',listener);resolve()}
                 view.on('pageFinished',listener);
             });
@@ -53,7 +53,7 @@ final class PluginWebViewTests: BridgeTestCase {
                 if(!(await view.evaluate('location.href')).startsWith(origin)) throw Error('Explicit navigation blocked');
                 return true;
             } catch(error) { throw Error(stage+": "+(error?.message||error)); } finally { await view.destroy(); }
-            """, arguments: ["origin": fixture.origin], in: nil, contentWorld: .page) as? Bool
+            """, arguments: ["origin": fixture.origin, "loadTimeout": pageLoadTimeoutSeconds * 1000], in: nil, contentWorld: .page) as? Bool
         XCTAssertEqual(result, true)
     }
 
@@ -64,19 +64,21 @@ final class PluginWebViewTests: BridgeTestCase {
             window.pluginViewFixture=view;
             window.pluginViewClosed=false;
             view.on('closed',()=>{window.pluginViewClosed=true});
-            const loaded=new Promise((resolve,reject)=>{
-                const timer=setTimeout(()=>reject(Error('Fullscreen load timed out')),5000);
-                view.on('pageFinished',()=>{clearTimeout(timer);resolve()});
-            });
-            await view.loadHTML('<!doctype html><title>Fullscreen</title><script>window.state=7;</script>');
-            let rejected=false;try{await view.evaluate('state')}catch{rejected=true}
-            if(!rejected) throw Error('Deferred view evaluated before showing');
-            await view.show(); await loaded;
-            await view.evaluate('state=99');
-            await view.hide(); await view.show();
-            if(await view.evaluate('state')!=='99') throw Error('Hide destroyed page state');
-            return true;
-            """, arguments: [:], in: nil, contentWorld: .page) as? Bool
+            try {
+                const loaded=new Promise((resolve,reject)=>{
+                    const timer=setTimeout(()=>reject(Error('Fullscreen load timed out')),loadTimeout);
+                    view.on('pageFinished',()=>{clearTimeout(timer);resolve()});
+                });
+                await view.loadHTML('<!doctype html><title>Fullscreen</title><script>window.state=7;</script>');
+                let rejected=false;try{await view.evaluate('state')}catch{rejected=true}
+                if(!rejected) throw Error('Deferred view evaluated before showing');
+                await view.show(); await loaded;
+                await view.evaluate('state=99');
+                await view.hide(); await view.show();
+                if(await view.evaluate('state')!=='99') throw Error('Hide destroyed page state');
+                return true;
+            } catch(error) { await view.destroy(); throw error; }
+            """, arguments: ["loadTimeout": pageLoadTimeoutSeconds * 1000], in: nil, contentWorld: .page) as? Bool
         XCTAssertEqual(prepared, true)
         var responder: UIResponder? = app
         while responder != nil, !(responder is WebViewController) { responder = responder?.next }
