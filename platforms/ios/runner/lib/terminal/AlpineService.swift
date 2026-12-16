@@ -12,9 +12,6 @@ final class AlpineService: BaseService {
                 case "isAxsRunning":
                     try runtime.shareFiles()
                     callback.success(TerminalServer.shared.isRunning)
-                case "getSessionIds":
-                    try runtime.shareFiles()
-                    callback.success(TerminalServer.shared.sessionIDs)
                 case "getRestorableSessionIds":
                     guard let ids = args.first as? [String] else { callback.error("Invalid terminal sessions"); return }
                     try runtime.shareFiles()

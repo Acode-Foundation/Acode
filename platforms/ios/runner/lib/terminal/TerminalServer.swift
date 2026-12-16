@@ -31,10 +31,11 @@ final class TerminalServer {
         self.init(queue: queue, notifications: NotificationCenter(), makeListener: makeListener)
         for (pid, session) in sessions { self.sessions.register(session, pid: pid) }
     }
+
+    var sessionIDs: [String] { queue.sync { sessions.live.keys.map(String.init) } }
     #endif
 
     var isRunning: Bool { queue.sync { listener.isRunning } }
-    var sessionIDs: [String] { queue.sync { sessions.live.keys.map(String.init) } }
 
     /// A saved tab can still attach once to receive a detached shell's exit.
     func restorableSessionIDs(_ candidates: [String]) -> [String] {

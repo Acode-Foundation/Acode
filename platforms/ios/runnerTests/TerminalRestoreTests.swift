@@ -32,7 +32,6 @@ final class TerminalRestoreTests: BridgeTestCase {
                 const exec = Bridge.exec, send = Bridge.http.sendRequest, Socket = window.WebSocket;
                 Bridge.exec = (success, error, service, action, ...args) => {
                     if (service !== 'Alpine') return exec(success, error, service, action, ...args);
-                    if (action === 'getSessionIds') return success(pending ? [] : ['317']);
                     if (action === 'getRestorableSessionIds') {
                         if (!args[0][0].includes('317')) return success([]);
                         if (++restoreProbe.lookups > 1) return success(\(session == .ended) ? [] : ['317']);

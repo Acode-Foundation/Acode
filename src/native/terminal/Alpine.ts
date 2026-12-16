@@ -8,7 +8,6 @@ const Alpine = {
 	isSupported: () => call<boolean>("isSupported"),
 	isInstalled: () => call<boolean>("isInstalled"),
 	isAxsRunning: () => call<boolean>("isAxsRunning"),
-	getSessionIds: () => call<string[]>("getSessionIds"),
 	getRestorableSessionIds: (ids: string[]) =>
 		call<string[]>("getRestorableSessionIds", [ids]),
 	terminateSession: (pid: string) => call<void>("terminateSession", [pid]),
