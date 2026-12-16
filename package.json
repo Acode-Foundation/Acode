@@ -2,7 +2,7 @@
   "name": "acode-app",
   "displayName": "Acode",
   "version": "1.13.9",
-  "versionCode": 1030,
+  "versionCode": 1031,
   "androidPackageId": "com.foxdebug.acode",
   "appleAppId": "app.acode",
   "description": "Powerful code editor and terminal for IOS and Android",

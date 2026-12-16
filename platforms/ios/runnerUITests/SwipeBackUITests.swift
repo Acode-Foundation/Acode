@@ -9,6 +9,9 @@ final class SwipeBackUITests: XCTestCase {
         app.launch()
         let header = app.webViews.otherElements["banner"].firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 20))
+        // WebKit reports the banner as hittable while the startup splash still covers it.
+        let splash = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'App: v'")).firstMatch
+        XCTAssertTrue(splash.waitForNonExistence(timeout: 20), "Startup splash still covers the menu")
         header.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let console = app.webViews.staticTexts["Console"].firstMatch
         XCTAssertTrue(console.waitForExistence(timeout: 5))
