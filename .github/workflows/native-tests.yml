@@ -175,9 +175,9 @@ jobs:
           python3 -m venv .ios-build/ssh-fixture-venv
           .ios-build/ssh-fixture-venv/bin/pip install -r tests/fixtures/ssh/requirements.txt
           # Temporarily exclude Alpine process exits on hosted runners (run 41789669396).
-          # Local runs retain these tests; InAppRunnerTests also starts Alpine.
+          # Local runs retain these tests; InAppRunnerTests and WebTerminalTests also start Alpine.
           skips=()
-          for test in AlpineInteractionTests AlpineLspTests AlpineNodeTests AlpinePackageTests AlpineSignalTests AlpineSimdTests AlpineTerminalServerTests AlpineTerminalTests InAppRunnerTests; do
+          for test in AlpineInteractionTests AlpineLspTests AlpineNodeTests AlpinePackageTests AlpineSignalTests AlpineSimdTests AlpineTerminalServerTests AlpineTerminalTests InAppRunnerTests WebTerminalTests; do
             if [[ "$test" == AlpineNodeTests && "$RUN_ALPINE_NODE_TESTS" == true ]]; then continue; fi
             skips+=("-skip-testing:runnerTests/$test")
           done

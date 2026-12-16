@@ -1,0 +1,16 @@
+# The bundle is mounted read-only with 0444 guest permissions. Give each
+# shell its own executable copies without modifying the user's rc or packages.
+acodeWebBin=$(mktemp -d /tmp/acode-web.XXXXXX) &&
+  cp /acode-assets/web-bin/{node,npm,npx} /acode-assets/web-exec "$acodeWebBin/" &&
+  chmod 755 "$acodeWebBin"/* || {
+    unset ACODE_WEB_PORT ACODE_WEB_KEY ACODE_WEB_FOLDERS
+    echo 'Web runtime unavailable. Using Linux tools.' >&2
+    return 0
+  }
+if [[ -z $(trap -p EXIT) ]]; then
+  trap "rm -f '$acodeWebBin'/{node,npm,npx,web-exec}; rmdir '$acodeWebBin'" EXIT
+fi
+export PATH="$acodeWebBin:$PATH"
+# The emulator injects V8 flags into any executable named node, including scripts.
+# A user's global opt-out (=1) already covers the wrapper and must survive.
+[[ ${ISH_NODE_NO_ARG_INJECTION-} == 1 ]] || export ISH_NODE_NO_ARG_INJECTION="$acodeWebBin/node"

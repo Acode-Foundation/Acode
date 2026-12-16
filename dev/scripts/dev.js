@@ -344,6 +344,7 @@ function watchNative(platform, target, emulator) {
 		platform === "ios"
 			? [
 					"platforms/ios/runner",
+					"platforms/ios/WebTerminal",
 					"platforms/ios/ads",
 					"dev/ios",
 					"dev/scripts/iosAds.js",
@@ -355,7 +356,10 @@ function watchNative(platform, target, emulator) {
 		sources.map((source) => path.join(ROOT, source)),
 		{
 			ignoreInitial: true,
-			ignored: (file) => file.split(path.sep).includes("bundle"),
+			ignored: (file) =>
+				file
+					.split(path.sep)
+					.some((name) => name === "bundle" || name === "node_modules"),
 			awaitWriteFinish: { stabilityThreshold: 500, pollInterval: 100 },
 		},
 	);

@@ -54,9 +54,11 @@ Exit on iOS through `exit(0)`; Apple discourages programmatic termination, so
 App Review may flag it.
 Local terminals and native language-server processes use the ARM64 Alpine
 runtime described in [platforms/ios/Alpine/README.md](../platforms/ios/Alpine/README.md).
-It preserves Acode's terminal UI, AXS protocol and shell initialization script;
-Linux package compatibility is bounded by the emulator, Node JIT restrictions,
-and iOS process lifetime. Browser-based and remote language servers remain available.
+The same Terminal entry adds [WebKit acceleration](../platforms/ios/WebTerminal/README.md)
+for compatible Node and npm commands. Updates reuse the existing installation,
+shell configuration and Linux dependencies. The emulator, Node JIT restrictions
+and iOS process lifetime limit Linux package compatibility. Browser-based and
+remote language servers remain available.
 
 The native registration audit matches 22 of Android's 23 services to iOS services.
 `Executor` and `BackgroundExecutor` now execute inside Alpine. `CrashHandler`

@@ -6,12 +6,19 @@ import UIKit
 final class TerminalServer {
     static let shared = TerminalServer(queue: DispatchQueue(label: "app.acode.terminal", qos: .userInitiated),
                                        notifications: .default, makeListener: LocalHTTPServer.makeListener)
+    #if targetEnvironment(simulator)
+    // Concurrent simulators share the Mac's loopback interface.
+    static let port = ProcessInfo.processInfo.environment["ACODE_TEST_TERMINAL_PORT"].flatMap(UInt16.init).map(Int.init) ?? 8767
+    #else
+    static let port = 8767
+    #endif
     private static let origins: Set = ["https://localhost", "acode://localhost"]
     private static let captureLimit = 16 * 1024 * 1024
     private let queue: DispatchQueue
     private let listener: TerminalListener
     private let runtime = AlpineRuntime.shared
     private(set) var shell = ""
+    private var accelerated = false
     private let sessions = TerminalSessionRegistry()
 
     init(queue: DispatchQueue, notifications: NotificationCenter, makeListener: @escaping LocalHTTPServer.ListenerFactory) {
@@ -51,9 +58,13 @@ final class TerminalServer {
         queue.sync { closeSession(pid) }
     }
 
-    func start(shell: String, completion: @escaping (Error?) -> Void) {
+    /// `accelerated` lets interactive shells route compatible Node commands to WebKit.
+    func start(shell: String, accelerated: Bool = false, completion: @escaping (Error?) -> Void) {
         queue.async { [self] in
-            if listener.isIdle { self.shell = shell }
+            if listener.isIdle {
+                self.shell = shell
+                self.accelerated = accelerated
+            }
             listener.start(completion)
         }
     }
@@ -79,7 +90,7 @@ final class TerminalServer {
         case ("OPTIONS", _): respond(204, "")
         case ("GET", 0): respond(200, "Acode terminal server")
         case ("GET", 1) where parts[0] == "status": respond(200, "OK")
-        case ("POST", 1) where parts[0] == "terminals": create(request, respond)
+        case ("POST", 1) where parts[0] == "terminals": create(request, client, respond)
         case ("POST", 1) where parts[0] == "execute-command": execute(request, respond)
         case ("GET", 2) where parts[0] == "terminals":
             guard let pid, sessions.contains(pid) else { respond(404, ["error": "Session not found"]); return }
@@ -99,18 +110,37 @@ final class TerminalServer {
         }
     }
 
-    private func create(_ request: LocalHTTPRequest, _ respond: @escaping (Int, Any) -> Void) {
+    private func create(_ request: LocalHTTPRequest, _ client: LocalHTTPConnection, _ respond: @escaping (Int, Any) -> Void) {
         guard let size = Self.size(request.body) else { respond(400, ["error": "Invalid terminal size"]); return }
         let shell = shell
+        // WebKit is optional at boot. Never restart a shell or replay a command on failure.
+        guard accelerated, let web = try? WebTerminalRuntime(queue: queue) else {
+            launch(shell, size, nil, client, respond)
+            return
+        }
+        web.start { [self, web] environment in
+            guard listener.isRunning, !client.finished else { web.stop(); return }
+            if environment != nil { web.resize(rows: size.rows, cols: size.cols) }
+            launch((environment ?? "") + shell, size, environment == nil ? nil : web, client, respond)
+        }
+    }
+
+    private func launch(_ shell: String, _ size: (rows: Int, cols: Int), _ web: WebTerminalRuntime?,
+                        _ client: LocalHTTPConnection, _ respond: @escaping (Int, Any) -> Void) {
         runtime.queue.async { [self] in
             do {
                 let session = try runtime.startTerminal(shell, rows: size.rows, cols: size.cols, queue: queue)
                 queue.async { [self, session] in
+                    guard listener.isRunning, !client.finished else { web?.stop(); terminate(session); return }
+                    session.webRuntime = web
+                    web?.onFailure = { [weak session] in
+                        session?.receive(Data("\r\nWeb runtime stopped. Open a new terminal or use ACODE_LINUX=1.\r\n".utf8))
+                    }
                     sessions.register(session, pid: session.pid)
                     respond(200, String(session.pid))
                 }
             } catch {
-                queue.async { respond(500, ["error": error.localizedDescription]) }
+                queue.async { web?.stop(); respond(500, ["error": error.localizedDescription]) }
             }
         }
     }

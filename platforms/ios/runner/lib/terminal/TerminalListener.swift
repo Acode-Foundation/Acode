@@ -39,7 +39,7 @@ final class TerminalListener {
     private func listenIfNeeded() {
         guard server == nil, stopping == nil, !starters.isEmpty else { return }
         do {
-            let server = try LocalHTTPServer(port: 8767, queue: queue, makeListener: makeListener)
+            let server = try LocalHTTPServer(port: TerminalServer.port, queue: queue, makeListener: makeListener)
             self.server = server
             server.onRequest = onRequest
             server.onFailure = { [weak self, weak server] in
