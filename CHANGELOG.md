@@ -1,5 +1,17 @@
 # Change Log
 
+## v1.13.10
+
+- Terminal (iOS): project `node`, `npm` and `npx` commands run in a faster built-in runtime from the existing terminal, reusing the installed shell, packages and projects. Vite first loads and hot reloads are about 3–5× faster. Set `ACODE_LINUX=1` to run a command in Linux instead.
+- Preview server (iOS): binds to `127.0.0.1` only, so previews are no longer reachable from the local network.
+- Terminal (iOS): the terminal recovers after its connection fails, keeping open shells, tab names and pinned tabs.
+- Startup: if startup stalls, the splash screen lists the native calls still waiting and the WebView version after 10 seconds.
+- Startup: errors no longer tell you to update Android System WebView unless it is below the supported version.
+- Startup: fixed crashes when the app resumes, a key is pressed, or loading fails before the editor is ready.
+- Save: cancelling the folder picker when saving a new file no longer blocks later Save and Save As.
+- Android: on Android 12 and older, storage permissions are requested in one prompt, so denying it no longer shows a second one.
+- Translations: updated Hungarian (hu-hu).
+
 ## v1.13.9
 
 - Startup: cold start is faster on slow devices. The splash animation no longer blocks the main thread, and native bridge calls no longer wait behind pending frames.
