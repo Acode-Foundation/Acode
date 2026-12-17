@@ -16,6 +16,20 @@ class BridgeTestCase: XCTestCase {
         try await reloadWebView(webView)
     }
 
+    // Dialogs and pages left by a failed test would break its retries and every later test.
+    override func tearDown() async throws {
+        guard testRun?.hasSucceeded == false else { return }
+        let webView = try await appWebView()
+        let controller = try webViewController(for: webView)
+        if controller.presentedViewController != nil {
+            await withCheckedContinuation { continuation in
+                controller.dismiss(animated: false) { continuation.resume() }
+            }
+        }
+        try await reloadWebView(webView)
+        _ = try await editorWebView()
+    }
+
     func appWebView() async throws -> WKWebView {
         // Cold hosted simulators can take close to a minute to finish the first page load.
         let deadline = ContinuousClock.now + .seconds(90)
@@ -39,7 +53,8 @@ class BridgeTestCase: XCTestCase {
 
     func editorWebView() async throws -> WKWebView {
         let webView = try await appWebView()
-        for _ in 0..<150 {
+        let deadline = ContinuousClock.now + .seconds(pageLoadTimeoutSeconds)
+        while ContinuousClock.now < deadline {
             if (try? await webView.evaluateJavaScript("!!window.acode && !!window.editorManager && !document.body.classList.contains('loading')")) as? Bool == true { return webView }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -50,7 +65,8 @@ class BridgeTestCase: XCTestCase {
         let marker = UUID().uuidString
         _ = try await webView.evaluateJavaScript("window.iosTestReloadMarker='\(marker)'")
         webView.reload()
-        for _ in 0..<150 {
+        let deadline = ContinuousClock.now + .seconds(pageLoadTimeoutSeconds)
+        while ContinuousClock.now < deadline {
             if !webView.isLoading,
                (try? await webView.evaluateJavaScript("window.iosTestReloadMarker!=='\(marker)' && !!window.Bridge")) as? Bool == true { return }
             try await Task.sleep(for: .milliseconds(100))
