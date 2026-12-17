@@ -4,6 +4,9 @@ import WebKit
 
 @MainActor
 final class ArchiveTests: BridgeTestCase {
+    // Zipping the 32 MB fixture can take over 10 seconds on hosted simulators.
+    private let archiveTimeoutSeconds = 60
+
     func testFileBrowserCompressesAndImportsBinaryUnicodeAndEmptyEntries() async throws {
         let app = try await editorWebView()
         let manager = FileManager.default
@@ -24,7 +27,7 @@ final class ArchiveTests: BridgeTestCase {
                 delete localStorage.storageList;
                 let stage='open browser';
                 try {
-                const wait=async check=>{for(let n=0;n<200;n++){if(await check())return;await new Promise(r=>setTimeout(r,50));}throw Error('Archive interaction timed out');};
+                const wait=async check=>{const deadline=Date.now()+timeout;while(Date.now()<deadline){if(await check())return;await new Promise(r=>setTimeout(r,50));}throw Error('Archive interaction timed out');};
                 acode.require('fileBrowser')('file','Archive fixture',false).catch(()=>{});
                 await wait(()=>document.querySelector('#file-browser li[data-uuid="ios-documents"]'));
                 const browser=document.getElementById('file-browser');
@@ -51,7 +54,7 @@ final class ArchiveTests: BridgeTestCase {
                 });
                 return archive.url;
                 }catch(error){throw Error(stage+': '+(error?.message||JSON.stringify(error)));}
-                """, arguments: ["name": directory.lastPathComponent, "uri": "file://" + directory.path], in: nil, contentWorld: .page) as? String
+                """, arguments: ["name": directory.lastPathComponent, "uri": "file://" + directory.path, "timeout": archiveTimeoutSeconds * 1000], in: nil, contentWorld: .page) as? String
             let archive = try AppFiles.shared.resolve(XCTUnwrap(uri))
             XCTAssertGreaterThan(try Data(contentsOf: archive).count, bytes.count)
             let first = archive.deletingPathExtension()
@@ -60,7 +63,8 @@ final class ArchiveTests: BridgeTestCase {
             try "First import retained".write(to: first.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
             try await importArchive(archive, app: app)
             var second: URL?
-            for _ in 0..<100 {
+            let deadline = ContinuousClock.now + .seconds(archiveTimeoutSeconds)
+            while ContinuousClock.now < deadline {
                 second = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first {
                     $0.lastPathComponent.hasPrefix(first.lastPathComponent + "_")
                 }
@@ -95,7 +99,7 @@ final class ArchiveTests: BridgeTestCase {
         try await importArchive(archive, app: app)
         let cancelled = try await app.callAsyncJavaScript("""
             const state=window.archiveCancellation;
-            const wait=async check=>{for(let n=0;n<400;n++){if(await check())return;await new Promise(r=>setTimeout(r,50));}throw Error('Archive cancellation timed out');};
+            const wait=async check=>{const deadline=Date.now()+timeout;while(Date.now()<deadline){if(await check())return;await new Promise(r=>setTimeout(r,50));}throw Error('Archive cancellation timed out');};
             try {
                 await wait(()=>state.release&&document.querySelector('#__loader button'));
                 if(state.names(await state.fs.lsDir())===state.before)throw Error('No partial import to cancel');
@@ -107,7 +111,7 @@ final class ArchiveTests: BridgeTestCase {
             } finally {
                 Bridge.exec=state.exec;state.release?.();delete window.archiveCancellation;
             }
-            """, arguments: [:], in: nil, contentWorld: .page) as? Bool
+            """, arguments: ["timeout": archiveTimeoutSeconds * 1000], in: nil, contentWorld: .page) as? Bool
         XCTAssertEqual(cancelled, true)
     }
 
@@ -120,7 +124,8 @@ final class ArchiveTests: BridgeTestCase {
         while responder != nil, !(responder is WebViewController) { responder = responder?.next }
         let host = try XCTUnwrap(responder as? WebViewController)
         var picker: UIDocumentPickerViewController?
-        for _ in 0..<100 {
+        let deadline = ContinuousClock.now + .seconds(pageLoadTimeoutSeconds)
+        while ContinuousClock.now < deadline {
             if let presented = host.presentedViewController as? UIDocumentPickerViewController, !presented.isBeingPresented {
                 picker = presented; break
             }
@@ -135,7 +140,8 @@ final class ArchiveTests: BridgeTestCase {
 
     private func verifyImport(_ directory: URL, bytes: Data) async throws {
         let notes = directory.appendingPathComponent("notes.txt")
-        for _ in 0..<200 {
+        let deadline = ContinuousClock.now + .seconds(archiveTimeoutSeconds)
+        while ContinuousClock.now < deadline {
             if (try? String(contentsOf: notes, encoding: .utf8)) == "Archive ✓" { break }
             try await Task.sleep(for: .milliseconds(50))
         }

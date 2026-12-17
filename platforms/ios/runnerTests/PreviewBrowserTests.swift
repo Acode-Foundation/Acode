@@ -128,7 +128,8 @@ final class PreviewBrowserTests: BridgeTestCase {
     }
 
     func presentedBrowser(_ controller: WebViewController) async throws -> PreviewViewController {
-        for _ in 0..<100 {
+        let deadline = ContinuousClock.now + .seconds(pageLoadTimeoutSeconds)
+        while ContinuousClock.now < deadline {
             if let browser = controller.presentedViewController as? PreviewViewController, !browser.isBeingPresented { return browser }
             try await Task.sleep(for: .milliseconds(100))
         }
