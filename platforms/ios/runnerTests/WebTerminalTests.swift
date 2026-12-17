@@ -31,6 +31,7 @@ final class WebTerminalTests: BridgeTestCase {
                 await expect("root@localhost");
                 await expect("/tmp/acode-web.", "which node\r");
                 await expect("engine=wasm32", `cd ${folder}; printf 'engine=%s\\n' "$(node -p process.arch)"\r`);
+                await expect("go-threads=unset", `printf 'go-threads=%s\\n' "$(node -p 'process.env.GOMAXPROCS || "unset"')"\r`);
                 await expect("npm=10.9.1", `printf 'npm=%s\\n' "$(npm --version)"\r`);
                 await expect("npx=10.9.1", `printf 'npx=%s\\n' "$(npx --version)"\r`);
                 await expect("file=42", `echo 6 > input; NUM=7 node -e 'const fs=require("fs");fs.writeFileSync("output",String(fs.readFileSync("input")*process.env.NUM))' && printf 'file=%s\\n' "$(cat output)"\r`);
