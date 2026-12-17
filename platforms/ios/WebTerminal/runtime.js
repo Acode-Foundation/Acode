@@ -69,6 +69,8 @@ async function launch({ id, command, args, cwd, env, project }) {
 		// A WASI build tool can otherwise start a worker pool per subprocess.
 		env.NAPI_RS_ASYNC_WORK_POOL_SIZE ??= "1";
 		env.RAYON_NUM_THREADS ??= "1";
+		// The emulator sets this for native Go tools. Go on WebAssembly aborts above one thread.
+		delete env.GOMAXPROCS;
 		if (args.length === 1 && ["--version", "-v"].includes(args[0])) {
 			cwd = "/tmp";
 		} else {
