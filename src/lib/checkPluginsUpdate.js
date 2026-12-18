@@ -2,6 +2,7 @@ import fsOperation from "fileSystem";
 import Url from "utils/Url";
 import { isVersionGreater } from "utils/version";
 import config from "./config";
+import { readState } from "./preinstall/state";
 
 export default async function checkPluginsUpdate() {
 	const plugins = await fsOperation(PLUGIN_DIR).lsDir();
@@ -9,6 +10,9 @@ export default async function checkPluginsUpdate() {
 	const updates = [];
 
 	plugins.forEach((pluginDir) => {
+		const state = readState(Url.basename(pluginDir.url));
+		if (state?.catchUp || (state?.phase === "installed" && state.staged))
+			return;
 		promises.push(
 			(async () => {
 				const plugin = await fsOperation(

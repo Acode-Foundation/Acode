@@ -34,6 +34,11 @@ function setup(plugins) {
 						if (plugins[id] !== null) setTimeout(resolve, plugins[id]);
 					}),
 			},
+			"./pluginStorage": { pendingSwaps: new Set() },
+			"./preinstall/state": {
+				readState: () => null,
+				withPluginLock: (id, action) => action(),
+			},
 			"./settings": {
 				__esModule: true,
 				default: {

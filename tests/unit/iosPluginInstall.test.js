@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { expect, it, vi } from "vitest";
 import formatDownloadProgress from "../../src/lib/downloadProgress.js";
 import { loadSourceModule } from "../helpers/loadSourceModule";
+import { filesystem, pluginStorage } from "../helpers/pluginFiles";
 
 it.each([
 	{ price: 0, owned: false },
@@ -88,7 +89,7 @@ async function setup(platformId, manifest) {
 	const fsOperation = (...parts) => {
 		const url = join(...parts);
 		return {
-			exists: async () => files.has(url),
+			...filesystem(files, url),
 			readFile: async () => {
 				if (url === "https://fixture.invalid/plugin/dependency")
 					return dependency;
@@ -97,11 +98,6 @@ async function setup(platformId, manifest) {
 				if (!files.has(url)) throw new Error(`Missing fixture: ${url}`);
 				return files.get(url);
 			},
-			createDirectory: async (name) => files.set(join(url, name), null),
-			createFile: async (name) => files.set(join(url, name), ""),
-			writeFile: async (data) => files.set(url, data),
-			delete: async () => files.delete(url),
-			lsDir: async () => [],
 		};
 	};
 	const iap = {
@@ -125,7 +121,14 @@ async function setup(platformId, manifest) {
 				create: () => ({ show() {}, setMessage() {}, destroy() {} }),
 			},
 			"handlers/purchase": vi.fn(),
-			jszip: JSZip,
+			"./pluginStorage": pluginStorage(fsOperation, join),
+			"./settings": { value: {} },
+			"./pluginManifest.mjs": loadSourceModule("src/lib/pluginManifest.mjs", {
+				jszip: JSZip,
+			}),
+			"./preinstall/state": loadSourceModule("src/lib/preinstall/state.js", {
+				fileSystem: fsOperation,
+			}),
 			"utils/helpers": {
 				promisify: (method, ...args) =>
 					new Promise((resolve, reject) => method(...args, resolve, reject)),
@@ -134,15 +137,7 @@ async function setup(platformId, manifest) {
 			"utils/version": { isVersionGreater: () => true },
 			"./config": { API_BASE: "https://fixture.invalid" },
 			"./downloadProgress": formatDownloadProgress,
-			"./installState": {
-				new: async () => ({
-					exists: () => false,
-					isUpdated: async () => true,
-					save: async () => {},
-					clear: async () => {},
-				}),
-			},
-			"./loadPlugins": { loadPluginWithTimeout: loaded },
+			"./loadPlugins": { loadCandidate: loaded, markPluginLoaded: vi.fn() },
 			"./platform": platform,
 		},
 		{
