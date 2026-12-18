@@ -111,7 +111,7 @@ import tagAutoRename from "cm/tagAutoRename";
 import { getThemeConfig, getThemeExtensions } from "cm/themes";
 import list from "components/collapsableList";
 import quickTools from "components/quickTools";
-import ScrollBar from "components/scrollbar";
+import ScrollBar, { syncScrollbarValue } from "components/scrollbar";
 import SideButton, { sideButtonContainer } from "components/sideButton";
 import keyboardHandler, { keydownState } from "handlers/keyboard";
 import scrollTabListOnWheel from "handlers/tabListWheel";
@@ -5016,15 +5016,20 @@ async function EditorManager($header, $body) {
 		if (!scroller) return;
 		const maxScroll = Math.max(scroller.scrollWidth - scroller.clientWidth, 0);
 		if (maxScroll <= 0) {
-			lastScrollLeft = 0;
-			$hScrollbar.value = 0;
+			lastScrollLeft = syncScrollbarValue(
+				$hScrollbar,
+				scroller.scrollLeft,
+				maxScroll,
+				lastScrollLeft,
+			);
 			return;
 		}
-		const scrollLeft = scroller.scrollLeft;
-		if (scrollLeft === lastScrollLeft) return;
-		lastScrollLeft = scrollLeft;
-		const factor = scrollLeft / maxScroll;
-		$hScrollbar.value = clamp01(factor);
+		lastScrollLeft = syncScrollbarValue(
+			$hScrollbar,
+			scroller.scrollLeft,
+			maxScroll,
+			lastScrollLeft,
+		);
 	}
 
 	/**
@@ -5078,12 +5083,20 @@ async function EditorManager($header, $body) {
 		);
 		if (maxScrollTop <= 0) {
 			$vScrollbar.hide();
-			lastScrollTop = 0;
-			$vScrollbar.value = 0;
+			lastScrollTop = syncScrollbarValue(
+				$vScrollbar,
+				metrics.scrollTop,
+				maxScrollTop,
+				lastScrollTop,
+			);
 		} else {
-			if (!preventScrollbarV && metrics.scrollTop !== lastScrollTop) {
-				lastScrollTop = metrics.scrollTop;
-				$vScrollbar.value = clamp01(metrics.scrollTop / maxScrollTop);
+			if (!preventScrollbarV) {
+				lastScrollTop = syncScrollbarValue(
+					$vScrollbar,
+					metrics.scrollTop,
+					maxScrollTop,
+					lastScrollTop,
+				);
 			}
 			$vScrollbar.render();
 		}
@@ -5099,14 +5112,22 @@ async function EditorManager($header, $body) {
 		);
 		if (maxScrollLeft <= 0) {
 			$hScrollbar.hide();
-			lastScrollLeft = 0;
-			$hScrollbar.value = 0;
+			lastScrollLeft = syncScrollbarValue(
+				$hScrollbar,
+				metrics.scrollLeft,
+				maxScrollLeft,
+				lastScrollLeft,
+			);
 			return;
 		}
 
-		if (!preventScrollbarH && metrics.scrollLeft !== lastScrollLeft) {
-			lastScrollLeft = metrics.scrollLeft;
-			$hScrollbar.value = clamp01(metrics.scrollLeft / maxScrollLeft);
+		if (!preventScrollbarH) {
+			lastScrollLeft = syncScrollbarValue(
+				$hScrollbar,
+				metrics.scrollLeft,
+				maxScrollLeft,
+				lastScrollLeft,
+			);
 		}
 		$hScrollbar.render();
 	}
@@ -5123,15 +5144,20 @@ async function EditorManager($header, $body) {
 			0,
 		);
 		if (maxScroll <= 0) {
-			lastScrollTop = 0;
-			$vScrollbar.value = 0;
+			lastScrollTop = syncScrollbarValue(
+				$vScrollbar,
+				scroller.scrollTop,
+				maxScroll,
+				lastScrollTop,
+			);
 			return;
 		}
-		const scrollTop = scroller.scrollTop;
-		if (scrollTop === lastScrollTop) return;
-		lastScrollTop = scrollTop;
-		const factor = scrollTop / maxScroll;
-		$vScrollbar.value = clamp01(factor);
+		lastScrollTop = syncScrollbarValue(
+			$vScrollbar,
+			scroller.scrollTop,
+			maxScroll,
+			lastScrollTop,
+		);
 	}
 
 	/**
