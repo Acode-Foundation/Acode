@@ -11,9 +11,12 @@ export default function findSearchMatch(
 	editor: EditorView,
 	steps: number,
 	backward: boolean,
-	collapseStaleSelection: boolean,
+	previousQuery: SearchQuery | null,
 ): boolean {
-	if (collapseStaleSelection && !selectionMatchesQuery(editor)) {
+	if (
+		selectionMatchesQuery(editor, previousQuery) &&
+		!selectionMatchesQuery(editor)
+	) {
 		collapseSearchSelection(editor);
 	}
 	const runCommand = backward ? cmFindPrevious : cmFindNext;
@@ -32,7 +35,7 @@ export function selectionMatchesQuery(
 	query: SearchQuery | null = getSearchQuery(editor.state),
 ): boolean {
 	try {
-		if (!editor || !query?.valid || !query.search) return false;
+		if (!query?.valid || !query.search) return false;
 		const range = editor.state.selection.main;
 		if (range.from === range.to) return false;
 		const cursor = query.getCursor(editor.state.doc, range.from, range.to);
@@ -42,7 +45,7 @@ export function selectionMatchesQuery(
 			result.value.from === range.from &&
 			result.value.to === range.to
 		);
-	} catch (_) {
+	} catch {
 		return false;
 	}
 }

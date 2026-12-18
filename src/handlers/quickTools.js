@@ -48,6 +48,8 @@ let input;
 /** @type {number} */
 let quickToolUsedTimeout = null;
 let activeSearchState = null;
+/** @type {SearchQuery | null} */
+let lastValidSearchQuery = null;
 /** @type {MutationObserver | null} */
 let searchCloseVisibilityObserver = null;
 /** @type {import("./readOnlyQuickToolsCapture").ReadOnlyQuickToolsCaptureSession<EditorView> | null} */
@@ -942,6 +944,7 @@ function removeSearch() {
 	const hasSearchRows = $footer.contains($searchRow1);
 
 	removeSearchBarActions();
+	lastValidSearchQuery = null;
 	if (!hasSearchRows) return;
 	clearSearchQuickToolsState();
 	$footer.removeAttribute("data-searching");
@@ -986,14 +989,13 @@ function find(skip, backward) {
 	} else {
 		const editor = editorManager.editor;
 		const searchValue = getRefValue($searchInput);
-		const hadSearchMatchSelection = editor
-			? selectionMatchesQuery(editor, getSearchQuery(editor.state))
-			: false;
 		const query = applySearchQuery(editor, searchValue);
 		if (!query || !query.search || !query.valid) {
 			updateSearchState();
 			return;
 		}
+		const previousQuery = lastValidSearchQuery;
+		lastValidSearchQuery = query;
 
 		const normalizedSkip = Number(skip) || 0;
 		if (normalizedSkip === 0 && selectionMatchesQuery(editor, query)) {
@@ -1001,7 +1003,7 @@ function find(skip, backward) {
 			return;
 		}
 		const steps = Math.max(1, normalizedSkip);
-		findSearchMatch(editor, steps, backward, hadSearchMatchSelection);
+		findSearchMatch(editor, steps, backward, previousQuery);
 	}
 
 	updateSearchState();
