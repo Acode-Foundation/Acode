@@ -571,11 +571,7 @@ function registerCoreCommands() {
 		description: "Select all occurrences",
 		readOnly: true,
 		requiresView: true,
-		run(view) {
-			const resolvedView = resolveView(view);
-			if (!resolvedView) return false;
-			return selectSelectionMatches(resolvedView);
-		},
+		run: findAllCommand,
 	});
 	addCommand({
 		name: "openLogFile",
@@ -1470,6 +1466,26 @@ function selectWordCommand(view) {
 		selection: EditorSelection.create(ranges, state.selection.mainIndex),
 	});
 	return true;
+}
+
+/**
+ * Like Ace's findAll: search for the main selection, or the word at the
+ * cursor when nothing is selected. CodeMirror's selectSelectionMatches does
+ * nothing for an empty selection or several ranges.
+ */
+function findAllCommand(view) {
+	const resolvedView = resolveView(view);
+	if (!resolvedView) return false;
+	const { state } = resolvedView;
+	const { main } = state.selection;
+	const needle = main.empty ? state.wordAt(main.head) : main;
+	if (!needle) return false;
+	if (main.empty || state.selection.ranges.length > 1) {
+		resolvedView.dispatch({
+			selection: EditorSelection.single(needle.from, needle.to),
+		});
+	}
+	return selectSelectionMatches(resolvedView);
 }
 
 async function openInAppBrowserCommand() {
