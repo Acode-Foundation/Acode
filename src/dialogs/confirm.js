@@ -10,7 +10,7 @@ let nextConfirmId = 0;
  * @param {string} titleText Title text
  * @param {string} [message] Alert message
  * @param {boolean} [isHTML] Whether the message is HTML
- * @param {{checkboxText?: string, returnState?: boolean, signal?: AbortSignal, direction?: "ltr" | "rtl", aboveOverlay?: boolean}} [options]
+ * @param {{checkboxText?: string, confirmText?: string, hideCancel?: boolean, returnState?: boolean, signal?: AbortSignal, direction?: "ltr" | "rtl", aboveOverlay?: boolean}} [options]
  * @returns {Promise<boolean | {confirmed: boolean, checked: boolean}>}
  */
 function confirm(titleText, message, isHTML, options = {}) {
@@ -51,7 +51,7 @@ function confirm(titleText, message, isHTML, options = {}) {
 			};
 		};
 		const okBtn = tag("button", {
-			textContent: strings.ok,
+			textContent: options.confirmText || strings.ok,
 			onclick: () => close(true),
 		});
 		const cancelBtn = tag("button", {
@@ -67,7 +67,7 @@ function confirm(titleText, message, isHTML, options = {}) {
 				checkbox,
 				tag("div", {
 					className: "button-container",
-					children: [cancelBtn, okBtn],
+					children: options.hideCancel ? [okBtn] : [cancelBtn, okBtn],
 				}),
 			].filter(Boolean),
 		});

@@ -101,7 +101,7 @@
 	"title-listfiles": "List files",
 	"ui zoom": "UI zoom",
 	"unable to delete file": "unable to delete file",
-	"document plugin required": "Install or enable Docs Workspace in Plugins, then reopen the document.",
+	"document plugin required": "Install or enable the Docs Workspace plugin, then reopen the document.",
 	"shared files unavailable": "These files could not be opened. They may be unsupported or no longer accessible. Try sharing them again.",
 	"invalid shared file": "Invalid shared file",
 	"unable to open file": "Sorry, unable to open file",

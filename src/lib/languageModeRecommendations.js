@@ -31,9 +31,9 @@ function formatString(value, replacements) {
 	});
 }
 
-async function openExtensions(keyword) {
+export async function searchModePlugins(keyword) {
 	const { openWithSearch } = await import("sidebarApps/extensions");
-	openWithSearch(keyword);
+	openWithSearch(`mode:${keyword}`);
 }
 
 function hasPlainTextFallback(modeInfo, filename) {
@@ -149,12 +149,12 @@ class LanguageModeRecommendations {
 			}),
 			icon: "extension",
 			type: "info",
-			action: () => openExtensions(`mode:${keyword}`),
+			action: () => searchModePlugins(keyword),
 			actions: [
 				{
 					text: strings["search plugins"],
 					icon: "search",
-					action: () => openExtensions(`mode:${keyword}`),
+					action: () => searchModePlugins(keyword),
 				},
 			],
 		});

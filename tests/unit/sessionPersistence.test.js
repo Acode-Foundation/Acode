@@ -25,6 +25,7 @@ vi.mock("cm/editorUtils", () => ({
 	})),
 }));
 vi.mock("dialogs/alert", () => ({ default: vi.fn() }));
+vi.mock("dialogs/confirm", () => ({ default: vi.fn() }));
 vi.mock("dialogs/select", () => ({ default: vi.fn() }));
 vi.mock("fileSystem", () => ({ default: vi.fn() }));
 vi.mock("lib/auth", () => ({ default: {} }));
