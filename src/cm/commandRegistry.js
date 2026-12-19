@@ -61,6 +61,10 @@ import {
 	openLintPanel,
 	previousDiagnostic,
 } from "@codemirror/lint";
+import {
+	selectNextOccurrence,
+	selectSelectionMatches,
+} from "@codemirror/search";
 import { Compartment, EditorSelection } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { focusEditorIfEditable } from "cm/editorReadOnly";
@@ -550,6 +554,28 @@ function registerCoreCommands() {
 		readOnly: false,
 		requiresView: true,
 		run: selectWordCommand,
+	});
+	addCommand({
+		name: "selectMoreAfter",
+		description: "Select next occurrence",
+		readOnly: true,
+		requiresView: true,
+		run(view) {
+			const resolvedView = resolveView(view);
+			if (!resolvedView) return false;
+			return selectNextOccurrence(resolvedView);
+		},
+	});
+	addCommand({
+		name: "findAll",
+		description: "Select all occurrences",
+		readOnly: true,
+		requiresView: true,
+		run(view) {
+			const resolvedView = resolveView(view);
+			if (!resolvedView) return false;
+			return selectSelectionMatches(resolvedView);
+		},
 	});
 	addCommand({
 		name: "openLogFile",

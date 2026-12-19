@@ -353,6 +353,20 @@ const APP_BINDING_CONFIG = [
 		editorOnly: true,
 	},
 	{
+		name: "selectMoreAfter",
+		description: "Select next occurrence",
+		key: null,
+		readOnly: true,
+		editorOnly: true,
+	},
+	{
+		name: "findAll",
+		description: "Select all occurrences",
+		key: null,
+		readOnly: true,
+		editorOnly: true,
+	},
+	{
 		name: "openLogFile",
 		description: "Open log file",
 		key: null,

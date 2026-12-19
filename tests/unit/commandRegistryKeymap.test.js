@@ -9,6 +9,7 @@ async function loadRegistry() {
 			"@codemirror/commands",
 			"@codemirror/language",
 			"@codemirror/lint",
+			"@codemirror/search",
 			"cm/editorReadOnly",
 			"cm/foldAwareLineCommands",
 			"cm/foldingCommands",
