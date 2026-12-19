@@ -481,12 +481,9 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 
 			switch (action) {
 				case "settings": {
-					filesSettings().show();
-					const onshow = () => {
-						$page.off("show", onshow);
-						reload();
-					};
-					$page.on("show", onshow);
+					const settings = filesSettings();
+					settings.onClose(reload);
+					settings.show();
 					break;
 				}
 
