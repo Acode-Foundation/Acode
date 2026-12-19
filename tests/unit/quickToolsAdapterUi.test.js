@@ -134,6 +134,7 @@ function hostCommands(manager, exec) {
 			"@codemirror/commands",
 			"@codemirror/language",
 			"@codemirror/lint",
+			"@codemirror/search",
 			"@codemirror/view",
 			"cm/editorReadOnly",
 			"cm/foldAwareLineCommands",
