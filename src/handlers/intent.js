@@ -211,13 +211,16 @@ async function reportFailures(failures) {
 	);
 	if (!shouldSearch) return;
 
-	const { getLanguageModeRecommendationSearchKeyword, searchModePlugins } =
-		await import("lib/languageModeRecommendations");
-	const keyword = getLanguageModeRecommendationSearchKeyword(
+	// Provider names are not URIs: a literal "%" would break URI decoding.
+	const extension = EXTERNAL_DOCUMENT_PATTERN.exec(
 		documentFailure.filename,
-	);
-	if (keyword) await searchModePlugins(keyword);
-	else acode.exec("open", "plugins");
+	)?.[1];
+	if (!extension) {
+		acode.exec("open", "plugins");
+		return;
+	}
+	const { searchModePlugins } = await import("lib/languageModeRecommendations");
+	await searchModePlugins(extension.toLowerCase());
 }
 
 class IntentEvent {

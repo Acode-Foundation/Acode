@@ -46,11 +46,7 @@ function setup({ pluginHandled = [] } = {}) {
 			},
 			"lib/loadPlugins": { isInitialPluginLoadComplete: () => pluginsReady },
 			"dialogs/confirm": confirm,
-			"lib/languageModeRecommendations": {
-				getLanguageModeRecommendationSearchKeyword: (name) =>
-					name.split(".").pop().toLowerCase(),
-				searchModePlugins,
-			},
+			"lib/languageModeRecommendations": { searchModePlugins },
 			"utils/helpers": { error: reportError },
 			"./webLink": { __esModule: true, default: webLink.default },
 		},
@@ -246,6 +242,24 @@ it("continues after failures and offers a plugin search for the document once pe
 	expect(isHTML).toBe(true);
 	expect(options.confirmText).toBe(strings["search plugins"]);
 	expect(f.searchModePlugins).toHaveBeenCalledWith("pdf");
+	expect(f.exec).not.toHaveBeenCalled();
+});
+
+it.each([
+	["100% complete.PDF", "pdf"],
+	["notes?draft.docx", "docx"],
+])("searches plugins by the extension of %s without decoding it", async (filename, extension) => {
+	const f = setup();
+	f.ready();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	f.open.mockRejectedValueOnce({
+		code: "DOCUMENT_HANDLER_UNAVAILABLE",
+		filename,
+	});
+	f.confirm.mockResolvedValueOnce(true);
+	await f.send(["content://docs/1"]);
+	expect(f.searchModePlugins).toHaveBeenCalledWith(extension);
+	expect(f.reportError).not.toHaveBeenCalled();
 	expect(f.exec).not.toHaveBeenCalled();
 });
 
