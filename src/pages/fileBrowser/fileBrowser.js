@@ -481,8 +481,19 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 
 			switch (action) {
 				case "settings": {
+					const { sortByName, showHiddenFiles } = appSettings.value.fileBrowser;
 					const settings = filesSettings();
-					settings.onClose(reload);
+					settings.onClose(() => {
+						const { fileBrowser } = appSettings.value;
+						if (
+							fileBrowser.sortByName === sortByName &&
+							fileBrowser.showHiddenFiles === showHiddenFiles
+						)
+							return;
+						// Every cached folder is already sorted and filtered.
+						cachedDir.clear();
+						reload();
+					});
 					settings.show();
 					break;
 				}
