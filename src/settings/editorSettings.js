@@ -364,9 +364,13 @@ export default function editorSettings() {
 		valueInTail: true,
 	});
 
-	// The page is created once and kept, so follow the renderer from here.
+	// Main settings rebuilds its sub-pages on each open and disposes them on close.
 	appSettings.on("update:editorRenderer", updateCanvasSettings);
 	appSettings.on("update:stickyScroll", updateCanvasSettings);
+	page.dispose = () => {
+		appSettings.off("update:editorRenderer", updateCanvasSettings);
+		appSettings.off("update:stickyScroll", updateCanvasSettings);
+	};
 
 	return page;
 

@@ -98,10 +98,11 @@ export default function scrollSettings() {
 		groupByDefault: true,
 	});
 
-	// The page is created once and kept, so follow the renderer from here.
-	appSettings.on("update:editorRenderer", (renderer) => {
-		page.setItemVisibility("scrollSpeed", renderer === "canvas");
-	});
+	// Main settings rebuilds its sub-pages on each open and disposes them on close.
+	appSettings.on("update:editorRenderer", updateScrollSpeedVisibility);
+	page.dispose = () => {
+		appSettings.off("update:editorRenderer", updateScrollSpeedVisibility);
+	};
 
 	return page;
 
@@ -109,6 +110,10 @@ export default function scrollSettings() {
 		appSettings.update({
 			[key]: key === "leftMargin" ? Number(value) : value,
 		});
+	}
+
+	function updateScrollSpeedVisibility(renderer) {
+		page.setItemVisibility("scrollSpeed", renderer === "canvas");
 	}
 }
 

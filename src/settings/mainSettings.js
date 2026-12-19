@@ -363,8 +363,6 @@ export default function mainSettings() {
 	}
 	page.show();
 
-	appSettings.uiSettings["main-settings"] = page;
-
 	const lazyPages = {
 		"app-settings": otherSettings,
 		"file-settings": filesSettings,
@@ -377,23 +375,53 @@ export default function mainSettings() {
 		"lsp-settings": lspSettings,
 	};
 
+	const sessionKeys = ["main-settings", ...Object.keys(lazyPages)];
+	const previousEntries = Object.fromEntries(
+		sessionKeys.map((key) => [
+			key,
+			Object.getOwnPropertyDescriptor(appSettings.uiSettings, key),
+		]),
+	);
 	const instantiated = {};
+	const getters = {};
+	// Closed pages must leave uiSettings: the united settings search reads it
+	// from pages opened outside Settings, and a Settings page opened beneath
+	// this one needs its own entries back.
+	page.onClose(() => {
+		for (const subPage of Object.values(instantiated)) {
+			subPage?.dispose?.();
+		}
+		for (const key of sessionKeys) {
+			if (!isOwnEntry(key)) continue;
+			delete appSettings.uiSettings[key];
+			if (previousEntries[key]) {
+				Object.defineProperty(
+					appSettings.uiSettings,
+					key,
+					previousEntries[key],
+				);
+			}
+		}
+	});
+
+	appSettings.uiSettings["main-settings"] = page;
 
 	for (const [key, initializer] of Object.entries(lazyPages)) {
 		delete appSettings.uiSettings[key];
+		getters[key] = () => {
+			if (!(key in instantiated)) {
+				instantiated[key] = initializer();
+				Object.defineProperty(appSettings.uiSettings, key, {
+					value: instantiated[key],
+					writable: true,
+					configurable: true,
+					enumerable: true,
+				});
+			}
+			return instantiated[key];
+		};
 		Object.defineProperty(appSettings.uiSettings, key, {
-			get() {
-				if (!(key in instantiated)) {
-					instantiated[key] = initializer();
-					Object.defineProperty(appSettings.uiSettings, key, {
-						value: instantiated[key],
-						writable: true,
-						configurable: true,
-						enumerable: true,
-					});
-				}
-				return instantiated[key];
-			},
+			get: getters[key],
 			set(val) {
 				instantiated[key] = val;
 				Object.defineProperty(appSettings.uiSettings, key, {
@@ -406,6 +434,16 @@ export default function mainSettings() {
 			configurable: true,
 			enumerable: false,
 		});
+	}
+
+	function isOwnEntry(key) {
+		const entry = Object.getOwnPropertyDescriptor(appSettings.uiSettings, key);
+		if (!entry) return false;
+		if (key === "main-settings") return entry.value === page;
+		return (
+			entry.get === getters[key] ||
+			(key in instantiated && entry.value === instantiated[key])
+		);
 	}
 }
 
