@@ -378,6 +378,11 @@ export default function mainSettings() {
 	};
 
 	const instantiated = {};
+	page.onClose(() => {
+		for (const subPage of Object.values(instantiated)) {
+			subPage?.dispose?.();
+		}
+	});
 
 	for (const [key, initializer] of Object.entries(lazyPages)) {
 		delete appSettings.uiSettings[key];
