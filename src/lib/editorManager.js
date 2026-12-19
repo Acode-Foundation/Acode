@@ -146,8 +146,6 @@ async function EditorManager($header, $body) {
 	let isScrolling = false;
 	let fileRemovalBatchDepth = 0;
 	let fileListSyncPending = false;
-	let lastScrollTop = 0;
-	let lastScrollLeft = 0;
 	let suppressCursorRevealUntil = 0;
 	let scrollbarScrollLockUntil = 0;
 	let scrollbarScrollLockTop = null;
@@ -3346,8 +3344,6 @@ async function EditorManager($header, $body) {
 
 			const scroller = editor?.scrollDOM;
 			if (scroller) {
-				if (hasTop) lastScrollTop = scroller.scrollTop;
-				if (hasLeft) lastScrollLeft = scroller.scrollLeft;
 				lockScrollbarScrollPosition(
 					{
 						top: hasTop ? scroller.scrollTop : undefined,
@@ -4912,7 +4908,6 @@ async function EditorManager($header, $body) {
 			Math.abs(scroller.scrollTop - scrollbarScrollLockTop) > 1
 		) {
 			scroller.scrollTop = scrollbarScrollLockTop;
-			lastScrollTop = scroller.scrollTop;
 			restored = true;
 		}
 		if (
@@ -4920,7 +4915,6 @@ async function EditorManager($header, $body) {
 			Math.abs(scroller.scrollLeft - scrollbarScrollLockLeft) > 1
 		) {
 			scroller.scrollLeft = scrollbarScrollLockLeft;
-			lastScrollLeft = scroller.scrollLeft;
 			restored = true;
 		}
 		return restored;
@@ -4966,8 +4960,7 @@ async function EditorManager($header, $body) {
 		);
 		preventScrollbarV = true;
 		scroller.scrollTop = normalized * maxScroll;
-		lastScrollTop = scroller.scrollTop;
-		lockScrollbarScrollPosition({ top: lastScrollTop });
+		lockScrollbarScrollPosition({ top: scroller.scrollTop });
 	}
 
 	/**
@@ -4993,8 +4986,7 @@ async function EditorManager($header, $body) {
 		const maxScroll = Math.max(scroller.scrollWidth - scroller.clientWidth, 0);
 		preventScrollbarH = true;
 		scroller.scrollLeft = normalized * maxScroll;
-		lastScrollLeft = scroller.scrollLeft;
-		lockScrollbarScrollPosition({ left: lastScrollLeft });
+		lockScrollbarScrollPosition({ left: scroller.scrollLeft });
 	}
 
 	/**
@@ -5014,21 +5006,10 @@ async function EditorManager($header, $body) {
 		if (appSettings.value.textWrap || preventScrollbarH) return;
 		const scroller = editor?.scrollDOM;
 		if (!scroller) return;
-		const maxScroll = Math.max(scroller.scrollWidth - scroller.clientWidth, 0);
-		if (maxScroll <= 0) {
-			lastScrollLeft = syncScrollbarValue(
-				$hScrollbar,
-				scroller.scrollLeft,
-				maxScroll,
-				lastScrollLeft,
-			);
-			return;
-		}
-		lastScrollLeft = syncScrollbarValue(
+		syncScrollbarValue(
 			$hScrollbar,
 			scroller.scrollLeft,
-			maxScroll,
-			lastScrollLeft,
+			Math.max(scroller.scrollWidth - scroller.clientWidth, 0),
 		);
 	}
 
@@ -5046,7 +5027,6 @@ async function EditorManager($header, $body) {
 		const maxScroll = Math.max(scroller.scrollWidth - scroller.clientWidth, 0);
 		if (maxScroll <= 0) {
 			$hScrollbar.hide();
-			lastScrollLeft = 0;
 			$hScrollbar.value = 0;
 			return;
 		}
@@ -5083,20 +5063,10 @@ async function EditorManager($header, $body) {
 		);
 		if (maxScrollTop <= 0) {
 			$vScrollbar.hide();
-			lastScrollTop = syncScrollbarValue(
-				$vScrollbar,
-				metrics.scrollTop,
-				maxScrollTop,
-				lastScrollTop,
-			);
+			$vScrollbar.value = 0;
 		} else {
 			if (!preventScrollbarV) {
-				lastScrollTop = syncScrollbarValue(
-					$vScrollbar,
-					metrics.scrollTop,
-					maxScrollTop,
-					lastScrollTop,
-				);
+				syncScrollbarValue($vScrollbar, metrics.scrollTop, maxScrollTop);
 			}
 			$vScrollbar.render();
 		}
@@ -5112,22 +5082,12 @@ async function EditorManager($header, $body) {
 		);
 		if (maxScrollLeft <= 0) {
 			$hScrollbar.hide();
-			lastScrollLeft = syncScrollbarValue(
-				$hScrollbar,
-				metrics.scrollLeft,
-				maxScrollLeft,
-				lastScrollLeft,
-			);
+			$hScrollbar.value = 0;
 			return;
 		}
 
 		if (!preventScrollbarH) {
-			lastScrollLeft = syncScrollbarValue(
-				$hScrollbar,
-				metrics.scrollLeft,
-				maxScrollLeft,
-				lastScrollLeft,
-			);
+			syncScrollbarValue($hScrollbar, metrics.scrollLeft, maxScrollLeft);
 		}
 		$hScrollbar.render();
 	}
@@ -5139,24 +5099,10 @@ async function EditorManager($header, $body) {
 		if (preventScrollbarV) return;
 		const scroller = editor?.scrollDOM;
 		if (!scroller) return;
-		const maxScroll = Math.max(
-			scroller.scrollHeight - scroller.clientHeight,
-			0,
-		);
-		if (maxScroll <= 0) {
-			lastScrollTop = syncScrollbarValue(
-				$vScrollbar,
-				scroller.scrollTop,
-				maxScroll,
-				lastScrollTop,
-			);
-			return;
-		}
-		lastScrollTop = syncScrollbarValue(
+		syncScrollbarValue(
 			$vScrollbar,
 			scroller.scrollTop,
-			maxScroll,
-			lastScrollTop,
+			Math.max(scroller.scrollHeight - scroller.clientHeight, 0),
 		);
 	}
 
@@ -5173,7 +5119,6 @@ async function EditorManager($header, $body) {
 		);
 		if (maxScroll <= 0) {
 			$vScrollbar.hide();
-			lastScrollTop = 0;
 			$vScrollbar.value = 0;
 			return;
 		}
