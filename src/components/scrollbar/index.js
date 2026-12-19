@@ -331,3 +331,15 @@ export default function ScrollBar(options) {
 
 	return $scrollbar;
 }
+
+export function syncScrollbarValue(
+	scrollbar,
+	scrollPosition,
+	maxScrollPosition,
+) {
+	const value =
+		maxScrollPosition > 0
+			? Math.min(Math.max(scrollPosition / maxScrollPosition, 0), 1)
+			: 0;
+	if (scrollbar.value !== value) scrollbar.value = value;
+}
