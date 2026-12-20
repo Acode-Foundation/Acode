@@ -21,7 +21,7 @@ const https = require("node:https");
 const net = require("node:net");
 const { WebSocketServer } = require("ws");
 const os = require("node:os");
-const { getWebBundlePath } = require("../config");
+const { getRequestedPlatform, getWebBundlePath } = require("../config");
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -253,7 +253,6 @@ async function launchApp(target, platform, emulator) {
 		"--skip-web",
 	];
 	if (currentOptions.channel === "fdroid") args.push("fdroid");
-	if (currentOptions.device) args.push("--device");
 	if (target) args.push(`--target=${target}`);
 	if (emulator && platform === "android") args.push("--emulator");
 	await spawnAsync(process.execPath, args, { cwd: ROOT });
@@ -335,7 +334,6 @@ function startRspackWatch(host, port, proto, onCompiled) {
 }
 
 function watchNative(platform, target, emulator) {
-	if (platform === "ios" && !target) return;
 	const chokidar = require("chokidar");
 	let timer;
 	let building = false;
@@ -387,16 +385,19 @@ function watchNative(platform, target, emulator) {
 
 async function main() {
 	const args = process.argv.slice(2);
-	const platform = (
-		args.find((a) => /^(android|ios|browser)$/i.test(a)) || "android"
-	).toLowerCase();
-	if (platform === "browser")
-		throw new Error("Choose android or ios for native development.");
+	const platform = getRequestedPlatform(args, "dev");
 	if (platform === "ios" && process.platform !== "darwin")
 		throw new Error("iOS development requires macOS and Xcode.");
-	currentOptions = { ...require(`./${platform}`).parseOptions(args), platform };
+	const platformScript = require(`./${platform}`);
+	currentOptions = { ...platformScript.parseOptions(args), platform };
+	const iosDevice =
+		platform === "ios"
+			? await platformScript.resolveDevice(currentOptions)
+			: null;
 	const target =
-		args.find((a) => a.startsWith("--target="))?.split("=")[1] || null;
+		iosDevice?.udid ||
+		args.find((a) => a.startsWith("--target="))?.split("=")[1] ||
+		null;
 	const emulator = args.includes("--emulator") || args.includes("-e");
 
 	console.log("\n  ⚡ Acode Dev Mode\n");
@@ -406,7 +407,7 @@ async function main() {
 		`Configuring ${currentOptions.targetId} (${currentOptions.variant})...`,
 	);
 
-	const simulator = platform === "ios" && !!target;
+	const simulator = iosDevice && !iosDevice.physical;
 	const host = simulator ? "127.0.0.1" : getLocalIP();
 	const port = await getFreePort();
 

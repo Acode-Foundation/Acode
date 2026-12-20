@@ -44,7 +44,6 @@ test.each([
 		variant: "free",
 		mode: "Release",
 		target: "simulator",
-		device: false,
 	});
 	vi.stubEnv("ACODE_PLATFORM", "ios");
 	expect(getAppConfig()).toEqual({ targetId: "app.acode", variant: "free" });
