@@ -333,7 +333,7 @@ configured. `PlatformUITests` covers Settings/About interaction and copied devic
 information; keep store links and restoration instructions specific to the platform.
 
 `npm run build -- ios` creates a signed Release archive in
-`~/Library/Developer/Xcode/Archives`, where Xcode's Organizer lists it for
+`~/Library/Developer/Xcode/Archives` and opens it in Xcode's Organizer for
 validation and upload. Direct Xcode builds use the version defaults in `project.pbxproj`;
 the npm scripts supply the version from `package.json`. Tests and build output are under
 `.ios-build/`. `--skip-web` reuses an already-built web bundle.

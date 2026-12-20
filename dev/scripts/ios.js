@@ -134,7 +134,8 @@ function archive(options) {
 		"archive",
 	]);
 	console.log(`Archived ${archivePath}`);
-	console.log("Open Xcode > Window > Organizer to validate and distribute it.");
+	if (process.env.CI) return;
+	run("open", ["-b", "com.apple.dt.Xcode", archivePath]);
 }
 
 function launch(options, device, artifact) {

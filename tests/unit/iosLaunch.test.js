@@ -97,6 +97,11 @@ test("a build without run creates a signed archive", async () => {
 		]),
 	);
 	expect(result.rmSync).not.toHaveBeenCalled();
+	expect(result.spawn.mock.calls.at(-1)).toEqual([
+		"open",
+		["-b", "com.apple.dt.Xcode", args[args.indexOf("-archivePath") + 1]],
+		expect.anything(),
+	]);
 });
 
 test("tests reject a physical device", async () => {
