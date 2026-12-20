@@ -92,7 +92,7 @@ test("a build without run creates a signed archive", async () => {
 			"generic/platform=iOS",
 			"-allowProvisioningUpdates",
 			expect.stringMatching(
-				/Xcode\/Archives\/\d{4}-\d{2}-\d{2}\/Acode 1\.0\.0 \(1\) Debug \d{2}\.\d{2}\.\d{2}\.xcarchive$/,
+				/Xcode\/Archives\/\d{4}-\d{2}-\d{2}\/Acode-1\.0\.0-1-debug-\d{6}\.xcarchive$/,
 			),
 		]),
 	);

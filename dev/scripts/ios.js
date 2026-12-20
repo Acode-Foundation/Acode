@@ -122,7 +122,7 @@ function archive(options) {
 		os.homedir(),
 		"Library/Developer/Xcode/Archives",
 		day,
-		`Acode ${version} (${versionCode})${options.mode === "Debug" ? " Debug" : ""} ${time}.xcarchive`,
+		`Acode-${version}-${versionCode}${options.mode === "Debug" ? "-debug" : ""}-${time}.xcarchive`,
 	);
 	run("xcodebuild", [
 		...projectArgs(options),
@@ -174,7 +174,7 @@ function localTimestamp(date) {
 	const pad = (value) => String(value).padStart(2, "0");
 	return [
 		`${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
-		`${pad(date.getHours())}.${pad(date.getMinutes())}.${pad(date.getSeconds())}`,
+		`${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`,
 	];
 }
 
