@@ -15,7 +15,10 @@ import settings from "./settings";
 export default async function showFileInfo(url) {
 	const activeFile = editorManager.activeFile;
 	if (!url) url = activeFile?.uri;
-	if (!url) return;
+	if (!url) {
+		if (activeFile?.type === "editor") showUnsavedFileInfo(activeFile);
+		return;
+	}
 	loader.showTitleLoader();
 	try {
 		const fs = fsOperation(url);
@@ -42,8 +45,7 @@ export default async function showFileInfo(url) {
 
 		if (options.isEditor) {
 			const value = await fs.readFile(settings.value.defaultFileEncoding);
-			options.lineCount = value.split(/\n+/).length;
-			options.wordCount = value.split(/\s+|\n+/).length;
+			Object.assign(options, countText(value));
 
 			if (/s?ftp:/.test(protocol)) {
 				options.shareUri = Url.join(CACHE_STORAGE, name);
@@ -55,19 +57,50 @@ export default async function showFileInfo(url) {
 			}
 		}
 
-		dialog("", mustache.render($_fileInfo, options), true).onclick((e) => {
-			const $target = e.target;
-			if ($target instanceof HTMLElement) {
-				const action = $target.getAttribute("action");
-
-				if (action === "copy") {
-					Bridge.clipboard.copy($target.textContent);
-				}
-			}
-		});
+		renderFileInfo(options);
 	} catch (err) {
 		helpers.error(err);
 	}
 
 	loader.removeTitleLoader();
+}
+
+/**
+ * Shows info for an editor tab that has not been saved to storage yet.
+ * @param {import("./editorFile").default} file
+ */
+function showUnsavedFileInfo(file) {
+	const { filename } = file;
+	const value = file.session?.doc?.toString() ?? "";
+	renderFileInfo({
+		name: filename.slice(0, filename.length - Url.extname(filename).length),
+		extension: Url.extname(filename),
+		lastModified: strings.none,
+		length: filesize(new Blob([value]).size),
+		type: "text/plain",
+		lang: strings,
+		showUri: strings.none,
+		isEditor: true,
+		...countText(value),
+	});
+}
+
+function countText(value) {
+	return {
+		lineCount: value.split(/\n+/).length,
+		wordCount: value.split(/\s+|\n+/).length,
+	};
+}
+
+function renderFileInfo(options) {
+	dialog("", mustache.render($_fileInfo, options), true).onclick((e) => {
+		const $target = e.target;
+		if ($target instanceof HTMLElement) {
+			const action = $target.getAttribute("action");
+
+			if (action === "copy") {
+				Bridge.clipboard.copy($target.textContent);
+			}
+		}
+	});
 }

@@ -1049,6 +1049,7 @@ function createFileMenu({ top, bottom, toggler }) {
 				file_encoding: isEditorFile ? encoding : "",
 				file_read_only: !file.editable,
 				file_on_disk: !!file.uri,
+				file_info: !!file.uri || isEditorFile,
 				android_intents: platform.androidIntents,
 				file_eol: isEditorFile ? file.eol : "",
 				copy_text: isEditorFile ? hasSelection : false,
