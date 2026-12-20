@@ -198,6 +198,23 @@ export default function editorSettings() {
 			category: categories.editing,
 		},
 		{
+			key: "maxFileSize",
+			text: strings["max file size"] || "Max file size (MB)",
+			value: values.maxFileSize,
+			prompt: strings["max file size"] || "Max file size (MB)",
+			promptType: "number",
+			promptOptions: {
+				test(value) {
+					value = Number.parseInt(value);
+					return value >= 1 && value <= 100;
+				},
+			},
+			info:
+				strings["settings-info-editor-max-file-size"] ||
+				"Largest file, in MB, that the editor opens (1 to 100). Very large files can make the editor slow.",
+			category: categories.editing,
+		},
+		{
 			key: "liveAutoCompletion",
 			text: strings["live autocompletion"],
 			checkbox: values.liveAutoCompletion,
@@ -414,6 +431,7 @@ export default function editorSettings() {
 
 			case "stickyScrollMaxLines":
 			case "cursorBlinkRate":
+			case "maxFileSize":
 				appSettings.update({ [key]: Number.parseInt(value) });
 				break;
 

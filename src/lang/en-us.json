@@ -35,7 +35,7 @@
 	"file deleted": "File deleted",
 	"file is not supported": "File is not supported",
 	"file not supported": "This file type is not supported.",
-	"file too large": "File is to large to handle. Max file size allowed is {size}",
+	"file too large": "File is too large to handle. Max file size allowed is {size}. You can change this limit in Settings > Editor settings.",
 	"file renamed": "file renamed",
 	"file saved": "file saved",
 	"folder added": "folder added",
