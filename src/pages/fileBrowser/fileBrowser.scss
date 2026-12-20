@@ -3,8 +3,14 @@
     display: none;
   }
 
+  // Icon theme plugins may size `.tile > :first-child` to 1em (e.g. Material
+  // Icons), which collapses the rows. The list owns its icon box size.
   #list .tile > .icon:first-child {
     --file-icon-size: 24px;
+    --file-icon-box: 45px;
+    width: var(--file-icon-box);
+    height: var(--file-icon-box);
+    margin: 0;
     font-size: var(--file-icon-size);
     background-size: var(--file-icon-size);
     background-position: center;
@@ -13,6 +19,10 @@
       width: var(--file-icon-size);
       height: var(--file-icon-size);
       object-fit: contain;
+    }
+
+    @media screen and (min-width: 1024px) {
+      --file-icon-box: 60px;
     }
   }
 
