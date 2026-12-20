@@ -205,8 +205,8 @@ export default function editorSettings() {
 			promptType: "number",
 			promptOptions: {
 				test(value) {
-					value = Number.parseInt(value);
-					return value >= 1 && value <= 100;
+					value = Number(value);
+					return Number.isInteger(value) && value >= 1 && value <= 100;
 				},
 			},
 			info:
