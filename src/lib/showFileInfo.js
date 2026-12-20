@@ -87,8 +87,8 @@ function showUnsavedFileInfo(file) {
 
 function countText(value) {
 	return {
-		lineCount: value.split(/\n+/).length,
-		wordCount: value.split(/\s+|\n+/).length,
+		lineCount: value.split("\n").length,
+		wordCount: (value.match(/\S+/g) || []).length,
 	};
 }
 
