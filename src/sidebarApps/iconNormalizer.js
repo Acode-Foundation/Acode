@@ -38,9 +38,18 @@ export default {
 		observeStyleChanges();
 		normalize(icon);
 	},
-	/**@param {HTMLElement} icon */
+	/**
+	 * Plugins reload in place on update, often with a new image at the same
+	 * URL, so a URL's mask is dropped once no installed icon uses it.
+	 * @param {HTMLElement} icon
+	 */
 	unwatch(icon) {
 		icons.delete(icon);
+		const key = appliedKeys.get(icon);
+		appliedKeys.delete(icon);
+		if (!key || isKeyInUse(key)) return;
+		sessionMasks.delete(key);
+		failedAttempts.delete(key);
 	},
 };
 
@@ -84,6 +93,17 @@ function normalizeAll() {
 	for (const icon of icons) {
 		if (icon.isConnected) normalize(icon);
 	}
+}
+
+/**
+ * @param {string} key
+ * @returns {boolean}
+ */
+function isKeyInUse(key) {
+	for (const icon of icons) {
+		if (appliedKeys.get(icon) === key) return true;
+	}
+	return false;
 }
 
 /**

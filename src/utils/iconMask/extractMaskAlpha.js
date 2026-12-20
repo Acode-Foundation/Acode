@@ -6,6 +6,7 @@ const PLATE_FILL_RATIO = 0.7;
 const OPAQUE_FILL_RATIO = 0.95;
 const PLATE_EDGE_SHARE = 0.85;
 const MIN_GLYPH_SHARE = 0.03;
+const MIN_PEAK_ALPHA = 8;
 const CONTRAST_LOW = 28;
 const CONTRAST_HIGH = 110;
 
@@ -34,12 +35,13 @@ export default function extractMaskAlpha(
 	if (!shape) return null;
 
 	const plateAt = alphaOnly ? null : findPlate(data, width, shape);
-	let alpha = plateAt ? cutOutPlate(data, width, plateAt) : copyAlpha(data);
-	if (plateAt && countVisible(alpha) < shape.count * MIN_GLYPH_SHARE) {
+	let alpha = plateAt ? cutOutPlate(data, width, plateAt) : null;
+	if (alpha) stretchAlpha(alpha);
+	if (!alpha || countVisible(alpha) < shape.count * MIN_GLYPH_SHARE) {
 		alpha = copyAlpha(data);
+		stretchAlpha(alpha);
 	}
 
-	stretchAlpha(alpha);
 	const bounds = findBounds(
 		width,
 		height,
@@ -233,7 +235,7 @@ function stretchAlpha(alpha) {
 	for (const value of alpha) {
 		if (value > max) max = value;
 	}
-	if (!max || max === 255) return;
+	if (max < MIN_PEAK_ALPHA || max === 255) return;
 
 	const scale = 255 / max;
 	for (let index = 0; index < alpha.length; index++) {
