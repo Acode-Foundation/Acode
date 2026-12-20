@@ -1,9 +1,12 @@
 #include <linux/limits.h>
+#include <fcntl.h>       /* AT_EMPTY_PATH, */
+#include <string.h>      /* strcpy(3), */
 #include <sys/types.h>   /* uid_t, gid_t, get*id(2), */
 #include <unistd.h>	  /* get*id(2),  */
 #include <assert.h>	  /* assert(3), */
 
 #include "tracee/mem.h"
+#include "path/path.h"
 #include "syscall/syscall.h"
 #include "syscall/sysnum.h"
 #include "syscall/seccomp.h"
@@ -11,11 +14,61 @@
 #include "extension/fake_id0/helper_functions.h"
 #include "tracee/statx.h"
 
+/**
+ * Report the files the current user owns as owned by the user @config
+ * pretends to be, in the 'stat' structure at @address in the memory
+ * of @tracee.  Errors are not fatal here.
+ */
+void override_stat_owner(Tracee *tracee, const Config *config, word_t address)
+{
+	off_t uid_offset = offsetof_stat_uid(tracee);
+	off_t gid_offset = offsetof_stat_gid(tracee);
+	uint32_t ids[2];
+	bool override_uid;
+	bool override_gid;
+
+	/* Sanity checks.  */
+	assert(__builtin_types_compatible_p(uid_t, uint32_t));
+	assert(__builtin_types_compatible_p(gid_t, uint32_t));
+
+	/* Get the uid & gid values from the 'stat' structure, with a
+	 * single access when they are adjacent, as in the structures of
+	 * all the supported ABIs.  */
+	if (gid_offset == uid_offset + (off_t) sizeof(uint32_t)) {
+		if (read_data(tracee, ids, address + uid_offset, sizeof(ids)) < 0)
+			ids[0] = ids[1] = 0; /* Not fatal.  */
+	}
+	else {
+		ids[0] = peek_uint32(tracee, address + uid_offset);
+		if (errno != 0)
+			ids[0] = 0; /* Not fatal.  */
+
+		ids[1] = peek_uint32(tracee, address + gid_offset);
+		if (errno != 0)
+			ids[1] = 0; /* Not fatal.  */
+	}
+
+	/* Override only if the file is owned by the current user.  */
+	override_uid = (ids[0] == get_host_uid());
+	override_gid = (ids[1] == get_host_gid());
+
+	if (   override_uid && override_gid
+	    && gid_offset == uid_offset + (off_t) sizeof(uint32_t)) {
+		ids[0] = config->suid;
+		ids[1] = config->sgid;
+		(void) write_data(tracee, address + uid_offset, ids, sizeof(ids));
+		return;
+	}
+
+	if (override_uid)
+		poke_uint32(tracee, address + uid_offset, config->suid);
+
+	if (override_gid)
+		poke_uint32(tracee, address + gid_offset, config->sgid);
+}
+
 #ifndef USERLAND
 int handle_stat_exit_end(Tracee *tracee, Config *config, Reg stat_sysarg) {
-	word_t address;
-	uid_t uid;
-	gid_t gid;
 	word_t result;
 
 	/* Override only if it succeed.  */
@@ -23,28 +76,7 @@ int handle_stat_exit_end(Tracee *tracee, Config *config, Reg stat_sysarg) {
 	if (result != 0)
 		return 0;
 
-	address = peek_reg(tracee, ORIGINAL, stat_sysarg);
-
-	/* Sanity checks.  */
-	assert(__builtin_types_compatible_p(uid_t, uint32_t));
-	assert(__builtin_types_compatible_p(gid_t, uint32_t));
-
-	/* Get the uid & gid values from the 'stat' structure.  */
-	uid = peek_uint32(tracee, address + offsetof_stat_uid(tracee));
-	if (errno != 0)
-		uid = 0; /* Not fatal.  */
-
-	gid = peek_uint32(tracee, address + offsetof_stat_gid(tracee));
-	if (errno != 0)
-		gid = 0; /* Not fatal.  */
-
-	/* Override only if the file is owned by the current user.
-	 * Errors are not fatal here.  */
-	if (uid == getuid())
-		poke_uint32(tracee, address + offsetof_stat_uid(tracee), config->suid);
-
-	if (gid == getgid())
-		poke_uint32(tracee, address + offsetof_stat_gid(tracee), config->sgid);
+	override_stat_owner(tracee, config, peek_reg(tracee, ORIGINAL, stat_sysarg));
 
 	return 0;
 }
@@ -74,7 +106,6 @@ int handle_stat_enter_end(Tracee *tracee, Reg fd_sysarg) {
 
 int handle_stat_exit_end(Tracee *tracee, Config *config, word_t sysnum) {
 	int status = 0;
-	word_t address;
 	Reg sysarg;
 	uid_t uid;
 	gid_t gid;
@@ -96,6 +127,18 @@ int handle_stat_exit_end(Tracee *tracee, Config *config, word_t sysnum) {
 		status = read_sysarg_path(tracee, path, SYSARG_2, MODIFIED);
 	else 
 		status = read_sysarg_path(tracee, path, SYSARG_1, MODIFIED);
+
+	/* fstatat(fd, "", buf, AT_EMPTY_PATH) stats the descriptor itself: use
+	 * the path of the file it is open on if that is in the guestfs. Other
+	 * descriptors (pipes, sockets, ...) keep the empty path, which gets the
+	 * uid/gid mapping below.  */
+	if((sysnum == PR_fstatat64 || sysnum == PR_newfstatat) && status == 0 && path[0] == '\0'
+	   && (peek_reg(tracee, MODIFIED, SYSARG_4) & AT_EMPTY_PATH) != 0) {
+		char fd_path[PATH_MAX];
+
+		if(get_fd_path(tracee, fd_path, SYSARG_1, MODIFIED) == 0)
+			strcpy(path, fd_path);
+	}
 
 	if(status < 0) 
 		return status;
@@ -130,45 +173,45 @@ int handle_stat_exit_end(Tracee *tracee, Config *config, word_t sysnum) {
 		}
 	}
 
-	address = peek_reg(tracee, ORIGINAL, sysarg);
+	override_stat_owner(tracee, config, peek_reg(tracee, ORIGINAL, sysarg));
 
-	/* Sanity checks.  */
-	assert(__builtin_types_compatible_p(uid_t, uint32_t));
-	assert(__builtin_types_compatible_p(gid_t, uint32_t));
-
-	/* Get the uid & gid values from the 'stat' structure.  */
-	uid = peek_uint32(tracee, address + offsetof_stat_uid(tracee));
-	if (errno != 0) 
-		uid = 0; /* Not fatal.  */
-	
-	gid = peek_uint32(tracee, address + offsetof_stat_gid(tracee));
-	if (errno != 0) 
-		gid = 0; /* Not fatal.  */
-	
-	/* Override only if the file is owned by the current user.
-	 * Errors are not fatal here.  */
-	if (uid == getuid()) 
-		poke_uint32(tracee, address + offsetof_stat_uid(tracee), config->suid);
-	
-	if (gid == getgid()) 
-		poke_uint32(tracee, address + offsetof_stat_gid(tracee), config->sgid);
-	
 	return 0;
 }
 #endif /* ifdef USERLAND */
 
 int fake_id0_handle_statx_syscall(Tracee *tracee, Config *config, uintptr_t statx_state_raw) {
-	(void) tracee;
-	// TODO: USERLAND
 	struct statx_syscall_state *state = (struct statx_syscall_state *) statx_state_raw;
+#ifdef USERLAND
+	char meta_path[PATH_MAX];
+	mode_t mode;
+	uid_t uid;
+	gid_t gid;
+
+	/* Report what the meta file says, as stat(2) does.  */
+	if (belongs_to_guestfs(tracee, state->host_path)
+	    && get_meta_path(state->host_path, meta_path) == 0
+	    && path_exists(meta_path) == 0) {
+		read_meta_file(meta_path, &mode, &uid, &gid, config);
+		if (state->statx_buf.stx_mask & STATX_MODE)
+			state->statx_buf.stx_mode = mode | (state->statx_buf.stx_mode & (S_IFMT | 07000));
+		if (state->statx_buf.stx_mask & STATX_UID)
+			state->statx_buf.stx_uid = uid;
+		if (state->statx_buf.stx_mask & STATX_GID)
+			state->statx_buf.stx_gid = gid;
+		state->updated_stats = true;
+		return 0;
+	}
+#else
+	(void) tracee;
+#endif
 	if (state->statx_buf.stx_mask & STATX_UID) {
-		if (state->statx_buf.stx_uid == getuid()) {
+		if (state->statx_buf.stx_uid == get_host_uid()) {
 			state->statx_buf.stx_uid = config->suid;
 			state->updated_stats = true;
 		}
 	}
 	if (state->statx_buf.stx_mask & STATX_GID) {
-		if (state->statx_buf.stx_gid == getuid()) {
+		if (state->statx_buf.stx_gid == get_host_gid()) {
 			state->statx_buf.stx_gid = config->sgid;
 			state->updated_stats = true;
 		}

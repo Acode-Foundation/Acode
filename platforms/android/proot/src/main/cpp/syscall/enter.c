@@ -28,6 +28,8 @@
 #include <unistd.h>      /* close(2), */
 #include <limits.h>      /* PATH_MAX, */
 #include <string.h>      /* strcpy */
+#include <stdlib.h>      /* realpath(3), */
+#include <sys/stat.h>    /* stat(2), */
 #include <stdbool.h>     /* bool */
 #include <stdint.h>      /* uint32_t */
 #include <sys/prctl.h>   /* PR_SET_DUMPABLE */
@@ -44,7 +46,9 @@
 #include <netinet/in.h>  /* struct sockaddr_in / sockaddr_in6 */
 #include <netpacket/packet.h> /* struct sockaddr_ll (AF_PACKET) */
 #include <sys/ioctl.h>   /* ioctl(2): SIOCGIFMTU / SIOCGIFHWADDR */
+#include <sys/resource.h> /* RLIMIT_STACK, */
 #include <sys/time.h>    /* struct timeval, for SO_RCVTIMEO */
+#include "syscall/netlink_fds.h"
 
 /* ABI-stable rtnetlink constants we synthesise for the loopback reply.
  * Defined locally so we needn't pull in <linux/if.h> / <linux/if_arp.h>,
@@ -76,7 +80,6 @@
 #include "path/path.h"
 #include "path/canon.h"
 #include "path/binding.h"
-#include "path/temp.h"
 #include "arch.h"
 
 /* Older kernel headers may lack these. */
@@ -87,9 +90,68 @@
 #define CLONE_NEWCGROUP 0x02000000
 #endif
 
+#ifndef OPEN_TREE_CLONE
+#define OPEN_TREE_CLONE 1
+#endif
+
 #define CLONE_NS_MASK (CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWIPC | \
 		       CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET | \
 		       CLONE_NEWCGROUP | CLONE_NEWTIME)
+
+/**
+ * Force PRoot to intercept the exit stage of the fork-family syscall
+ * the @tracee is entering, i.e. restart it with PTRACE_SYSCALL rather
+ * than the seccomp PTRACE_CONT fast path.
+ *
+ * A plain syscall restarted with PTRACE_CONT after its
+ * PTRACE_EVENT_SECCOMP stop simply runs to completion, so PRoot
+ * normally takes that shortcut for syscalls it doesn't need the exit
+ * of.  But on some kernels (seen on aarch64 4.14 openela) a *forking*
+ * syscall restarted that way never runs: the kernel keeps re-reporting
+ * its seccomp entry stop instead of executing it and delivering
+ * PTRACE_EVENT_FORK/CLONE, so the tracee spins forever entering
+ * clone(2) and no child is ever created.  Restarting it with
+ * PTRACE_SYSCALL (as the exit-intercepted syscalls that do work on
+ * that kernel are) lets it proceed; asking for the exit stage keeps the
+ * event loop synchronised (the parent's clone(2) still reports a
+ * sysexit after PTRACE_EVENT_FORK).  Harmless on kernels where the
+ * fast path already worked: it only adds one ptrace stop per fork.
+ */
+static void force_fork_sysexit(Tracee *tracee)
+{
+	tracee->sysexit_pending = true;
+	tracee->restart_how = PTRACE_SYSCALL;
+}
+
+/**
+ * Force PRoot to intercept the exit stage of the syscall the @tracee
+ * is entering, whose arguments now point to data PRoot pushed below
+ * its stack pointer.  On the seccomp PTRACE_CONT fast path, the stack
+ * pointer is given back before the syscall runs: a signal handler
+ * that interrupts a blocking syscall then overwrites these data, and
+ * the syscall is restarted with arguments that point to garbage.  The
+ * exit stage keeps the stack pointer lowered until the syscall is
+ * over and restores the original arguments, so a restarted syscall
+ * is translated anew.
+ */
+static void keep_pushed_args(Tracee *tracee)
+{
+	tracee->sysexit_pending = true;
+	tracee->restart_how = PTRACE_SYSCALL;
+}
+
+/**
+ * Force PRoot to intercept the exit stage of the syscall the @tracee
+ * is entering, which is filtered without FILTER_SYSEXIT because its
+ * exit stage only has work to do for some of its arguments: each
+ * ptrace stop is expensive, and asking the kernel for one that turns
+ * out useless doubles the cost of the syscall.
+ */
+static void request_sysexit(Tracee *tracee)
+{
+	tracee->sysexit_pending = true;
+	tracee->restart_how = PTRACE_SYSCALL;
+}
 
 /**
  * Translate @path and put the result in the @tracee's memory address
@@ -116,6 +178,82 @@ static int translate_path2(Tracee *tracee, int dir_fd, char path[PATH_MAX], Reg 
 }
 
 /**
+ * Translate @path without touching its final component.  This is needed for
+ * creation-style destination arguments such as link(2)'s newpath: the final
+ * name must be looked up by the kernel as part of the operation, and probing
+ * it from PRoot first can perturb old Android kernels/filesystems.
+ */
+static int translate_path2_parent(Tracee *tracee, int dir_fd, char path[PATH_MAX], Reg reg)
+{
+	char parent[PATH_MAX];
+	char translated_parent[PATH_MAX];
+	char translated_path[PATH_MAX];
+	char *last_slash;
+	char *leaf;
+	size_t length;
+	int status;
+
+	/* Special case where the argument was NULL. */
+	if (path[0] == '\0')
+		return 0;
+
+	length = strlen(path);
+	if (path[length - 1] == '/')
+		return translate_path2(tracee, dir_fd, path, reg, SYMLINK);
+
+	last_slash = strrchr(path, '/');
+	if (last_slash == NULL) {
+		strcpy(parent, ".");
+		leaf = path;
+	}
+	else if (last_slash == path) {
+		strcpy(parent, "/");
+		leaf = last_slash + 1;
+	}
+	else {
+		size_t parent_length = last_slash - path;
+
+		if (parent_length >= sizeof(parent))
+			return -ENAMETOOLONG;
+		memcpy(parent, path, parent_length);
+		parent[parent_length] = '\0';
+		leaf = last_slash + 1;
+	}
+
+	if (leaf[0] == '\0' || strcmp(leaf, ".") == 0 || strcmp(leaf, "..") == 0)
+		return translate_path2(tracee, dir_fd, path, reg, SYMLINK);
+
+	status = translate_path(tracee, translated_parent, dir_fd, parent, true);
+	if (status < 0)
+		return status;
+
+	status = join_paths(2, translated_path, translated_parent, leaf);
+	if (status < 0)
+		return status;
+
+	return set_sysarg_path(tracee, translated_path, reg);
+}
+
+/**
+ * With AT_EMPTY_PATH in @flags, an empty @path makes the kernel act on
+ * @dir_fd itself, that is on the current working directory when
+ * @dir_fd is AT_FDCWD.  The tracee's actual cwd is still the host
+ * directory PRoot was launched from (the guest one is only emulated),
+ * so replace @path with "." in that case: it is then translated
+ * against the guest cwd like any other relative path.  A NULL pointer,
+ * which get_sysarg_path() also reports as an empty @path, is left as
+ * is for the kernel to reject.
+ */
+static void empty_path_at_cwd(const Tracee *tracee, int dir_fd, char path[PATH_MAX], Reg reg, word_t flags)
+{
+	if (   path[0] == '\0'
+	    && dir_fd == AT_FDCWD
+	    && (flags & AT_EMPTY_PATH) != 0
+	    && peek_reg(tracee, CURRENT, reg) != 0)
+		strcpy(path, ".");
+}
+
+/**
  * A helper, see the comment of the function above.
  */
 static int translate_sysarg(Tracee *tracee, Reg reg, Type type)
@@ -131,40 +269,275 @@ static int translate_sysarg(Tracee *tracee, Reg reg, Type type)
 	return translate_path2(tracee, AT_FDCWD, old_path, reg, type);
 }
 
+/* Whether the guest made a bind mount, see translate_unlinked_path().  */
+static bool bind_mount_emulated = false;
+
 /**
- * Canonicalize @user_path as a guest path, relative to the @tracee's
- * cwd when @user_path is relative.  Stores the result in @guest_path
- * with any trailing "/" or "/." stripped, so it can be used as a
- * binding key.  Returns 0 on success, -errno otherwise.
+ * Translate the path @reg of unlink(2) or unlinkat(2), relative to
+ * @dir_fd, as translate_path2() does.  If @keep is true, the host and
+ * the guest paths of the file to remove may be copied in @host_path
+ * and @guest_path, for keep_bound_file(); @guest_path is left as is,
+ * or emptied, otherwise.  This function returns -errno if an error
+ * occured, otherwise 0.
  */
-static int guest_canonicalize(Tracee *tracee, const char *user_path,
-			      char guest_path[PATH_MAX])
+static int translate_unlinked_path(Tracee *tracee, int dir_fd, Reg reg, bool keep,
+				   char host_path[PATH_MAX], char guest_path[PATH_MAX])
 {
+	char user_path[PATH_MAX];
 	int status;
 
-	if (user_path[0] == '/')
-		strcpy(guest_path, "/");
-	else {
-		status = getcwd2(tracee, guest_path);
-		if (status < 0)
-			return status;
-	}
-
-	status = canonicalize(tracee, user_path, true, guest_path, 0);
+	status = get_sysarg_path(tracee, user_path, reg);
 	if (status < 0)
 		return status;
 
-	chop_finality(guest_path);
+	/* Bind mounts are rare, unlinks are not: look for a binding
+	 * to the file only once the guest made one.  The bindings of
+	 * the command line are left out until then.  */
+	if (!keep || !bind_mount_emulated || user_path[0] == '\0')
+		return translate_path2(tracee, dir_fd, user_path, reg, SYMLINK);
+
+	status = translate_path_guest(tracee, host_path, guest_path, dir_fd, user_path, false);
+	if (status < 0)
+		goto error;
+
+	status = set_sysarg_path(tracee, host_path, reg);
+	if (status < 0)
+		goto error;
+
 	return 0;
+
+error:
+	host_path[0] = '\0';
+	guest_path[0] = '\0';
+	return status;
+}
+
+/**
+ * Dereference @guest_path, a canonicalized guest path, if it names a
+ * descriptor, that is "/proc/<PID>/fd/<FD>": canonicalize() keeps such
+ * a link as is when it's the final component (see readlink_proc()),
+ * but mount(2) acts on the file it refers to, as does a descriptor
+ * opened through it.  The guest path of this file is then copied in
+ * @guest_path, and its host path in @host_path unless this latter is
+ * NULL.  Since version 0.12, bubblewrap mounts through these links
+ * rather than through paths.  This function returns -errno if an error
+ * occured, 1 if @guest_path was a descriptor, otherwise 0.
+ */
+static int deref_fd_link(Tracee *tracee, char guest_path[PATH_MAX], char host_path[PATH_MAX])
+{
+	char link_path[PATH_MAX];
+	char referee[PATH_MAX];
+	ssize_t length;
+	int fd_pid;
+	int fd_number;
+	char extra;
+	int status;
+
+	if (sscanf(guest_path, "/proc/%d/fd/%d%c", &fd_pid, &fd_number, &extra) != 2)
+		return 0;
+
+	strcpy(link_path, guest_path);
+	status = substitute_binding(tracee, GUEST, link_path);
+	if (status < 0)
+		return status;
+
+	length = readlink(link_path, referee, sizeof(referee) - 1);
+	if (length < 0)
+		return -errno;
+	referee[length] = '\0';
+
+	/* Pipes, sockets, ... don't belong to the file-system.  */
+	if (referee[0] != '/')
+		return -ENOTDIR;
+
+	if (host_path != NULL)
+		strcpy(host_path, referee);
+
+	/* The descriptor may have been opened through another guest
+	 * path than the one detranslation picks, see
+	 * remember_fd_path().  */
+	status = detranslate_path(tracee, referee, link_path);
+	if (status < 0)
+		return status;
+	strcpy(guest_path, referee);
+
+	return 1;
+}
+
+/**
+ * Whether the final component of the path that open(2)-like syscalls
+ * open with @flags is dereferenced when it's a symbolic link.
+ */
+static bool open_derefs_final(word_t flags)
+{
+	return (   (flags & O_NOFOLLOW) == 0
+		&& ((flags & O_EXCL) == 0 || (flags & O_CREAT) == 0));
+}
+
+/**
+ * Translate @path for the open(2)-like syscall the @tracee is entering
+ * with the open flags @flags, as translate_path2() does.  When
+ * @remember is true, the descriptor it returns is remembered along
+ * with the guest path it was opened through, at the exit stage (see
+ * remember_fd_path()).  This function returns -errno if an error
+ * occured, otherwise 0.
+ */
+static int translate_open_path(Tracee *tracee, int dir_fd, char path[PATH_MAX],
+			       Reg reg, word_t flags, bool remember)
+{
+	char host_path[PATH_MAX];
+	char guest_path[PATH_MAX];
+	int status;
+
+	TALLOC_FREE(tracee->opened_guest_path);
+
+	if (!remember)
+		return translate_path2(tracee, dir_fd, path, reg,
+				       open_derefs_final(flags) ? REGULAR : SYMLINK);
+
+	/* Special case where the argument was NULL. */
+	if (path[0] == '\0')
+		return 0;
+
+	status = translate_path_guest(tracee, host_path, guest_path, dir_fd, path,
+				      open_derefs_final(flags));
+	if (status < 0)
+		return status;
+
+	status = set_sysarg_path(tracee, host_path, reg);
+	if (status < 0)
+		return status;
+
+	/* Not remembering a descriptor is harmless.  */
+	if (guest_path[0] == '\0')
+		return 0;
+
+	/* Opened through "/proc/self/fd/<FD>", it refers to the same
+	 * file as the descriptor <FD>.  */
+	if (deref_fd_link(tracee, guest_path, NULL) < 0)
+		return 0;
+
+	tracee->opened_guest_path = talloc_strdup(tracee, guest_path);
+	if (tracee->opened_guest_path == NULL)
+		return 0;
+
+	/* The descriptor is only known at the exit stage.  */
+	tracee->sysexit_pending = true;
+	tracee->restart_how = PTRACE_SYSCALL;
+	return 0;
+}
+
+/**
+ * Resolve the path of the openat2(2) the @tracee is making, with the
+ * open flags @flags, as RESOLVE_IN_ROOT in @resolve asks: in the
+ * directory its descriptor argument refers to, as if it were the root
+ * directory.  The kernel can't scope the resolution itself since PRoot
+ * translates paths into absolute host paths, so the path argument is
+ * replaced with the absolute guest path it resolves to, which is then
+ * translated like any other.  Safe to call from both the normal
+ * sysenter path and the SIGSYS handler.  This function returns -errno
+ * if an error occured, otherwise 0.
+ */
+int resolve_openat2_in_root(Tracee *tracee, word_t flags, word_t resolve)
+{
+	char user_path[PATH_MAX];
+	char guest_path[PATH_MAX];
+	char root[PATH_MAX];
+	int dir_fd;
+	int status;
+
+	if ((resolve & RESOLVE_IN_ROOT) == 0)
+		return 0;
+
+	status = get_sysarg_path(tracee, user_path, SYSARG_2);
+	if (status < 0)
+		return status;
+
+	/* Let the kernel reject an empty path.  */
+	if (user_path[0] == '\0')
+		return 0;
+
+	dir_fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
+	if (dir_fd == AT_FDCWD)
+		status = getcwd2(tracee, root);
+	else
+		status = get_fd_guest_path(tracee, dir_fd, root);
+	if (status < 0)
+		return status;
+
+	status = canonicalize_in_root(tracee, root, user_path, open_derefs_final(flags),
+				      guest_path);
+
+	/* As the kernel, RESOLVE_NO_MAGICLINKS is checked first.  */
+	if (status == -EXDEV && (resolve & RESOLVE_NO_MAGICLINKS) != 0)
+		status = -ELOOP;
+	if (status < 0)
+		return status;
+
+	return set_sysarg_path(tracee, guest_path, SYSARG_2);
+}
+
+/**
+ * Copy in @guest_path the canonicalization of @user_path, the target
+ * of mount(2)-like syscalls, dereferenced if it names a descriptor (see
+ * deref_fd_link()).  This function returns -errno if an error
+ * occured, otherwise 0.
+ */
+static int canonicalize_mount_target(Tracee *tracee, const char *user_path,
+				     char guest_path[PATH_MAX])
+{
+	int status;
+
+	status = guest_canonicalize(tracee, user_path, guest_path);
+	if (status < 0)
+		return status;
+
+	status = deref_fd_link(tracee, guest_path, NULL);
+	if (status < 0)
+		return status;
+
+	return 0;
+}
+
+/**
+ * Remember where the working directory of @tracee is on the host if
+ * the mount about to be emulated at @guest_path covers it, see
+ * "covered_cwd" in FileSystemNameSpace.  bubblewrap mounts a tmpfs
+ * on "/tmp", then asks for the working directory, to go back there
+ * from inside the sandbox if it can; started from below "/tmp", it
+ * got none.
+ */
+static void cover_cwd(Tracee *tracee, const char *guest_path)
+{
+	FileSystemNameSpace *fs = tracee->fs;
+	char host_path[PATH_MAX];
+	Comparison comparison;
+	struct stat statl;
+
+	if (fs->covered_cwd != NULL)
+		return;
+
+	comparison = compare_paths(guest_path, fs->cwd);
+	if (comparison != PATHS_ARE_EQUAL && comparison != PATH1_IS_PREFIX)
+		return;
+
+	if (   translate_path(tracee, host_path, AT_FDCWD, ".", false) < 0
+	    || lstat(host_path, &statl) < 0
+	    || !S_ISDIR(statl.st_mode))
+		return;
+
+	fs->covered_cwd = talloc_strdup(fs, host_path);
 }
 
 /**
  * Emulate mount(@src_user, @target_user, @fstype, @flags) by adding a
  * PRoot binding from a host directory to the canonicalized target.
- * Bind mounts use the translated source; "proc"/"sysfs" use the
- * matching host file-system; "tmpfs"/"devpts"/"devtmpfs" get a fresh
- * empty directory.  Any other case is silently ignored: the caller
- * will still see the syscall succeed (we always void it).
+ * Bind mounts use the translated source; "proc"/"sysfs"/"devtmpfs"/
+ * "devpts" use the matching host file-system; "tmpfs" gets a fresh
+ * empty directory (see insort_tmpfs_binding()).  The source and the
+ * target may be descriptors, see deref_fd_link().  Any other case is
+ * silently ignored: the caller will still see the syscall succeed (we
+ * always void it).
  */
 static void emulate_mount(Tracee *tracee, const char *src_user,
 			  const char *target_user, const char *fstype,
@@ -172,13 +545,22 @@ static void emulate_mount(Tracee *tracee, const char *src_user,
 {
 	char host_path[PATH_MAX];
 	char guest_path[PATH_MAX];
-	const char *tmpdir;
+	bool tmpfs = false;
+	int status;
 
 	if ((flags & MS_REMOUNT) != 0)
 		return;
 
 	if ((flags & MS_BIND) != 0) {
-		if (translate_path(tracee, host_path, AT_FDCWD, src_user, true) < 0)
+		if (guest_canonicalize(tracee, src_user, guest_path) < 0)
+			return;
+
+		status = deref_fd_link(tracee, guest_path, host_path);
+		if (status < 0)
+			return;
+
+		if (   status == 0
+		    && translate_path(tracee, host_path, AT_FDCWD, src_user, true) < 0)
 			return;
 	}
 	else if (strcmp(fstype, "proc") == 0)
@@ -189,22 +571,26 @@ static void emulate_mount(Tracee *tracee, const char *src_user,
 		strcpy(host_path, "/dev");
 	else if (strcmp(fstype, "devpts") == 0)
 		strcpy(host_path, "/dev/pts");
-	else if (strcmp(fstype, "tmpfs") == 0) {
-		tmpdir = create_temp_directory(tracee->fs, "proot-tmpfs-");
-		if (tmpdir == NULL)
-			return;
-		strncpy(host_path, tmpdir, PATH_MAX - 1);
-		host_path[PATH_MAX - 1] = '\0';
-	}
+	else if (strcmp(fstype, "tmpfs") == 0)
+		tmpfs = true;
 	else
 		return;
 
-	chop_finality(host_path);
-
-	if (guest_canonicalize(tracee, target_user, guest_path) < 0)
+	if (canonicalize_mount_target(tracee, target_user, guest_path) < 0)
 		return;
 
-	(void) insort_binding3(tracee, tracee->fs, host_path, guest_path);
+	cover_cwd(tracee, guest_path);
+
+	if (tmpfs) {
+		(void) insort_tmpfs_binding(tracee, tracee->fs, guest_path);
+		return;
+	}
+
+	chop_finality(host_path);
+
+	if (insort_binding3(tracee, tracee->fs, host_path, guest_path) != NULL
+	    && (flags & MS_BIND) != 0)
+		bind_mount_emulated = true;
 }
 
 /**
@@ -212,7 +598,9 @@ static void emulate_mount(Tracee *tracee, const char *src_user,
  * tracee's root binding to point at @new_root_user (translated to
  * host) and re-exposing the previous root at @put_old_user, so that
  * sandbox helpers like bubblewrap can keep accessing the prior
- * file-system through the agreed "oldroot" path.
+ * file-system through the agreed "oldroot" path.  The binding of the
+ * new root itself, if any, moves to "/", as the working directory of
+ * @tracee does when it lies in the new root.
  */
 static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
 			       const char *put_old_user)
@@ -227,6 +615,7 @@ static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
 	size_t put_old_len = 0;
 	char put_old_after[PATH_MAX];
 	bool have_put_old = false;
+	Comparison comparison;
 	size_t count = 0;
 	size_t i;
 	Binding *iter;
@@ -246,6 +635,7 @@ static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
 		strcpy(put_old_guest, new_root_guest);
 	if (canonicalize(tracee, put_old_user, true, put_old_guest, 0) < 0)
 		return;
+	chop_finality(put_old_guest);
 
 	root_binding = get_binding(tracee, GUEST, "/");
 	if (root_binding == NULL)
@@ -257,8 +647,8 @@ static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
 
 	/* Work out where the previous root becomes reachable: put_old as a
 	 * path under the *new* root, e.g. "/oldroot".  The pivot_root(".",
-	 * ".") trick used to detach the old root leaves new_root == put_old,
-	 * in which case there is nowhere to expose it. */
+	 * ".") trick used to detach the old root leaves new_root == put_old:
+	 * the kernel stacks the old root over the new one then, see below. */
 	if (   new_root_len > 0
 	    && strncmp(put_old_guest, new_root_guest, new_root_len) == 0
 	    && (   put_old_guest[new_root_len] == '/'
@@ -274,7 +664,9 @@ static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
 
 	/* Snapshot the current bindings before mutating the lists: the loop
 	 * below both inserts (rebased / re-exposed) and removes bindings, so
-	 * walking the live list would be unsafe. */
+	 * walking the live list would be unsafe.  The snapshot holds them
+	 * too: inserting a binding frees the one it replaces (same guest
+	 * path), which may be further in the snapshot. */
 	for (iter = CIRCLEQ_FIRST(tracee->fs->bindings.guest);
 	     iter != (void *) tracee->fs->bindings.guest;
 	     iter = CIRCLEQ_NEXT(iter, link.guest))
@@ -286,16 +678,60 @@ static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
 	i = 0;
 	for (iter = CIRCLEQ_FIRST(tracee->fs->bindings.guest);
 	     iter != (void *) tracee->fs->bindings.guest && i < count;
-	     iter = CIRCLEQ_NEXT(iter, link.guest))
+	     iter = CIRCLEQ_NEXT(iter, link.guest)) {
+		if (hold_binding(snapshot, iter) < 0) {
+			while (i > 0)
+				release_binding(snapshot, snapshot[--i]);
+			talloc_free(snapshot);
+			return;
+		}
 		snapshot[i++] = iter;
+	}
 
 	/* Switch the root over to new_root and expose the previous root at
 	 * put_old, so the tracee can still reach it (bubblewrap accesses
 	 * everything via "/oldroot" right after the pivot). */
-	remove_binding_from_all_lists(tracee, root_binding);
+	free_binding(tracee, root_binding);
 	(void) insort_binding3(tracee, tracee->fs, new_root_host, "/");
 	if (have_put_old)
 		(void) insort_binding3(tracee, tracee->fs, old_root_host, put_old_after);
+	else if (   compare_paths(put_old_guest, new_root_guest) == PATHS_ARE_EQUAL
+		 && compare_paths(new_root_host, old_root_host) != PATHS_ARE_EQUAL) {
+		/* The old root is stacked over the new one: the guest
+		 * can't reach it by path anymore, but through the
+		 * descriptors it opened there before, as bubblewrap, runc
+		 * and LXC do to unmount it then:
+		 *
+		 *     oldroot = open("/", O_DIRECTORY);
+		 *     chdir(new_root);
+		 *     pivot_root(".", ".");
+		 *     fchdir(oldroot);
+		 *     umount2(".", MNT_DETACH);
+		 *     chdir("/");
+		 *
+		 * The kernel tells the paths in the old root from "/"
+		 * then.  It stays until the guest unmounts "/" (see
+		 * emulate_umount()).  Pivoting into the current root
+		 * leaves it as is, the kernel refuses that (EBUSY).  */
+		free_host_only_bindings(tracee);
+		(void) insort_host_only_binding(tracee, tracee->fs, old_root_host, "/");
+	}
+
+	/* The working directory moves along with the new root.  */
+	comparison = compare_paths(new_root_guest, tracee->fs->cwd);
+	if (   new_root_len > 1
+	    && (comparison == PATHS_ARE_EQUAL || comparison == PATH1_IS_PREFIX)) {
+		const char *rebased = tracee->fs->cwd + new_root_len;
+		char *cwd;
+
+		cwd = talloc_strdup(tracee->fs, rebased[0] != '\0' ? rebased : "/");
+		if (cwd != NULL) {
+			talloc_set_name_const(cwd, "$cwd");
+			TALLOC_FREE(tracee->fs->cwd);
+			TALLOC_FREE(tracee->fs->covered_cwd);
+			tracee->fs->cwd = cwd;
+		}
+	}
 
 	for (i = 0; i < count; i++) {
 		Binding *b = snapshot[i];
@@ -305,6 +741,15 @@ static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
 			continue;
 
 		blen = strlen(b->guest.path);
+
+		/* The binding of the new root itself is now the root
+		 * binding: as the kernel moves the new root mount to "/",
+		 * nothing is mounted at its former path anymore, nor at
+		 * put_old.  */
+		if (blen == new_root_len && strcmp(b->guest.path, new_root_guest) == 0) {
+			free_binding(tracee, b);
+			continue;
+		}
 
 		/* Bindings that live under the new root move *with* the pivot:
 		 * "/newroot/usr" becomes "/usr".  Without this, the tracee's
@@ -321,7 +766,7 @@ static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
 					       b->guest.path + new_root_len);
 			/* Drop the stale pre-pivot binding so it can't shadow
 			 * the rebased one (e.g. host->guest detranslation). */
-			remove_binding_from_all_lists(tracee, b);
+			free_binding(tracee, b);
 			continue;
 		}
 
@@ -346,6 +791,9 @@ static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
 		}
 	}
 
+	/* The bindings dropped meanwhile are freed now.  */
+	for (i = 0; i < count; i++)
+		release_binding(snapshot, snapshot[i]);
 	talloc_free(snapshot);
 }
 
@@ -353,21 +801,24 @@ static void emulate_pivot_root(Tracee *tracee, const char *new_root_user,
  * Emulate umount(@target_user) by removing the matching binding (if
  * any) so that a subsequent access to @target_user no longer goes
  * through the now-unmounted location.  This is the inverse of
- * emulate_mount().  Bindings put in place at PRoot startup
- * (recommended -R bindings, the rootfs itself) are NOT removed: we
- * only drop runtime bindings whose guest path exactly matches.
+ * emulate_mount().  Only a binding whose guest path is exactly
+ * @target_user is dropped, be it put in place at PRoot startup or by
+ * emulate_mount(), and never the root one.
  */
 static void emulate_umount(Tracee *tracee, const char *target_user)
 {
 	char guest_path[PATH_MAX];
 	Binding *binding;
 
-	if (guest_canonicalize(tracee, target_user, guest_path) < 0)
+	if (canonicalize_mount_target(tracee, target_user, guest_path) < 0)
 		return;
 
-	/* Never drop the root binding.  */
-	if (strcmp(guest_path, "/") == 0)
+	/* Never drop the root binding, but the old root pivot_root(".",
+	 * ".") stacked over it (see emulate_pivot_root()).  */
+	if (strcmp(guest_path, "/") == 0) {
+		free_host_only_bindings(tracee);
 		return;
+	}
 
 	binding = get_binding(tracee, GUEST, guest_path);
 	if (binding == NULL)
@@ -379,7 +830,7 @@ static void emulate_umount(Tracee *tracee, const char *target_user)
 	if (strcmp(binding->guest.path, guest_path) != 0)
 		return;
 
-	remove_binding_from_all_lists(tracee, binding);
+	free_binding(tracee, binding);
 }
 
 /**
@@ -447,30 +898,176 @@ void apply_emulated_pivot_root(Tracee *tracee)
 }
 
 /**
+ * Emulate chroot(2) of the path at @address in the memory of @tracee.
+ * The kernel never makes it: PRoot passes host paths to the kernel,
+ * these would be looked up from the new root then.  The new root
+ * becomes the root binding of a file-system name-space of @tracee's
+ * own, as chroot(2) changes the root of the calling process only.  The
+ * bindings below the new root stay, at their paths from there, the
+ * other ones can't be reached anymore.  When @tracee isn't @permitted
+ * to make chroot(2), the path is checked only, as the kernel does
+ * first, and this function fails with EPERM.  Safe to call from the
+ * exit stage and from the SIGSYS handler.  This function returns
+ * -errno if an error occurred, otherwise 0.
+ */
+int apply_emulated_chroot(Tracee *tracee, word_t address, bool permitted)
+{
+	char new_root_guest[PATH_MAX];
+	char new_root_host[PATH_MAX];
+	char path[PATH_MAX];
+	FileSystemNameSpace *previous;
+	const Binding *binding;
+	struct stat statbuf;
+	size_t length;
+	int status;
+
+	status = read_path(tracee, path, address);
+	if (status < 0)
+		return status;
+
+	/* The kernel rejects an empty path.  */
+	if (path[0] == '\0')
+		return -ENOENT;
+
+	/* Canonicalize the guest path, as the guest paths of the
+	 * bindings are, so that it compares with them (whether it's
+	 * relative, holds "..", or goes through a symbolic link).  */
+	status = guest_canonicalize(tracee, path, new_root_guest);
+	if (status < 0)
+		return status;
+
+	status = translate_path(tracee, path, AT_FDCWD, new_root_guest, true);
+	if (status < 0)
+		return status;
+
+	if (realpath(path, new_root_host) == NULL)
+		return -errno;
+
+	if (stat(new_root_host, &statbuf) < 0)
+		return -errno;
+
+	if (!S_ISDIR(statbuf.st_mode))
+		return -ENOTDIR;
+
+	/* The kernel checks the permission to search the new root
+	 * before the privilege.  */
+	if (!permitted)
+		return access(new_root_host, X_OK) < 0 ? -errno : -EPERM;
+
+	/* Nothing changes when the new root is the current one.  */
+	if (compare_paths(get_root(tracee), new_root_host) == PATHS_ARE_EQUAL)
+		return 0;
+
+	/* The working directory, as a host path.  */
+	status = translate_path(tracee, path, AT_FDCWD, tracee->fs->cwd, true);
+	if (status < 0)
+		return status;
+
+	/* The previous bindings are released last: the new root, or a
+	 * binding below it, may lie in a tmpfs only these hold (see
+	 * insort_tmpfs_binding()), and they are kept on error.  */
+	previous = tracee->fs;
+	tracee->fs = talloc_zero(tracee, FileSystemNameSpace);
+	if (   tracee->fs == NULL
+	    || new_binding(tracee, new_root_host, "/", true) == NULL
+	    || initialize_bindings(tracee) < 0)
+		goto error;
+
+	/* A binding below the new root moves along with it:
+	 * "/new_root/proc" becomes "/proc".  */
+	length = strlen(new_root_guest);
+	for (binding = CIRCLEQ_FIRST(previous->bindings.guest);
+	     binding != (void *) previous->bindings.guest;
+	     binding = CIRCLEQ_NEXT(binding, link.guest)) {
+		if (compare_paths(new_root_guest, binding->guest.path) != PATH1_IS_PREFIX)
+			continue;
+
+		if (insort_binding3(tracee, tracee->fs->bindings.guest, binding->host.path,
+				    binding->guest.path + (length == 1 ? 0 : length)) == NULL)
+			goto error;
+	}
+
+	/* The working directory stays, it's "/" once out of reach.  */
+	status = detranslate_path(tracee, path, NULL);
+	tracee->fs->cwd = talloc_strdup(tracee->fs, status < 0 ? "/" : path);
+	if (tracee->fs->cwd == NULL)
+		goto error;
+	talloc_set_name_const(tracee->fs->cwd, "$cwd");
+
+	talloc_unlink(tracee, previous);
+	return 0;
+
+error:
+	TALLOC_FREE(tracee->fs);
+	tracee->fs = previous;
+	return -ENOMEM;
+}
+
+/**
+ * Emulate unshare(2) with the flags in the @tracee's registers.  PRoot
+ * can't create name-spaces, so the syscall itself is voided, but what
+ * it emulates of them is unshared: a new mount name-space starts with
+ * a copy of the bindings, since sandbox helpers do mount(2) right
+ * after unshare(CLONE_NEWNS) and this must not change what the other
+ * tracees see; a new network name-space gets rtnetlink answers of its
+ * own (see is_netns_netlink_socket()).  Safe to call from both the normal
+ * sysenter path and the SIGSYS handler.  This function returns -errno
+ * if an error occurred, otherwise 0.
+ */
+int apply_emulated_unshare(Tracee *tracee)
+{
+	word_t flags = peek_reg(tracee, CURRENT, SYSARG_1);
+	int status;
+
+	/* As for the kernel, a new mount or user name-space implies
+	 * a file-system name-space (working directory) of its own.  */
+	if ((flags & (CLONE_NEWNS | CLONE_NEWUSER)) != 0)
+		flags |= CLONE_FS;
+
+	if ((flags & CLONE_FS) != 0) {
+		status = unshare_fs(tracee, (flags & CLONE_NEWNS) != 0);
+		if (status < 0)
+			return status;
+	}
+
+	if ((flags & CLONE_NEWNET) != 0)
+		tracee->fake_netns = true;
+
+	return 0;
+}
+
+/**
  * Helpers for emulating AF_NETLINK / NETLINK_ROUTE traffic.  Some
  * environments deny the tracee a real netlink socket (Android's
  * SELinux policy on untrusted_app domains, seccomp filters inherited
  * from a Termux-like launcher, hardened containers, ...); in that
  * case we silently substitute an AF_UNIX/SOCK_DGRAM socket and
  * intercept the netlink-shaped syscalls a tracee might issue on it
- * (bind, sendto / sendmsg, recvfrom / recvmsg, getsockname,
- * getpeername), synthesising responses that match what the request
+ * (bind / connect, sendto / sendmsg, recvfrom / recvmsg, getsockname,
+ * getpeername), directly or through socketcall(2) as 32-bit x86
+ * programs do, synthesising responses that match what the request
  * asked for: NLMSG_ERROR(err=0) for non-dump requests (bubblewrap's
  * loopback_setup RTM_NEWADDR / RTM_NEWLINK) and an empty NLMSG_DONE
  * for NLM_F_DUMP queries (apt / glibc getifaddrs RTM_GETADDR,
  * iproute2 RTM_GETLINK), so callers see a well-formed empty result
- * instead of a zero-byte recvmsg they treat as fatal.
+ * instead of a zero-byte recvmsg they treat as fatal.  Requests
+ * written with write(2) & co. reach a socket of PRoot the substitute
+ * is connected to, see connect_fake_netlink_socket().
  *
  * The substitution only happens when the host kernel actually
- * refuses AF_NETLINK; otherwise the tracee gets a real netlink
- * socket and ordinary users like c-ares (dnf, getaddrinfo, ...)
- * keep working.
+ * refuses AF_NETLINK (or refuses to carry the messages the tracee
+ * needs); otherwise the tracee gets a real netlink socket and
+ * ordinary users like c-ares (dnf, getaddrinfo, ...) keep working.
  */
 
 static bool host_blocks_af_netlink(const Tracee *tracee)
 {
 	enum { PROBE_UNKNOWN, PROBE_ALLOWED, PROBE_BLOCKED };
 	static int cached = PROBE_UNKNOWN;
+	struct {
+		struct nlmsghdr  nlh;
+		struct ifaddrmsg ifa;
+	} request;
 	struct sockaddr_nl snl;
 	const char *blocked_op;
 	int fd;
@@ -500,6 +1097,39 @@ static bool host_blocks_af_netlink(const Tracee *tracee)
 		goto blocked;
 	}
 
+	/* socket() and bind() succeeding doesn't mean the tracee can use
+	 * the socket: LSM policies filter netlink *per message type*.
+	 * Android's SELinux grants untrusted_app "nlmsg_read" on a
+	 * netlink_route_socket but not "nlmsg_write", so every rtnetlink
+	 * message that reconfigures the network is rejected right in
+	 * sendmsg(2) with EACCES -- bubblewrap's loopback_setup() then
+	 * dies with "loopback: Failed RTM_NEWADDR: Permission denied"
+	 * although it just created and bound the socket successfully.
+	 * Probe a write too, otherwise such hosts are wrongly classified
+	 * as "AF_NETLINK works" and the tracee is left to fail later.
+	 *
+	 * The probe message can't reconfigure anything: rtnetlink has no
+	 * handler for RTM_NEWADDR in the AF_UNSPEC family (-EOPNOTSUPP)
+	 * and refuses senders without CAP_NET_ADMIN even earlier
+	 * (-EPERM).  Both of those are reported asynchronously, as a
+	 * netlink reply we never read, so only a send(2) that fails
+	 * outright means the message was denied passage to the kernel. */
+	memset(&request, 0, sizeof(request));
+	request.nlh.nlmsg_len   = NLMSG_LENGTH(sizeof(request.ifa));
+	request.nlh.nlmsg_type  = RTM_NEWADDR;
+	request.nlh.nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK;
+	request.nlh.nlmsg_seq   = 1;
+	request.ifa.ifa_family  = AF_UNSPEC;
+
+	if (sendto(fd, &request, sizeof(request), MSG_DONTWAIT,
+		   (struct sockaddr *) &snl, sizeof(snl)) < 0
+	    && (errno == EACCES || errno == EPERM)) {
+		saved_errno = errno;
+		close(fd);
+		blocked_op = "sendto";
+		goto blocked;
+	}
+
 	close(fd);
 	cached = PROBE_ALLOWED;
 	return false;
@@ -512,27 +1142,50 @@ blocked:
 	return true;
 }
 
-static bool is_fake_netlink_fd(const Tracee *tracee, int fd)
+/* The socket PRoot substituted for the descriptor @fd of @tracee, or
+ * NULL when it didn't substitute that descriptor.  */
+static NetlinkSocket *fake_netlink_socket(Tracee *tracee, int fd)
 {
-	int i;
-	if (fd < 0)
-		return false;
-	for (i = 0; i < tracee->fake_netlink_fds_count; i++)
-		if (tracee->fake_netlink_fds[i] == fd)
-			return true;
-	return false;
+	NetlinkSocket *socket = get_netlink_socket(tracee, fd);
+
+	return (socket != NULL && socket->fake) ? socket : NULL;
 }
 
-static void unmark_fake_netlink_fd(Tracee *tracee, int fd)
+/**
+ * Fetch the base address and length of the first iovec of the struct
+ * msghdr at @msghdr_addr in the @tracee's memory, which is where the
+ * netlink callers we care about put their (single) message.  Returns
+ * false if there's no such segment.
+ *
+ * struct msghdr layout (Linux, both ABIs):
+ *   word  msg_name
+ *   u32   msg_namelen  (followed by pad to word align)
+ *   word  msg_iov
+ *   word  msg_iovlen
+ *   ...
+ */
+static bool msghdr_first_iovec(const Tracee *tracee, word_t msghdr_addr,
+			       word_t *base, word_t *len)
 {
-	int i;
-	for (i = 0; i < tracee->fake_netlink_fds_count; i++) {
-		if (tracee->fake_netlink_fds[i] == fd) {
-			tracee->fake_netlink_fds[i] =
-				tracee->fake_netlink_fds[--tracee->fake_netlink_fds_count];
-			return;
-		}
-	}
+	size_t w = sizeof_word(tracee);
+	word_t iov_ptr, iov_count;
+
+	if (msghdr_addr == 0)
+		return false;
+
+	errno = 0;
+	iov_ptr   = peek_word(tracee, msghdr_addr + 2 * w);
+	iov_count = (errno == 0) ? peek_word(tracee, msghdr_addr + 3 * w) : 0;
+	errno = 0;
+
+	if (iov_ptr == 0 || iov_count == 0)
+		return false;
+
+	*base = peek_word(tracee, iov_ptr);
+	*len  = (errno == 0) ? peek_word(tracee, iov_ptr + w) : 0;
+	errno = 0;
+
+	return true;
 }
 
 /**
@@ -755,15 +1408,20 @@ static bool nl_request_is_loopback(const uint8_t *req, size_t req_len)
 }
 
 /**
- * Write a synthetic sockaddr_nl reply into the tracee's getsockname()
- * / getpeername() buffer pair (@addr_ptr, @size_ptr).  The kernel
- * would otherwise hand back the AF_UNIX sockaddr from our substituted
- * socket (length 2), which iproute2 rejects with "Wrong address
- * length 2".  Returns 0 on success or -errno (so the caller can
+ * Write a synthetic sockaddr_nl carrying @nl_pid into the tracee's
+ * getsockname() / getpeername() buffer pair (@addr_ptr, @size_ptr).
+ * The kernel would otherwise hand back the AF_UNIX sockaddr from our
+ * substituted socket (length 2), which iproute2 rejects with "Wrong
+ * address length 2".  Returns 0 on success or -errno (so the caller can
  * propagate it as the syscall's result).
+ *
+ * @nl_pid is the socket's own port id when naming the socket, but 0 for
+ * the source address of a received message: that's how netlink callers
+ * tell a reply from the kernel apart from one another tracee sent, and
+ * glibc's __netlink_request() drops every message that claims otherwise.
  */
 static int write_fake_netlink_sockname(Tracee *tracee, word_t addr_ptr,
-				       word_t size_ptr)
+				       word_t size_ptr, uint32_t nl_pid)
 {
 	struct sockaddr_nl snl;
 	uint32_t in_size;
@@ -778,7 +1436,7 @@ static int write_fake_netlink_sockname(Tracee *tracee, word_t addr_ptr,
 
 	memset(&snl, 0, sizeof(snl));
 	snl.nl_family = AF_NETLINK;
-	snl.nl_pid    = (uint32_t) tracee->pid;
+	snl.nl_pid    = nl_pid;
 
 	if (addr_ptr != 0 && in_size > 0) {
 		uint32_t copy = in_size < sizeof(snl) ? in_size : sizeof(snl);
@@ -1156,38 +1814,47 @@ static size_t relay_route_dump(const uint8_t *req, size_t req_len,
 /**
  * Parse the netlink request the tracee just sent (whether via sendto
  * with a flat buffer or via sendmsg with an iovec) and build the reply
- * the kernel would have produced into tracee->fake_netlink_reply, so a
- * later recvmsg / recvfrom on the same fake netlink fd can hand it back.
+ * the kernel would have produced into @sock's buffer, so a later
+ * recvmsg / recvfrom on that same fake netlink fd can hand it back.
  *
  * RTM_GETLINK / RTM_GETADDR are answered with the *real* host interfaces
  * (enumerated via getifaddrs, which keeps working under Android's netlink
  * ban -- see termux-ip.c), falling back to a synthetic loopback when none
  * can be gathered.  Other dumps get an empty NLMSG_DONE; everything else
  * (bubblewrap's RTM_NEWADDR / RTM_NEWLINK and friends) gets an error==0
- * ack.  Replies carry the request's nlmsg_seq and the tracee's pid in
- * nlmsg_pid, which iproute2 / bubblewrap match against before accepting.
+ * ack.  Replies carry the request's nlmsg_seq and the port id of the
+ * socket in nlmsg_pid, which iproute2 / bubblewrap match against before
+ * accepting.
  */
-static void build_fake_netlink_reply(Tracee *tracee, word_t buf_addr,
-				     word_t buf_len)
+static void answer_fake_netlink_request(NetlinkSocket *sock,
+					const uint8_t *req, size_t req_len)
 {
-	uint8_t req[256] __attribute__((aligned(8)));
-	size_t  req_len;
 	struct nlmsghdr hdr;
-	uint8_t *out = tracee->fake_netlink_reply;
-	size_t   max = sizeof(tracee->fake_netlink_reply);
-	uint32_t pid = (uint32_t) tracee->pid;
-	uint32_t seq;
+	uint8_t *out;
+	size_t   max = MAX_FAKE_NETLINK_REPLY;
+	uint32_t pid = sock->port_id;
+	uint32_t seq = 0;
 	uint16_t type, flags;
 	bool dump;
 	size_t off = 0;
 
-	tracee->fake_netlink_reply_len = 0;
+	sock->reply_len = 0;
+	sock->reply_off = 0;
 
-	if (buf_addr == 0 || buf_len < sizeof(hdr))
-		return;
-	req_len = buf_len < sizeof(req) ? buf_len : sizeof(req);
-	if (read_data(tracee, req, buf_addr, req_len) < 0)
-		return;
+	/* Only sockets the tracee actually sent a request on need a buffer,
+	 * and talloc hands back memory aligned well past what struct
+	 * nlmsghdr and the rtnetlink payloads we lay out in it need.  It
+	 * lives as long as the socket, which any tracee sharing it may
+	 * read from.  */
+	if (sock->reply == NULL) {
+		sock->reply = talloc_size(sock, max);
+		if (sock->reply == NULL)
+			return;
+	}
+	out = sock->reply;
+
+	if (req_len < sizeof(hdr))
+		goto reply;
 
 	memcpy(&hdr, req, sizeof(hdr));
 	type  = hdr.nlmsg_type;
@@ -1259,19 +1926,250 @@ static void build_fake_netlink_reply(Tracee *tracee, word_t buf_addr,
 		break;
 	}
 
-	tracee->fake_netlink_reply_len = off;
+reply:
+	/* Never leave a request unanswered: rtnetlink always has something
+	 * to say, and the read that follows now waits on our substitute
+	 * socket rather than being handed a zero-length message.  */
+	if (off == 0)
+		off = nl_build_error(out, off, max, seq, pid, -EINVAL);
+
+	sock->reply_len = off;
 }
 
 /**
- * Copy the pending fake netlink reply into the tracee's recvmsg iovec
- * array (@iov_ptr, @iov_count), walking segments until the reply is
+ * Read the first bytes of the request the tracee sends from @buf_addr
+ * (@buf_len bytes), as far as the reply depends on them, and answer it,
+ * see answer_fake_netlink_request().
+ */
+static void build_fake_netlink_reply(Tracee *tracee, NetlinkSocket *sock,
+				     word_t buf_addr, word_t buf_len)
+{
+	uint8_t req[256] __attribute__((aligned(8)));
+	size_t  req_len = 0;
+
+	if (buf_addr != 0 && buf_len >= sizeof(struct nlmsghdr)) {
+		req_len = buf_len < sizeof(req) ? buf_len : sizeof(req);
+		if (read_data(tracee, req, buf_addr, req_len) < 0)
+			req_len = 0;
+	}
+
+	answer_fake_netlink_request(sock, req, req_len);
+}
+
+/**
+ * Answer the requests the tracees wrote on the fake @sock with write(2)
+ * & co., which went to its peer (see connect_fake_netlink_socket()).
+ * Each answer replaces the reply pending, as for a request sent with
+ * sendto(2), so the latest request is the one answered.  The kernel
+ * would answer the datagrams shorter than a message with nothing.
+ */
+static void read_fake_netlink_requests(NetlinkSocket *sock)
+{
+	uint8_t req[256] __attribute__((aligned(8)));
+	ssize_t size;
+
+	while ((size = read_netlink_peer(sock, req, sizeof(req))) >= 0) {
+		if ((size_t) size >= sizeof(struct nlmsghdr))
+			answer_fake_netlink_request(sock, req, (size_t) size);
+	}
+}
+
+/**
+ * Tell whether the socket(@domain, *@type, @protocol) @tracee is about
+ * to make is a NETLINK_ROUTE socket PRoot has to substitute, then
+ * *@type is the type of the AF_UNIX socket to make instead.  Either
+ * way the NETLINK_ROUTE sockets are recorded at the exit stage, see
+ * record_netlink_socket(): even a real one needs the ack emulation when
+ * the tracee thinks it configures a namespace of its own.
+ */
+static bool substitute_netlink_socket(Tracee *tracee, word_t domain, word_t *type,
+				      word_t protocol)
+{
+	if (domain != AF_NETLINK || protocol != NETLINK_ROUTE)
+		return false;
+
+	tracee->sysexit_pending = true;
+	tracee->restart_how = PTRACE_SYSCALL;
+
+	if (!host_blocks_af_netlink(tracee)) {
+		tracee->pending_real_netlink_socket = true;
+		return false;
+	}
+
+	/* A non-blocking socket has to report EAGAIN once the reply
+	 * is read: event loops count on it, systemd's sd-netlink for
+	 * one.  */
+	*type = SOCK_DGRAM | (*type & (SOCK_CLOEXEC | SOCK_NONBLOCK));
+	tracee->pending_fake_netlink_socket = true;
+	return true;
+}
+
+/**
+ * Exit stage of the socket(2) of @tracee, which returned @result: see
+ * substitute_netlink_socket().
+ */
+void record_netlink_socket(Tracee *tracee, int result)
+{
+	if (   !tracee->pending_fake_netlink_socket
+	    && !tracee->pending_real_netlink_socket)
+		return;
+
+	if (   result >= 0
+	    && add_netlink_socket(tracee, result, tracee->pending_fake_netlink_socket) == NULL)
+		note(tracee, WARNING, INTERNAL, "can't track netlink socket %d", result);
+
+	tracee->pending_fake_netlink_socket = false;
+	tracee->pending_real_netlink_socket = false;
+}
+
+/**
+ * Emulate bind(2) or connect(2) on the fake @sock of @tracee, its
+ * descriptor @fd, made through socketcall(2) if @socketcall.  The
+ * netlink address means nothing to its substitute, so the syscall can
+ * just succeed, but what the tracee writes on the socket with write(2)
+ * & co. -- requests that never go through sendto(2) / sendmsg(2), as
+ * busybox sends them -- must reach PRoot.  The first of these syscalls
+ * connects the substitute to a socket of PRoot instead, its peer: see
+ * finish_fake_netlink_connect() for the exit stage.  Bubblewrap, glibc,
+ * iproute2, busybox and Go bind their netlink sockets first thing.
+ */
+static void connect_fake_netlink_socket(Tracee *tracee, NetlinkSocket *sock,
+					int fd, bool socketcall)
+{
+	struct sockaddr_un address;
+	socklen_t length;
+	word_t address_ptr;
+	int status = -1;
+
+	if (sock->peer >= 0 || open_netlink_peer(sock, &address, &length) < 0)
+		goto done;
+
+	address_ptr = alloc_mem(tracee, length);
+	if (address_ptr != 0 && write_data(tracee, address_ptr, &address, length) == 0) {
+		if (socketcall) {
+			word_t args[3] = { (word_t) fd, address_ptr, length };
+
+			status = push_socketcall_args(tracee, args, 3);
+			if (status == 0)
+				poke_reg(tracee, SYSARG_1, SYS_CONNECT);
+		}
+		else {
+			poke_reg(tracee, SYSARG_2, address_ptr);
+			poke_reg(tracee, SYSARG_3, length);
+			set_sysnum(tracee, PR_connect);
+			status = 0;
+		}
+	}
+
+	if (status == 0) {
+		tracee->pending_netlink_connect = true;
+		tracee->sysexit_pending = true;
+		tracee->restart_how = PTRACE_SYSCALL;
+		return;
+	}
+	close_netlink_peer(sock);
+
+done:
+	poke_reg(tracee, SYSARG_RESULT, 0);
+	set_sysnum(tracee, PR_void);
+}
+
+/**
+ * Exit stage of the connect(2) connect_fake_netlink_socket() made of
+ * the bind(2) or connect(2) of @tracee on its descriptor @fd.  Whatever
+ * its result, the syscall of the tracee succeeds, as it would with a
+ * netlink socket; only its writes don't reach PRoot when the connection
+ * failed.
+ */
+void finish_fake_netlink_connect(Tracee *tracee, int fd)
+{
+	int result = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
+	NetlinkSocket *sock;
+
+	tracee->pending_netlink_connect = false;
+
+	if (result < 0) {
+		VERBOSE(tracee, 1, "netlink: can't connect the substitute socket to PRoot: %s",
+			strerror(-result));
+		sock = netlink_socket(tracee, fd);
+		if (sock != NULL && sock->fake)
+			close_netlink_peer(sock);
+	}
+
+	poke_reg(tracee, SYSARG_RESULT, 0);
+}
+
+/**
+ * Length of the next datagram to hand to the tracee out of the @len
+ * bytes of reply left at @reply.
+ *
+ * A dump doesn't reach a netlink socket as one blob: the kernel fills a
+ * socket buffer, sends it, and closes the sequence with an NLMSG_DONE
+ * of its own.  Callers count on that framing -- fastfetch's
+ * default-route lookup stops walking a datagram as soon as it has the
+ * route it was after, then reads again to reach the NLMSG_DONE that
+ * ends the loop.  Concatenating everything into a single datagram
+ * leaves such a caller blocked on a substitute socket that will never
+ * receive anything, so keep the terminator in a datagram of its own.
+ */
+static size_t fake_netlink_datagram_len(const uint8_t *reply, size_t len)
+{
+	size_t off = 0;
+
+	while (off + NLMSG_HDRLEN <= len) {
+		const struct nlmsghdr *nlh = (const struct nlmsghdr *) (reply + off);
+		size_t mlen = nlh->nlmsg_len;
+
+		if (mlen < NLMSG_HDRLEN || off + mlen > len)
+			break;
+		if (nlh->nlmsg_type == NLMSG_DONE)
+			break;
+		off += NLMSG_ALIGN(mlen);
+	}
+
+	/* No terminator in sight (a plain ack, or a truncated dump): the
+	 * whole remainder is one datagram.  Reaching it at @off == 0 means
+	 * the terminator is what's left, and it goes out on its own.  */
+	return (off == 0 || off > len) ? len : off;
+}
+
+/**
+ * Point @reply at the datagram @sock is about to deliver and return its
+ * length, or 0 when that socket has nothing pending.
+ */
+static size_t pending_fake_netlink_datagram(const NetlinkSocket *sock,
+					    const uint8_t **reply)
+{
+	if (sock->reply_len == 0)
+		return 0;
+
+	*reply = sock->reply + sock->reply_off;
+
+	return fake_netlink_datagram_len(*reply, sock->reply_len - sock->reply_off);
+}
+
+/* Drop the datagram just delivered; a datagram socket discards whatever
+ * didn't fit in the caller's buffer, so @datagram is consumed whole.  */
+static void consume_fake_netlink_datagram(NetlinkSocket *sock,
+					  size_t datagram)
+{
+	sock->reply_off += datagram;
+	if (sock->reply_off >= sock->reply_len) {
+		sock->reply_len = 0;
+		sock->reply_off = 0;
+	}
+}
+
+/**
+ * Copy the @reply_len bytes at @reply into the tracee's recvmsg iovec
+ * array (@iov_ptr, @iov_count), walking segments until the datagram is
  * exhausted.  Returns the number of bytes actually scattered (which may
- * be less than the reply when the caller's buffers are too small).
+ * be less than the datagram when the caller's buffers are too small).
  */
 static size_t scatter_fake_netlink_reply(Tracee *tracee, word_t iov_ptr,
-					 word_t iov_count)
+					 word_t iov_count,
+					 const uint8_t *reply, size_t reply_len)
 {
-	size_t reply_len = tracee->fake_netlink_reply_len;
 	size_t w = sizeof_word(tracee);
 	size_t done = 0;
 	word_t i;
@@ -1286,14 +2184,311 @@ static size_t scatter_fake_netlink_reply(Tracee *tracee, word_t iov_ptr,
 		if (chunk > len)
 			chunk = len;
 		if (base != 0 && chunk > 0) {
-			if (write_data(tracee, base,
-				       tracee->fake_netlink_reply + done, chunk) < 0)
+			if (write_data(tracee, base, reply + done, chunk) < 0)
 				break;
 		}
 		done += chunk;
 	}
 
 	return done;
+}
+
+/**
+ * Emulation for tracees that got a *real* NETLINK_ROUTE socket but
+ * believe they run in a network namespace of their own (fake_netns,
+ * ie. PRoot stripped their CLONE_NEWNET).  Such a socket sits in the
+ * host's namespace, where the tracee has no CAP_NET_ADMIN, so
+ * rtnetlink refuses every request that would reconfigure the network
+ * -- bubblewrap's loopback_setup() dies on the RTM_NEWADDR it sends
+ * for the loopback of the namespace PRoot pretended to give it.
+ *
+ * Rather than substituting the socket (which would cost the tracee
+ * the real answers to its queries), let the request reach the kernel
+ * untouched and rewrite the refusal in the reply: the ack the caller
+ * ends up reading is the kernel's own, with the right sequence number
+ * and port id, only with error == 0.  Requests that PRoot has no
+ * business pretending about -- anything from a tracee that never
+ * asked for a namespace -- keep failing as before.
+ */
+
+/* rtnetlink message types come in groups of four -- NEW, DEL, GET,
+ * SET -- and everything but the GET reconfigures the network.  */
+static bool nl_type_reconfigures(uint16_t type)
+{
+	if (type < RTM_BASE || type > RTM_MAX)
+		return false;
+	return ((type - RTM_BASE) & 3) != 2 /* RTM_GET* */;
+}
+
+/* True for a real NETLINK_ROUTE @socket in the hands of a @tracee that
+ * believes it configures a network namespace of its own.  */
+static bool is_netns_netlink_socket(const Tracee *tracee, const NetlinkSocket *socket)
+{
+	return tracee->fake_netns && socket != NULL && !socket->fake;
+}
+
+/**
+ * Remember that @tracee just asked the kernel to reconfigure the
+ * network namespace it thinks it owns, so the error the kernel is
+ * about to reply with can be turned into an ack.  @buf_addr/@buf_len
+ * describe the message it sent on @socket.
+ */
+static void note_netns_netlink_request(Tracee *tracee, NetlinkSocket *socket,
+				       word_t buf_addr, word_t buf_len)
+{
+	struct nlmsghdr hdr;
+
+	if (!is_netns_netlink_socket(tracee, socket))
+		return;
+
+	if (buf_addr == 0 || buf_len < sizeof(hdr))
+		return;
+	if (read_data(tracee, &hdr, buf_addr, sizeof(hdr)) < 0)
+		return;
+
+	if (!nl_type_reconfigures(hdr.nlmsg_type))
+		return;
+
+	/* The reply belongs to the socket, whichever tracee reads it.  */
+	socket->ack_pending = true;
+	socket->ack_seq     = hdr.nlmsg_seq;
+}
+
+/**
+ * Ask for the exit stage of the recvfrom(2) / recvmsg(2) about to run
+ * on @socket when it is the one that reads the reply noted above; the
+ * syscall itself is left alone, only its result is inspected.
+ */
+static void note_netns_netlink_reply(Tracee *tracee, const NetlinkSocket *socket)
+{
+	if (socket == NULL || socket->fake || !socket->ack_pending)
+		return;
+
+	tracee->sysexit_pending = true;
+	tracee->restart_how = PTRACE_SYSCALL;
+}
+
+/**
+ * Turn the NLMSG_ERROR the kernel sent in reply to such a request into
+ * a successful ack, at the exit stage of the recvfrom(2) / recvmsg(2)
+ * that read it from the descriptor @fd with @flags: into @buffer
+ * (@size bytes) for the former, into the struct msghdr at @buffer for
+ * the latter (@msghdr).  Only the error field of the message whose
+ * sequence number we noted is touched, and only when it is the
+ * permission error the tracee was bound to get.
+ */
+void handle_netlink_reply_exit(Tracee *tracee, int fd, bool msghdr,
+			       word_t buffer, word_t size, int flags)
+{
+	uint8_t reply[512] __attribute__((aligned(8)));
+	NetlinkSocket *socket;
+	struct nlmsghdr hdr;
+	word_t buf_addr = buffer;
+	word_t buf_len = size;
+	size_t len, off;
+	int result;
+	int error;
+
+	socket = netlink_socket(tracee, fd);
+	if (socket == NULL || socket->fake || !socket->ack_pending)
+		return;
+
+	result = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
+	if (result <= 0)
+		return;
+
+	if (msghdr && !msghdr_first_iovec(tracee, buffer, &buf_addr, &buf_len))
+		return;
+
+	/* MSG_TRUNC reports the untruncated length, so the buffer may
+	 * hold less than the result says; MSG_PEEK leaves the reply in
+	 * the socket, so keep waiting for the read that consumes it.  */
+	len = (size_t) result;
+	if (len > buf_len)
+		len = buf_len;
+	if (len > sizeof(reply))
+		len = sizeof(reply);
+	if (buf_addr == 0 || len < NLMSG_HDRLEN + sizeof(error))
+		return;
+	if (read_data(tracee, reply, buf_addr, len) < 0)
+		return;
+
+	for (off = 0; off + NLMSG_HDRLEN + sizeof(error) <= len; ) {
+		memcpy(&hdr, reply + off, sizeof(hdr));
+		if (hdr.nlmsg_len < NLMSG_HDRLEN)
+			break;
+
+		if (   hdr.nlmsg_type == NLMSG_ERROR
+		    && hdr.nlmsg_seq  == socket->ack_seq) {
+			memcpy(&error, reply + off + NLMSG_HDRLEN, sizeof(error));
+			if (error != -EPERM && error != -EACCES)
+				break; /* a real error: report it as is */
+
+			poke_uint32(tracee, buf_addr + off + NLMSG_HDRLEN, 0);
+			if (errno == 0)
+				VERBOSE(tracee, 1, "netlink: acked the request "
+					"denied to the tracee's would-be network "
+					"namespace (%s)", strerror(-error));
+			errno = 0;
+			break;
+		}
+
+		off += NLMSG_ALIGN(hdr.nlmsg_len);
+	}
+
+	if ((flags & MSG_PEEK) == 0)
+		socket->ack_pending = false;
+}
+
+/**
+ * Answer the recvfrom(@buf, @len, @flags, @addr_ptr, @size_ptr) that
+ * @tracee makes on the fake @sock, with the next datagram of the reply
+ * pending on it, if any.  This function returns false when there's
+ * none: then the call reaches the substitute socket, whose receive
+ * queue is always empty, so the kernel blocks or reports EAGAIN just
+ * like a netlink socket with nothing left to say.  Otherwise it puts
+ * the result of the call in @result and returns true.
+ */
+static bool emulate_fake_netlink_recvfrom(Tracee *tracee, NetlinkSocket *sock,
+					  word_t buf, word_t len, int flags,
+					  word_t addr_ptr, word_t size_ptr,
+					  word_t *result)
+{
+	const uint8_t *reply = NULL;
+	size_t datagram;
+	size_t copied = 0;
+
+	read_fake_netlink_requests(sock);
+
+	/* Rtnetlink never delivers a zero-length datagram, and
+	 * reporting one makes every caller that reads until
+	 * NLMSG_DONE spin forever.  */
+	datagram = pending_fake_netlink_datagram(sock, &reply);
+	if (datagram == 0)
+		return false;
+
+	if (buf != 0) {
+		copied = len < datagram ? len : datagram;
+		if (copied > 0 &&
+		    write_data(tracee, buf, reply, copied) < 0)
+			copied = 0;
+	}
+
+	/* MSG_PEEK leaves the datagram pending for the real
+	 * read that follows; MSG_TRUNC asks for the
+	 * untruncated length (the libnetlink size-probe
+	 * pattern).  */
+	if (!(flags & MSG_PEEK))
+		consume_fake_netlink_datagram(sock, datagram);
+	*result = (flags & MSG_TRUNC) ? datagram : copied;
+
+	/* Hand back a kernel sockaddr_nl (nl_pid == 0) source
+	 * rather than the AF_UNIX address of our substitute.  */
+	if (addr_ptr != 0 && size_ptr != 0)
+		(void) write_fake_netlink_sockname(tracee, addr_ptr,
+						   size_ptr, 0);
+	errno = 0;
+
+	return true;
+}
+
+/**
+ * Same as emulate_fake_netlink_recvfrom() for recvmsg(@msghdr_addr,
+ * @flags).
+ */
+static bool emulate_fake_netlink_recvmsg(Tracee *tracee, NetlinkSocket *sock,
+					 word_t msghdr_addr, int flags,
+					 word_t *result)
+{
+	size_t w = sizeof_word(tracee);
+	word_t msg_name = 0;
+	word_t iov_ptr = 0, iov_count = 0;
+	const uint8_t *reply = NULL;
+	size_t datagram;
+	size_t scattered = 0;
+
+	read_fake_netlink_requests(sock);
+
+	/* See emulate_fake_netlink_recvfrom(): an empty receive
+	 * queue is reported by the substitute socket itself, never
+	 * as a zero-length netlink message.  */
+	datagram = pending_fake_netlink_datagram(sock, &reply);
+	if (datagram == 0)
+		return false;
+
+	if (msghdr_addr != 0) {
+		msg_name  = peek_word(tracee, msghdr_addr);
+		if (errno != 0) { errno = 0; msg_name = 0; }
+		iov_ptr   = peek_word(tracee, msghdr_addr + 2 * w);
+		if (errno != 0) { errno = 0; iov_ptr   = 0; }
+		iov_count = peek_word(tracee, msghdr_addr + 3 * w);
+		if (errno != 0) { errno = 0; iov_count = 0; }
+	}
+
+	if (iov_ptr != 0 && iov_count > 0)
+		scattered = scatter_fake_netlink_reply(tracee, iov_ptr,
+						       iov_count,
+						       reply, datagram);
+
+	/* MSG_PEEK leaves the datagram pending for the real
+	 * read that follows; MSG_TRUNC asks for the
+	 * untruncated length (iproute2's libnetlink size-probe
+	 * pattern).  */
+	if (!(flags & MSG_PEEK))
+		consume_fake_netlink_datagram(sock, datagram);
+	*result = (flags & MSG_TRUNC) ? datagram : scattered;
+
+	/* glibc's getifaddrs() and friends inspect the
+	 * source address: hand them a sockaddr_nl from the
+	 * kernel (nl_pid == 0) rather than the AF_UNIX
+	 * "address family 1" that a real recvmsg on our
+	 * substituted socket would produce.  */
+	if (msg_name != 0 && msghdr_addr != 0) {
+		struct sockaddr_nl snl;
+		uint32_t in_namelen = peek_uint32(tracee, msghdr_addr + w);
+		if (errno == 0 && in_namelen > 0) {
+			uint32_t copy = in_namelen < sizeof(snl)
+					? in_namelen
+					: sizeof(snl);
+			memset(&snl, 0, sizeof(snl));
+			snl.nl_family = AF_NETLINK;
+			(void) write_data(tracee, msg_name, &snl, copy);
+			poke_uint32(tracee, msghdr_addr + w,
+				    (uint32_t) sizeof(snl));
+		}
+		errno = 0;
+	}
+
+	/* msg_flags (offset 6 words in struct msghdr, both
+	 * ABIs): report MSG_TRUNC iff the caller's buffers
+	 * couldn't hold the whole reply, like the kernel.  */
+	if (msghdr_addr != 0) {
+		poke_uint32(tracee, msghdr_addr + 6 * w,
+			    scattered < datagram ? MSG_TRUNC : 0);
+		errno = 0;
+	}
+
+	return true;
+}
+
+/**
+ * Answer the sendmsg(@msghdr_addr) that @tracee makes on the fake
+ * @sock, and return the number of bytes it pretends to have sent.
+ */
+static word_t emulate_fake_netlink_sendmsg(Tracee *tracee, NetlinkSocket *sock,
+					   word_t msghdr_addr)
+{
+	word_t base = 0, len = 0;
+
+	if (!msghdr_first_iovec(tracee, msghdr_addr, &base, &len))
+		return 0;
+
+	build_fake_netlink_reply(tracee, sock, base, len);
+
+	/* Use the first iovec's length as the pretended bytes-sent.
+	 * Multi-iovec netlink requests are unheard of for the bwrap /
+	 * glibc / iproute2 callers we care about.  */
+	return len;
 }
 
 /**
@@ -1382,12 +2577,17 @@ static bool is_proc_userns_file(const char *path)
 /**
  * Redirect openat()/open() of /proc/.../uid_map etc. to /dev/null so
  * that writes appear to succeed.  @reg holds the path argument; the
- * path has already been translated to host form.
+ * path has already been translated to host form.  Read-only opens go
+ * to the kernel: an empty uid_map tells readers they are in a user
+ * namespace without a mapping, so tools that verify file or socket
+ * ownership (Claude Code's background daemon, for one) refuse to run.
  */
-static void maybe_redirect_userns_file(Tracee *tracee, Reg reg)
+static void maybe_redirect_userns_file(Tracee *tracee, Reg reg, int flags)
 {
 	char host_path[PATH_MAX];
 
+	if ((flags & O_ACCMODE) == O_RDONLY)
+		return;
 	if (get_sysarg_path(tracee, host_path, reg) < 0)
 		return;
 	if (!is_proc_userns_file(host_path))
@@ -1415,8 +2615,14 @@ int translate_syscall_enter(Tracee *tracee)
 	char oldpath[PATH_MAX];
 	char newpath[PATH_MAX];
 
+	/* The file unlink(2) or unlinkat(2) removes, see keep_bound_file().  */
+	char unlinked_host[PATH_MAX];
+	char unlinked_guest[PATH_MAX];
+
 	word_t syscall_number;
 	bool special = false;
+
+	unlinked_guest[0] = '\0';
 
 	status = notify_extensions(tracee, SYSCALL_ENTER_START, 0, 0);
 	if (status < 0)
@@ -1424,8 +2630,25 @@ int translate_syscall_enter(Tracee *tracee)
 	if (status > 0)
 		return 0;
 
-	/* Translate input arguments. */
 	syscall_number = get_sysnum(tracee, ORIGINAL);
+
+	/* The descriptor about to be opened may get the number of one
+	 * whose guest path is remembered, see remember_fd_path().  */
+	switch (syscall_number) {
+	case PR_creat:
+	case PR_open:
+	case PR_open_tree:
+	case PR_open_tree_attr:
+	case PR_openat:
+	case PR_openat2:
+		forget_closed_fd_paths(tracee->pid);
+		break;
+
+	default:
+		break;
+	}
+
+	/* Translate input arguments. */
 	switch (syscall_number) {
 	default:
 		/* Nothing to do. */
@@ -1478,9 +2701,22 @@ int translate_syscall_enter(Tracee *tracee)
 		/* The ending "." ensures an error will be reported if
 		 * path does not exist or if it is not a directory.  */
 		if (syscall_number == PR_chdir) {
+			/* get_sysarg_path() reads NULL as "", which
+			 * would be the working directory, and the kernel
+			 * never sees this syscall.  */
+			if (peek_reg(tracee, CURRENT, SYSARG_1) == 0) {
+				status = -EFAULT;
+				break;
+			}
+
 			status = get_sysarg_path(tracee, path, SYSARG_1);
 			if (status < 0)
 				break;
+
+			if (path[0] == '\0') {
+				status = -ENOENT;
+				break;
+			}
 
 			status = join_paths(2, oldpath, path, ".");
 			if (status < 0)
@@ -1532,6 +2768,7 @@ int translate_syscall_enter(Tracee *tracee)
 			break;
 		}
 		TALLOC_FREE(tracee->fs->cwd);
+		TALLOC_FREE(tracee->fs->covered_cwd);
 
 		tracee->fs->cwd = tmp;
 		talloc_set_name_const(tracee->fs->cwd, "$cwd");
@@ -1544,16 +2781,17 @@ int translate_syscall_enter(Tracee *tracee)
 
 	case PR_bind:
 	case PR_connect: {
+		NetlinkSocket *sock;
 		word_t address;
 		word_t size;
 
 		/* If we already redirected this fd to AF_UNIX as part
-		 * of the AF_NETLINK emulation, fail the bind silently
-		 * (the kernel would otherwise refuse our sockaddr_nl). */
-		if (syscall_number == PR_bind
-		    && is_fake_netlink_fd(tracee, peek_reg(tracee, CURRENT, SYSARG_1))) {
-			poke_reg(tracee, SYSARG_RESULT, 0);
-			set_sysnum(tracee, PR_void);
+		 * of the AF_NETLINK emulation, the kernel would refuse
+		 * our sockaddr_nl.  */
+		sock = fake_netlink_socket(tracee, peek_reg(tracee, CURRENT, SYSARG_1));
+		if (sock != NULL) {
+			connect_fake_netlink_socket(tracee, sock,
+						    peek_reg(tracee, CURRENT, SYSARG_1), false);
 			status = 0;
 			break;
 		}
@@ -1561,12 +2799,20 @@ int translate_syscall_enter(Tracee *tracee)
 		address = peek_reg(tracee, CURRENT, SYSARG_2);
 		size    = peek_reg(tracee, CURRENT, SYSARG_3);
 
-		status = translate_socketcall_enter(tracee, &address, size);
+		status = translate_socketcall_enter(tracee, &address, size,
+						    syscall_number == PR_bind);
 		if (status <= 0)
 			break;
 
 		poke_reg(tracee, SYSARG_2, address);
 		poke_reg(tracee, SYSARG_3, sizeof(struct sockaddr_un));
+
+		/* The exit stage finishes this bind(2), see
+		 * prepare_long_bind().  */
+		if (tracee->pending_bind != NULL) {
+			tracee->sysexit_pending = true;
+			tracee->restart_how = PTRACE_SYSCALL;
+		}
 
 		status = 0;
 		break;
@@ -1599,17 +2845,20 @@ int translate_syscall_enter(Tracee *tracee)
 		/* Fall through.  */
 	case PR_getsockname:
 	case PR_getpeername:{
+		NetlinkSocket *sock = NULL;
 		int size;
 
 		/* For an fd we substituted to AF_UNIX as part of the
 		 * AF_NETLINK emulation, hand back a synthetic sockaddr_nl
 		 * so callers like iproute2 don't error out with "Wrong
 		 * address length 2" on the AF_UNIX sockname.  */
-		if ((syscall_number == PR_getsockname || syscall_number == PR_getpeername)
-		    && is_fake_netlink_fd(tracee, peek_reg(tracee, CURRENT, SYSARG_1))) {
+		if (syscall_number == PR_getsockname || syscall_number == PR_getpeername)
+			sock = fake_netlink_socket(tracee, peek_reg(tracee, CURRENT, SYSARG_1));
+		if (sock != NULL) {
 			word_t addr_ptr = peek_reg(tracee, CURRENT, SYSARG_2);
 			word_t size_ptr = peek_reg(tracee, CURRENT, SYSARG_3);
-			int    rc = write_fake_netlink_sockname(tracee, addr_ptr, size_ptr);
+			int    rc = write_fake_netlink_sockname(tracee, addr_ptr, size_ptr,
+								sock->port_id);
 
 			poke_reg(tracee, SYSARG_RESULT, (word_t) rc);
 			set_sysnum(tracee, PR_void);
@@ -1641,18 +2890,17 @@ int translate_syscall_enter(Tracee *tracee)
 	 * untouched so the tracee gets the real kernel error / behavior
 	 * for them.  */
 	case PR_socket: {
-		word_t domain = peek_reg(tracee, CURRENT, SYSARG_1);
-		word_t protocol = peek_reg(tracee, CURRENT, SYSARG_3);
-		if (   domain == AF_NETLINK
-		    && protocol == NETLINK_ROUTE
-		    && host_blocks_af_netlink(tracee)) {
-			word_t type = peek_reg(tracee, CURRENT, SYSARG_2);
+		word_t type = peek_reg(tracee, CURRENT, SYSARG_2);
+
+		/* Only NETLINK_ROUTE sockets need the exit stage, which
+		 * substitute_netlink_socket() asks for.  kompat filters
+		 * socket(2) with FILTER_SYSEXIT when it needs its exit
+		 * stage, fake_id0 asks for it at the enter stage.  */
+		if (substitute_netlink_socket(tracee, peek_reg(tracee, CURRENT, SYSARG_1),
+					      &type, peek_reg(tracee, CURRENT, SYSARG_3))) {
 			poke_reg(tracee, SYSARG_1, AF_UNIX);
-			poke_reg(tracee, SYSARG_2, SOCK_DGRAM | (type & SOCK_CLOEXEC));
+			poke_reg(tracee, SYSARG_2, type);
 			poke_reg(tracee, SYSARG_3, 0);
-			tracee->pending_fake_netlink_socket = true;
-			tracee->sysexit_pending = true;
-			tracee->restart_how = PTRACE_SYSCALL;
 		}
 		status = 0;
 		break;
@@ -1660,182 +2908,159 @@ int translate_syscall_enter(Tracee *tracee)
 
 	case PR_sendto: {
 		int fd = peek_reg(tracee, CURRENT, SYSARG_1);
-		if (is_fake_netlink_fd(tracee, fd)) {
-			word_t buf = peek_reg(tracee, CURRENT, SYSARG_2);
-			word_t len = peek_reg(tracee, CURRENT, SYSARG_3);
+		word_t buf = peek_reg(tracee, CURRENT, SYSARG_2);
+		word_t len = peek_reg(tracee, CURRENT, SYSARG_3);
+		word_t address;
+		NetlinkSocket *sock = get_netlink_socket(tracee, fd);
 
-			build_fake_netlink_reply(tracee, buf, len);
+		if (sock != NULL && sock->fake) {
+			build_fake_netlink_reply(tracee, sock, buf, len);
 
 			poke_reg(tracee, SYSARG_RESULT, len);
 			set_sysnum(tracee, PR_void);
 			status = 0;
 			break;
 		}
+		note_netns_netlink_request(tracee, sock, buf, len);
+
+		/* The destination can be a named Unix domain socket,
+		 * as the address given to connect(2).  */
+		address = peek_reg(tracee, CURRENT, SYSARG_5);
+		status = translate_send_address(tracee, &address,
+						(int) peek_reg(tracee, CURRENT, SYSARG_6));
+		if (status <= 0)
+			break;
+
+		poke_reg(tracee, SYSARG_5, address);
+		poke_reg(tracee, SYSARG_6, sizeof(struct sockaddr_un));
+		keep_pushed_args(tracee);
+
 		status = 0;
 		break;
 	}
 
 	case PR_sendmsg: {
 		int fd = peek_reg(tracee, CURRENT, SYSARG_1);
-		if (is_fake_netlink_fd(tracee, fd)) {
-			word_t msghdr_addr = peek_reg(tracee, CURRENT, SYSARG_2);
-			size_t w = sizeof_word(tracee);
-			word_t total = 0;
-			word_t iov_ptr, iov_count;
+		word_t msghdr_addr = peek_reg(tracee, CURRENT, SYSARG_2);
+		word_t base = 0, len = 0;
+		NetlinkSocket *sock = get_netlink_socket(tracee, fd);
 
-			/* struct msghdr layout (Linux, both ABIs):
-			 *   word  msg_name
-			 *   u32   msg_namelen  (followed by pad to word align)
-			 *   word  msg_iov
-			 *   word  msg_iovlen
-			 *   ...
-			 */
-			if (msghdr_addr != 0) {
-				iov_ptr   = peek_word(tracee, msghdr_addr + 2 * w);
-				iov_count = (errno == 0)
-					    ? peek_word(tracee, msghdr_addr + 3 * w)
-					    : 0;
-				errno = 0;
-
-				if (iov_ptr != 0 && iov_count > 0) {
-					word_t base = peek_word(tracee, iov_ptr);
-					word_t len  = (errno == 0)
-						      ? peek_word(tracee, iov_ptr + w)
-						      : 0;
-					errno = 0;
-
-					build_fake_netlink_reply(tracee, base, len);
-					/* Use the first iovec's length as the
-					 * pretended bytes-sent.  Multi-iovec
-					 * netlink requests are unheard of for
-					 * the bwrap / glibc / iproute2 callers
-					 * we care about.  */
-					total = len;
-				}
-			}
-
-			poke_reg(tracee, SYSARG_RESULT, total);
+		if (sock != NULL && sock->fake) {
+			poke_reg(tracee, SYSARG_RESULT,
+				 emulate_fake_netlink_sendmsg(tracee, sock, msghdr_addr));
 			set_sysnum(tracee, PR_void);
 			status = 0;
 			break;
 		}
+		/* Only look at the message the tracee is sending when it
+		 * could be a request for a namespace it doesn't have:
+		 * peeking the iovec costs a couple of ptrace calls.  */
+		if (   is_netns_netlink_socket(tracee, sock)
+		    && msghdr_first_iovec(tracee, msghdr_addr, &base, &len))
+			note_netns_netlink_request(tracee, sock, base, len);
+
+		/* msg_name is the destination, see PR_sendto above.  */
+		status = translate_sendmsg_enter(tracee, &msghdr_addr);
+		if (status <= 0)
+			break;
+
+		poke_reg(tracee, SYSARG_2, msghdr_addr);
+		keep_pushed_args(tracee);
+
+		status = 0;
+		break;
+	}
+
+	case PR_sendmmsg: {
+		word_t vector = peek_reg(tracee, CURRENT, SYSARG_2);
+		word_t vlen   = (unsigned int) peek_reg(tracee, CURRENT, SYSARG_3);
+
+		/* Each msg_name is a destination, see PR_sendto above.  */
+		status = translate_sendmmsg_enter(tracee, &vector, &vlen);
+		if (status <= 0)
+			break;
+
+		poke_reg(tracee, SYSARG_2, vector);
+		poke_reg(tracee, SYSARG_3, vlen);
+		keep_pushed_args(tracee);
+
 		status = 0;
 		break;
 	}
 
 	case PR_recvfrom: {
 		int fd = peek_reg(tracee, CURRENT, SYSARG_1);
-		if (is_fake_netlink_fd(tracee, fd)) {
-			word_t buf       = peek_reg(tracee, CURRENT, SYSARG_2);
-			word_t len       = peek_reg(tracee, CURRENT, SYSARG_3);
-			int    flags     = (int) peek_reg(tracee, CURRENT, SYSARG_4);
-			word_t addr_ptr  = peek_reg(tracee, CURRENT, SYSARG_5);
-			word_t size_ptr  = peek_reg(tracee, CURRENT, SYSARG_6);
-			size_t reply_len = tracee->fake_netlink_reply_len;
-			size_t copied    = 0;
-			size_t result;
+		NetlinkSocket *sock = get_netlink_socket(tracee, fd);
+		word_t result;
 
-			if (reply_len > 0 && buf != 0) {
-				copied = len < reply_len ? len : reply_len;
-				if (copied > 0 &&
-				    write_data(tracee, buf,
-					       tracee->fake_netlink_reply, copied) < 0)
-					copied = 0;
-			}
-
-			/* MSG_PEEK leaves the reply pending for the real read
-			 * that follows; MSG_TRUNC asks for the untruncated
-			 * length (the libnetlink size-probe pattern).  */
-			if (!(flags & MSG_PEEK))
-				tracee->fake_netlink_reply_len = 0;
-			result = (flags & MSG_TRUNC) ? reply_len : copied;
-
-			/* Hand back a kernel sockaddr_nl (nl_pid == 0) source
-			 * rather than the AF_UNIX address of our substitute.  */
-			if (addr_ptr != 0 && size_ptr != 0)
-				(void) write_fake_netlink_sockname(tracee, addr_ptr,
-								   size_ptr);
-			errno = 0;
-
-			poke_reg(tracee, SYSARG_RESULT, (word_t) result);
+		if (   sock != NULL && sock->fake
+		    && emulate_fake_netlink_recvfrom(tracee, sock,
+						     peek_reg(tracee, CURRENT, SYSARG_2),
+						     peek_reg(tracee, CURRENT, SYSARG_3),
+						     (int) peek_reg(tracee, CURRENT, SYSARG_4),
+						     peek_reg(tracee, CURRENT, SYSARG_5),
+						     peek_reg(tracee, CURRENT, SYSARG_6),
+						     &result)) {
+			poke_reg(tracee, SYSARG_RESULT, result);
 			set_sysnum(tracee, PR_void);
+			TALLOC_FREE(tracee->recv_name_sizes);
 			status = 0;
 			break;
 		}
+		note_netns_netlink_reply(tracee, sock);
+
+		/* The exit stage detranslates the source of the
+		 * message, see translate_recvfrom_exit().  */
+		if (prepare_recvfrom_exit(tracee, fd, peek_reg(tracee, CURRENT, SYSARG_5),
+					  peek_reg(tracee, CURRENT, SYSARG_6))) {
+			tracee->sysexit_pending = true;
+			tracee->restart_how = PTRACE_SYSCALL;
+		}
+
 		status = 0;
 		break;
 	}
 
 	case PR_recvmsg: {
 		int fd = peek_reg(tracee, CURRENT, SYSARG_1);
-		if (is_fake_netlink_fd(tracee, fd)) {
-			word_t msghdr_addr = peek_reg(tracee, CURRENT, SYSARG_2);
-			int    flags = (int) peek_reg(tracee, CURRENT, SYSARG_3);
-			size_t w = sizeof_word(tracee);
-			word_t msg_name = 0;
-			word_t iov_ptr = 0, iov_count = 0;
-			size_t reply_len = tracee->fake_netlink_reply_len;
-			size_t scattered = 0;
-			size_t result;
+		NetlinkSocket *sock = get_netlink_socket(tracee, fd);
+		word_t result;
 
-			if (msghdr_addr != 0) {
-				msg_name  = peek_word(tracee, msghdr_addr);
-				if (errno != 0) { errno = 0; msg_name = 0; }
-				iov_ptr   = peek_word(tracee, msghdr_addr + 2 * w);
-				if (errno != 0) { errno = 0; iov_ptr   = 0; }
-				iov_count = peek_word(tracee, msghdr_addr + 3 * w);
-				if (errno != 0) { errno = 0; iov_count = 0; }
-			}
-
-			if (iov_ptr != 0 && iov_count > 0)
-				scattered = scatter_fake_netlink_reply(tracee, iov_ptr,
-								       iov_count);
-
-			/* MSG_PEEK leaves the reply pending for the real read
-			 * that follows; MSG_TRUNC asks for the untruncated
-			 * length (iproute2's libnetlink size-probe pattern).  */
-			if (!(flags & MSG_PEEK))
-				tracee->fake_netlink_reply_len = 0;
-			result = (flags & MSG_TRUNC) ? reply_len : scattered;
-
-			/* glibc's getifaddrs() and friends inspect the
-			 * source address: hand them a sockaddr_nl from the
-			 * kernel (nl_pid == 0) rather than the AF_UNIX
-			 * "address family 1" that a real recvmsg on our
-			 * substituted socket would produce.  */
-			if (msg_name != 0 && msghdr_addr != 0) {
-				struct sockaddr_nl snl;
-				uint32_t in_namelen = peek_uint32(tracee, msghdr_addr + w);
-				if (errno == 0 && in_namelen > 0) {
-					uint32_t copy = in_namelen < sizeof(snl)
-							? in_namelen
-							: sizeof(snl);
-					memset(&snl, 0, sizeof(snl));
-					snl.nl_family = AF_NETLINK;
-					(void) write_data(tracee, msg_name, &snl, copy);
-					poke_uint32(tracee, msghdr_addr + w,
-						    (uint32_t) sizeof(snl));
-				}
-				errno = 0;
-			}
-
-			/* msg_flags (offset 6 words in struct msghdr, both
-			 * ABIs): report MSG_TRUNC iff the caller's buffers
-			 * couldn't hold the whole reply, like the kernel.  */
-			if (msghdr_addr != 0) {
-				poke_uint32(tracee, msghdr_addr + 6 * w,
-					    scattered < reply_len ? MSG_TRUNC : 0);
-				errno = 0;
-			}
-
-			poke_reg(tracee, SYSARG_RESULT, (word_t) result);
+		if (   sock != NULL && sock->fake
+		    && emulate_fake_netlink_recvmsg(tracee, sock,
+						    peek_reg(tracee, CURRENT, SYSARG_2),
+						    (int) peek_reg(tracee, CURRENT, SYSARG_3),
+						    &result)) {
+			poke_reg(tracee, SYSARG_RESULT, result);
 			set_sysnum(tracee, PR_void);
+			TALLOC_FREE(tracee->recv_name_sizes);
 			status = 0;
 			break;
 		}
+		note_netns_netlink_reply(tracee, sock);
+
+		/* See case PR_recvfrom.  */
+		if (prepare_recvmsg_exit(tracee, fd, peek_reg(tracee, CURRENT, SYSARG_2))) {
+			tracee->sysexit_pending = true;
+			tracee->restart_how = PTRACE_SYSCALL;
+		}
+
 		status = 0;
 		break;
 	}
+
+	case PR_recvmmsg:
+	case PR_recvmmsg_time64:
+		/* See case PR_recvfrom.  */
+		if (prepare_recvmmsg_exit(tracee, (int) peek_reg(tracee, CURRENT, SYSARG_1),
+					  peek_reg(tracee, CURRENT, SYSARG_2),
+					  (unsigned int) peek_reg(tracee, CURRENT, SYSARG_3))) {
+			tracee->sysexit_pending = true;
+			tracee->restart_how = PTRACE_SYSCALL;
+		}
+
+		status = 0;
+		break;
 
 	case PR_socketcall: {
 		word_t args_addr;
@@ -1847,11 +3072,94 @@ int translate_syscall_enter(Tracee *tracee)
 		args_addr = peek_reg(tracee, CURRENT, SYSARG_2);
 
 		switch (peek_reg(tracee, CURRENT, SYSARG_1)) {
+		case SYS_SOCKET: {
+			/* See case PR_socket.  */
+			word_t args[3];
+
+			status = 0;
+			if (peek_socketcall_args(tracee, args_addr, args, 3) < 0)
+				break;
+
+			if (substitute_netlink_socket(tracee, args[0], &args[1], args[2])) {
+				args[0] = AF_UNIX;
+				args[2] = 0;
+				status = push_socketcall_args(tracee, args, 3);
+			}
+			break;
+		}
+
 		case SYS_BIND:
-		case SYS_CONNECT:
+		case SYS_CONNECT: {
+			/* See case PR_bind.  */
+			NetlinkSocket *sock;
+			int fd = (int) PEEK_WORD(SYSARG_ADDR(1), 0);
+
+			sock = fake_netlink_socket(tracee, fd);
+			if (sock != NULL) {
+				connect_fake_netlink_socket(tracee, sock, fd, true);
+				status = 0;
+				break;
+			}
+
 			/* Handle these cases below.  */
 			status = 1;
 			break;
+		}
+
+		case SYS_RECVMMSG: {
+			/* See case PR_recvmmsg.  */
+			word_t args[3] = { 0 };
+
+			status = 0;
+			TALLOC_FREE(tracee->recv_name_sizes);
+			if (peek_socketcall_args(tracee, args_addr, args, 3) == 0)
+				(void) prepare_recvmmsg_exit(tracee, (int) args[0], args[1],
+							     (unsigned int) args[2]);
+			break;
+		}
+
+		case SYS_RECV:
+		case SYS_RECVFROM:
+		case SYS_RECVMSG: {
+			/* See case PR_recvfrom.  */
+			word_t call = peek_reg(tracee, CURRENT, SYSARG_1);
+			NetlinkSocket *sock;
+			word_t args[6] = { 0 };
+			word_t result;
+			bool answered;
+
+			status = 0;
+			TALLOC_FREE(tracee->recv_name_sizes);
+			if (peek_socketcall_args(tracee, args_addr, args,
+						 call == SYS_RECVMSG ? 3 : call == SYS_RECV ? 4 : 6) < 0)
+				break;
+
+			sock = get_netlink_socket(tracee, (int) args[0]);
+			if (sock == NULL || !sock->fake) {
+				note_netns_netlink_reply(tracee, sock);
+
+				/* See case PR_recvfrom.  */
+				if (call == SYS_RECVFROM)
+					(void) prepare_recvfrom_exit(tracee, (int) args[0],
+								     args[4], args[5]);
+				else if (call == SYS_RECVMSG)
+					(void) prepare_recvmsg_exit(tracee, (int) args[0], args[1]);
+				break;
+			}
+
+			if (call == SYS_RECVMSG)
+				answered = emulate_fake_netlink_recvmsg(tracee, sock, args[1],
+									(int) args[2], &result);
+			else
+				answered = emulate_fake_netlink_recvfrom(tracee, sock, args[1], args[2],
+									 (int) args[3], args[4],
+									 args[5], &result);
+			if (answered) {
+				poke_reg(tracee, SYSARG_RESULT, result);
+				set_sysnum(tracee, PR_void);
+			}
+			break;
+		}
 
 		case SYS_ACCEPT:
 		case SYS_ACCEPT4:
@@ -1865,6 +3173,24 @@ int translate_syscall_enter(Tracee *tracee)
 			/* Fall through.  */
 		case SYS_GETSOCKNAME:
 		case SYS_GETPEERNAME:
+			/* See case PR_getsockname.  */
+			if (!special) {
+				word_t args[3];
+				NetlinkSocket *sock = NULL;
+
+				if (peek_socketcall_args(tracee, args_addr, args, 3) == 0)
+					sock = fake_netlink_socket(tracee, (int) args[0]);
+				if (sock != NULL) {
+					int rc = write_fake_netlink_sockname(tracee, args[1], args[2],
+									     sock->port_id);
+
+					poke_reg(tracee, SYSARG_RESULT, (word_t) rc);
+					set_sysnum(tracee, PR_void);
+					status = 0;
+					break;
+				}
+			}
+
 			/* Remember: PEEK_WORD puts -errno in status and breaks
 			 * if an error occured.  */
 			size_addr =  PEEK_WORD(SYSARG_ADDR(3), 0);
@@ -1874,6 +3200,61 @@ int translate_syscall_enter(Tracee *tracee)
 			poke_reg(tracee, SYSARG_6, size);
 			status = 0;
 			break;
+
+		case SYS_SEND:
+		case SYS_SENDTO:
+		case SYS_SENDMSG:
+		case SYS_SENDMMSG: {
+			word_t call = peek_reg(tracee, CURRENT, SYSARG_1);
+
+			/* See case PR_sendto and the following ones.  */
+			if (call != SYS_SENDMMSG) {
+				NetlinkSocket *sock;
+				word_t args[3] = { 0 };
+
+				status = peek_socketcall_args(tracee, args_addr, args,
+							      call == SYS_SENDMSG ? 2 : 3);
+				if (status < 0) {
+					/* Let the kernel report a bad address.  */
+					status = 0;
+					break;
+				}
+
+				sock = get_netlink_socket(tracee, (int) args[0]);
+				if (sock != NULL && sock->fake) {
+					word_t result = args[2];
+
+					if (call == SYS_SENDMSG)
+						result = emulate_fake_netlink_sendmsg(tracee, sock, args[1]);
+					else
+						build_fake_netlink_reply(tracee, sock, args[1], args[2]);
+
+					poke_reg(tracee, SYSARG_RESULT, result);
+					set_sysnum(tracee, PR_void);
+					status = 0;
+					break;
+				}
+
+				if (call != SYS_SENDMSG)
+					note_netns_netlink_request(tracee, sock, args[1], args[2]);
+				else if (is_netns_netlink_socket(tracee, sock)) {
+					word_t base, len;
+
+					if (msghdr_first_iovec(tracee, args[1], &base, &len))
+						note_netns_netlink_request(tracee, sock, base, len);
+				}
+			}
+
+			status = translate_socketcall_send_enter(tracee, call, &args_addr);
+			if (status <= 0)
+				break;
+
+			poke_reg(tracee, SYSARG_2, args_addr);
+			keep_pushed_args(tracee);
+
+			status = 0;
+			break;
+		}
 
 		default:
 			status = 0;
@@ -1890,7 +3271,8 @@ int translate_syscall_enter(Tracee *tracee)
 		size      = PEEK_WORD(SYSARG_ADDR(3), 0);
 
 		sock_addr_saved = sock_addr;
-		status = translate_socketcall_enter(tracee, &sock_addr, size);
+		status = translate_socketcall_enter(tracee, &sock_addr, size,
+						    peek_reg(tracee, CURRENT, SYSARG_1) == SYS_BIND);
 		if (status <= 0)
 			break;
 
@@ -1916,7 +3298,6 @@ int translate_syscall_enter(Tracee *tracee)
 	case PR_chmod:
 	case PR_chown:
 	case PR_chown32:
-	case PR_chroot:
 	case PR_getxattr:
 	case PR_listxattr:
 	case PR_mknod:
@@ -1938,10 +3319,27 @@ int translate_syscall_enter(Tracee *tracee)
 		status = translate_sysarg(tracee, SYSARG_1, REGULAR);
 		break;
 
-	/* Pretend namespace syscalls succeed without doing anything;
-	 * PRoot can't really create namespaces, and sandbox helpers
-	 * like bubblewrap only check the return value.  */
+	/* The kernel never changes the root of a tracee: PRoot emulates
+	 * chroot(2) at the exit stage (see apply_emulated_chroot()).  The
+	 * kernel only tells whether the tracee may make it, with
+	 * chroot("/"), which changes nothing: the root of a tracee is the
+	 * one of PRoot.  */
+	case PR_chroot:
+		status = set_sysarg_data(tracee, "/", sizeof("/"), SYSARG_1);
+		break;
+
+	/* Pretend namespace syscalls succeed; PRoot can't really
+	 * create namespaces.  What it emulates of those unshare(2)
+	 * asks for is unshared though, see apply_emulated_unshare().  */
 	case PR_unshare:
+		status = apply_emulated_unshare(tracee);
+		if (status < 0)
+			break;
+		poke_reg(tracee, SYSARG_RESULT, 0);
+		set_sysnum(tracee, PR_void);
+		status = 0;
+		break;
+
 	case PR_setns:
 		poke_reg(tracee, SYSARG_RESULT, 0);
 		set_sysnum(tracee, PR_void);
@@ -1963,14 +3361,19 @@ int translate_syscall_enter(Tracee *tracee)
 	 * tracking the child through PTRACE_EVENT_CLONE.  When the
 	 * caller asked for CLONE_NEWNS, remember it on the tracee so
 	 * the new child gets isolated bindings (otherwise emulated
-	 * mount(2) calls in the child would leak into the parent).  */
+	 * mount(2) calls in the child would leak into the parent); same
+	 * for CLONE_NEWNET, so the child gets rtnetlink answers for the
+	 * network namespace it believes it was given.  */
 	case PR_clone: {
 		word_t flags = peek_reg(tracee, CURRENT, SYSARG_1);
 		if ((flags & CLONE_NS_MASK) != 0) {
 			if ((flags & CLONE_NEWNS) != 0)
 				tracee->clone_stripped_newns = true;
+			if ((flags & CLONE_NEWNET) != 0)
+				tracee->clone_stripped_newnet = true;
 			poke_reg(tracee, SYSARG_1, flags & ~(word_t) CLONE_NS_MASK);
 		}
+		force_fork_sysexit(tracee);
 		status = 0;
 		break;
 	}
@@ -1985,13 +3388,22 @@ int translate_syscall_enter(Tracee *tracee)
 			if (errno == 0 && (flags & CLONE_NS_MASK) != 0) {
 				if ((flags & CLONE_NEWNS) != 0)
 					tracee->clone_stripped_newns = true;
+				if ((flags & CLONE_NEWNET) != 0)
+					tracee->clone_stripped_newnet = true;
 				poke_word(tracee, args_addr,
 					  flags & ~(word_t) CLONE_NS_MASK);
 			}
 		}
+		force_fork_sysexit(tracee);
 		status = 0;
 		break;
 	}
+
+	case PR_fork:
+	case PR_vfork:
+		force_fork_sysexit(tracee);
+		status = 0;
+		break;
 
 	/* mount(2) and pivot_root(2) are emulated by translating them
 	 * into PRoot bindings (see emulate_mount/emulate_pivot_root)
@@ -2010,6 +3422,57 @@ int translate_syscall_enter(Tracee *tracee)
 		status = 0;
 		break;
 
+	/* The file-descriptor based mount API has no such emulation.
+	 * Letting it reach the kernel would either fail (no
+	 * CAP_SYS_ADMIN) or, when PRoot runs as root, really mount
+	 * behind the bindings' back.  Report it as missing, like
+	 * kernels before 5.2 do: libmount then falls back to mount(2),
+	 * emulated above, as soon as the first call it makes, fsopen(2)
+	 * or open_tree(2), fails with ENOSYS.  */
+	case PR_fsopen:
+	case PR_fsconfig:
+	case PR_fsmount:
+	case PR_fspick:
+	case PR_move_mount:
+	case PR_mount_setattr:
+	case PR_open_tree_attr:
+		status = -ENOSYS;
+		break;
+
+	case PR_open_tree:
+		/* int open_tree(int dirfd, const char *pathname, unsigned int flags) */
+		dirfd = peek_reg(tracee, CURRENT, SYSARG_1);
+		flags = peek_reg(tracee, CURRENT, SYSARG_3);
+
+		/* A cloned tree is only good for move_mount(2), which is
+		 * missing too.  Without OPEN_TREE_CLONE this is an
+		 * O_PATH-like open and the path is translated.  */
+		if ((flags & OPEN_TREE_CLONE) != 0) {
+			status = -ENOSYS;
+			break;
+		}
+
+		status = get_sysarg_path(tracee, path, SYSARG_2);
+		if (status < 0)
+			break;
+
+		/* An empty path with AT_EMPTY_PATH names @dirfd itself;
+		 * for AT_FDCWD the kernel would use the tracee's real
+		 * working directory, which PRoot never changes, instead
+		 * of the guest one.  A NULL path is left for the kernel
+		 * to reject.  */
+		if (   path[0] == '\0'
+		    && dirfd == AT_FDCWD
+		    && (flags & AT_EMPTY_PATH) != 0
+		    && peek_reg(tracee, CURRENT, SYSARG_2) != 0)
+			strcpy(path, ".");
+
+		if ((flags & AT_SYMLINK_NOFOLLOW) != 0)
+			status = translate_path2(tracee, dirfd, path, SYSARG_2, SYMLINK);
+		else
+			status = translate_path2(tracee, dirfd, path, SYSARG_2, REGULAR);
+		break;
+
 	case PR_open:
 		flags = peek_reg(tracee, CURRENT, SYSARG_2);
 
@@ -2020,16 +3483,18 @@ int translate_syscall_enter(Tracee *tracee)
 			tracee->restart_how = PTRACE_SYSCALL;
 		}
 
-		if (   ((flags & O_NOFOLLOW) != 0)
-		    || ((flags & O_EXCL) != 0 && (flags & O_CREAT) != 0))
-			status = translate_sysarg(tracee, SYSARG_1, SYMLINK);
-		else
-			status = translate_sysarg(tracee, SYSARG_1, REGULAR);
+		status = get_sysarg_path(tracee, path, SYSARG_1);
+		if (status < 0)
+			break;
+
+		status = translate_open_path(tracee, AT_FDCWD, path, SYSARG_1, flags,
+					     (flags & O_PATH) != 0);
 		if (status >= 0)
-			maybe_redirect_userns_file(tracee, SYSARG_1);
+			maybe_redirect_userns_file(tracee, SYSARG_1, flags);
 		break;
 
 	case PR_fchownat:
+	case PR_fchmodat2:
 	case PR_fstatat64:
 	case PR_newfstatat:
 	case PR_utimensat:
@@ -2044,6 +3509,8 @@ int translate_syscall_enter(Tracee *tracee)
 			|| syscall_number == PR_name_to_handle_at)
 			? peek_reg(tracee, CURRENT, SYSARG_5)
 			: peek_reg(tracee, CURRENT, SYSARG_4);
+
+		empty_path_at_cwd(tracee, dirfd, path, SYSARG_2, flags);
 
 		if ((flags & AT_SYMLINK_NOFOLLOW) != 0)
 			status = translate_path2(tracee, dirfd, path, SYSARG_2, SYMLINK);
@@ -2061,6 +3528,11 @@ int translate_syscall_enter(Tracee *tracee)
 		status = get_sysarg_path(tracee, path, SYSARG_2);
 		if (status < 0)
 			break;
+
+		/* Only faccessat2 has a flags argument.  */
+		if (syscall_number == PR_faccessat2)
+			empty_path_at_cwd(tracee, dirfd, path, SYSARG_2,
+					peek_reg(tracee, CURRENT, SYSARG_4));
 
 		status = translate_path2(tracee, dirfd, path, SYSARG_2, REGULAR);
 		break;
@@ -2084,10 +3556,24 @@ int translate_syscall_enter(Tracee *tracee)
 	case PR_lstat:
 	case PR_lstat64:
 	case PR_oldlstat:
-	case PR_unlink:
 	case PR_rmdir:
-	case PR_mkdir:
 		status = translate_sysarg(tracee, SYSARG_1, SYMLINK);
+		break;
+
+	case PR_unlink:
+		status = translate_unlinked_path(tracee, AT_FDCWD, SYSARG_1, true,
+						 unlinked_host, unlinked_guest);
+		break;
+
+	case PR_mkdir:
+		/* The final component is created by the kernel: translate the
+		 * parent only so PRoot doesn't probe the not-yet-existing name
+		 * (see translate_path2_parent).  */
+		status = get_sysarg_path(tracee, path, SYSARG_1);
+		if (status < 0)
+			break;
+
+		status = translate_path2_parent(tracee, AT_FDCWD, path, SYSARG_1);
 		break;
 
 	case PR_linkat:
@@ -2103,6 +3589,8 @@ int translate_syscall_enter(Tracee *tracee)
 		if (status < 0)
 			break;
 
+		empty_path_at_cwd(tracee, olddirfd, oldpath, SYSARG_2, flags);
+
 		if ((flags & AT_SYMLINK_FOLLOW) != 0)
 			status = translate_path2(tracee, olddirfd, oldpath, SYSARG_2, REGULAR);
 		else
@@ -2110,7 +3598,7 @@ int translate_syscall_enter(Tracee *tracee)
 		if (status < 0)
 			break;
 
-		status = translate_path2(tracee, newdirfd, newpath, SYSARG_4, SYMLINK);
+		status = translate_path2_parent(tracee, newdirfd, newpath, SYSARG_4);
 		break;
 
 	case PR_openat2: {
@@ -2122,7 +3610,9 @@ int translate_syscall_enter(Tracee *tracee)
 		 * open_how struct rather than in a register, so move them into
 		 * SYSARG_3.  The how.resolve flags (RESOLVE_BENEATH, ...) are
 		 * dropped: they reject the absolute host paths PRoot produces,
-		 * and PRoot already keeps path resolution inside the rootfs.  */
+		 * and PRoot already keeps path resolution inside the rootfs.
+		 * RESOLVE_IN_ROOT changes which file is opened though, so it
+		 * is applied right here.  */
 		struct proot_open_how how = {};
 		word_t how_size = peek_reg(tracee, CURRENT, SYSARG_4);
 		if (how_size > sizeof(how))
@@ -2133,12 +3623,25 @@ int translate_syscall_enter(Tracee *tracee)
 		set_sysnum(tracee, PR_openat);
 		poke_reg(tracee, SYSARG_3, how.flags);
 		poke_reg(tracee, SYSARG_4, how.mode);
+
+		status = resolve_openat2_in_root(tracee, how.flags, how.resolve);
+		if (status < 0)
+			break;
+
+		/* Sandbox helpers resolve paths in their new root with
+		 * openat2(2), see remember_fd_path().  */
+		tracee->opening_with_openat2 = true;
 	}
 		/* Fall through.  */
 
-	case PR_openat:
+	case PR_openat: {
+		bool remember;
+
 		dirfd = peek_reg(tracee, CURRENT, SYSARG_1);
 		flags = peek_reg(tracee, CURRENT, SYSARG_3);
+
+		remember = (flags & O_PATH) != 0 || tracee->opening_with_openat2;
+		tracee->opening_with_openat2 = false;
 
 		status = get_sysarg_path(tracee, path, SYSARG_2);
 		if (status < 0)
@@ -2149,18 +3652,13 @@ int translate_syscall_enter(Tracee *tracee)
 			tracee->restart_how = PTRACE_SYSCALL;
 		}
 
-		if (   ((flags & O_NOFOLLOW) != 0)
-			|| ((flags & O_EXCL) != 0 && (flags & O_CREAT) != 0))
-			status = translate_path2(tracee, dirfd, path, SYSARG_2, SYMLINK);
-		else
-			status = translate_path2(tracee, dirfd, path, SYSARG_2, REGULAR);
+		status = translate_open_path(tracee, dirfd, path, SYSARG_2, flags, remember);
 		if (status >= 0)
-			maybe_redirect_userns_file(tracee, SYSARG_2);
+			maybe_redirect_userns_file(tracee, SYSARG_2, flags);
 		break;
+	}
 
 	case PR_readlinkat:
-	case PR_unlinkat:
-	case PR_mkdirat:
 		dirfd = peek_reg(tracee, CURRENT, SYSARG_1);
 
 		status = get_sysarg_path(tracee, path, SYSARG_2);
@@ -2170,13 +3668,43 @@ int translate_syscall_enter(Tracee *tracee)
 		status = translate_path2(tracee, dirfd, path, SYSARG_2, SYMLINK);
 		break;
 
+	case PR_unlinkat:
+		dirfd = peek_reg(tracee, CURRENT, SYSARG_1);
+		flags = peek_reg(tracee, CURRENT, SYSARG_3);
+
+		/* A directory isn't kept, see keep_bound_file().  */
+		status = translate_unlinked_path(tracee, dirfd, SYSARG_2,
+						 (flags & AT_REMOVEDIR) == 0,
+						 unlinked_host, unlinked_guest);
+		break;
+
+	case PR_mkdirat:
+		/* Created destination: translate the parent only, don't probe
+		 * the new directory name (see translate_path2_parent).  */
+		dirfd = peek_reg(tracee, CURRENT, SYSARG_1);
+
+		status = get_sysarg_path(tracee, path, SYSARG_2);
+		if (status < 0)
+			break;
+
+		status = translate_path2_parent(tracee, dirfd, path, SYSARG_2);
+		break;
+
 	case PR_link:
 	case PR_rename:
 		status = translate_sysarg(tracee, SYSARG_1, SYMLINK);
 		if (status < 0)
 			break;
 
-		status = translate_sysarg(tracee, SYSARG_2, SYMLINK);
+		if (syscall_number == PR_link) {
+			status = get_sysarg_path(tracee, path, SYSARG_2);
+			if (status < 0)
+				break;
+
+			status = translate_path2_parent(tracee, AT_FDCWD, path, SYSARG_2);
+		}
+		else
+			status = translate_sysarg(tracee, SYSARG_2, SYMLINK);
 		break;
 
 	case PR_renameat:
@@ -2200,7 +3728,14 @@ int translate_syscall_enter(Tracee *tracee)
 		break;
 
 	case PR_symlink:
-		status = translate_sysarg(tracee, SYSARG_2, SYMLINK);
+		/* SYSARG_1 is the symlink's contents (not a path); only the
+		 * linkpath in SYSARG_2 is created.  Translate its parent only
+		 * so PRoot doesn't probe the new name (see translate_path2_parent).  */
+		status = get_sysarg_path(tracee, newpath, SYSARG_2);
+		if (status < 0)
+			break;
+
+		status = translate_path2_parent(tracee, AT_FDCWD, newpath, SYSARG_2);
 		break;
 
 	case PR_symlinkat:
@@ -2210,7 +3745,7 @@ int translate_syscall_enter(Tracee *tracee)
 		if (status < 0)
 			break;
 
-		status = translate_path2(tracee, newdirfd, newpath, SYSARG_3, SYMLINK);
+		status = translate_path2_parent(tracee, newdirfd, newpath, SYSARG_3);
 		break;
 
 	case PR_statx:
@@ -2219,6 +3754,9 @@ int translate_syscall_enter(Tracee *tracee)
 		status = get_sysarg_path(tracee, newpath, SYSARG_2);
 		if (status < 0)
 			break;
+
+		empty_path_at_cwd(tracee, newdirfd, newpath, SYSARG_2,
+				peek_reg(tracee, CURRENT, SYSARG_3));
 
 		status = translate_path2(
 			tracee,
@@ -2317,8 +3855,43 @@ int translate_syscall_enter(Tracee *tracee)
 			poke_reg(tracee, SYSARG_2, TCSETS);
 #endif
 
+		/* Only these requests need the exit stage: a rewritten
+		 * request gets its original value back there, and the
+		 * EACCES of FICLONE is remapped, see translate_syscall_exit().
+		 * Applications issue ioctl(2) all the time, isatty(3) for
+		 * one, hence the filter doesn't ask for it.  */
+		if (   cmd == _IOW(0x94, 9, int) /* FICLONE */
+		    || peek_reg(tracee, CURRENT, SYSARG_2) != cmd)
+			request_sysexit(tracee);
+
 		break;
 	}
+
+	case PR_setrlimit:
+	case PR_prlimit64: {
+		Reg sysarg = (syscall_number == PR_prlimit64 ? SYSARG_2 : SYSARG_1);
+
+		/* Only a new stack limit needs the exit stage, see
+		 * translate_setrlimit_exit().  glibc's getrlimit(3) is
+		 * prlimit64(2) without a new limit.  */
+		if (   peek_reg(tracee, CURRENT, sysarg) == RLIMIT_STACK
+		    && peek_reg(tracee, CURRENT, sysarg + 1) != 0)
+			request_sysexit(tracee);
+
+		status = 0;
+		break;
+	}
+
+#if defined(ARCH_X86_64)
+	case PR_uname:
+		/* Only 32-bit programs need the exit stage, which tells
+		 * them the machine is "i686", see translate_syscall_exit().  */
+		if (get_abi(tracee) == ABI_2)
+			request_sysexit(tracee);
+
+		status = 0;
+		break;
+#endif
 	
 	case PR_memfd_create:
 		{
@@ -2352,15 +3925,25 @@ int translate_syscall_enter(Tracee *tracee)
 	case PR_close: {
 		int closed_fd = (int) peek_reg(tracee, CURRENT, SYSARG_1);
 
+		/* close(2) isn't in the seccomp filter: nearly every
+		 * open(2) is followed by one, they would double the
+		 * stops of many programs.  It is seen here only without
+		 * seccomp, or when it happens to be the syscall after
+		 * one that asked for PTRACE_SYSCALL mode.  So what is
+		 * done here is only a shortcut, everything that tracks
+		 * descriptors also notices on its own that they were
+		 * closed.  */
+
 		/* Stop tracking auxv_fd once the tracee closes it. */
 		if (tracee->auxv_fd >= 0 && closed_fd == tracee->auxv_fd)
 			tracee->auxv_fd = -1;
 
-		/* Drop the fd from the fake-AF_NETLINK tracking set,
-		 * otherwise its number could be reused for an unrelated
-		 * file and we'd keep intercepting sendto/recvfrom on
-		 * it.  */
-		unmark_fake_netlink_fd(tracee, closed_fd);
+		forget_fd_path(tracee->pid, closed_fd);
+
+		/* Drop the fd from the netlink tracking set, otherwise
+		 * its number could be reused for an unrelated file and
+		 * we'd keep intercepting sendto/recvfrom on it.  */
+		forget_netlink_fd(tracee, closed_fd);
 		break;
 	}
 
@@ -2372,6 +3955,15 @@ end:
 	if (status2 < 0)
 		status = status2;
 
+	/* Only once the extensions let the guest remove the file,
+	 * fake_id0 checks the permissions for instance.  */
+	if (   status >= 0
+	    && unlinked_guest[0] != '\0'
+	    && get_sysnum(tracee, CURRENT) == get_sysnum(tracee, ORIGINAL)
+	    && keep_bound_file(tracee, unlinked_host, unlinked_guest) > 0) {
+		poke_reg(tracee, SYSARG_RESULT, 0);
+		set_sysnum(tracee, PR_void);
+	}
+
 	return status;
 }
-
