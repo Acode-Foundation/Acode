@@ -81,6 +81,31 @@ body.no-animation {
       &::-webkit-scrollbar {
         display: none;
       }
+
+      // Plugin icons reduced to a theme-coloured mask by sidebarApps/iconNormalizer
+      .icon.mono-icon {
+        background-image: none !important;
+
+        &::before {
+          content: "" !important;
+          position: absolute;
+          inset: 0;
+          width: 20px;
+          height: 20px;
+          margin: auto;
+          transform: none;
+          background: currentColor !important;
+          -webkit-mask: var(--mono-icon-mask) no-repeat center / contain;
+          mask: var(--mono-icon-mask) no-repeat center / contain;
+        }
+      }
+
+      .icon.mono-icon-fallback {
+        background-position: center !important;
+        background-repeat: no-repeat !important;
+        background-size: 20px !important;
+        filter: grayscale(1);
+      }
     }
 
     .user-icon-container {

@@ -958,6 +958,7 @@ class Acode {
 	addIcon(className, src, options = {}) {
 		let style = document.head.get(`style[icon="${className}"]`);
 		if (!style) {
+			const url = `url("${String(src).replace(/["\\\n]/g, "\\$&")}")`;
 			let css;
 			if (options.monochrome) {
 				// Monochrome icons: use mask-image (on ::before) for currentColor/theme support
@@ -968,14 +969,14 @@ class Acode {
 					width: 24px;
 					height: 24px;
 					vertical-align: middle;
-					-webkit-mask: url(${src}) no-repeat center / contain;
-					mask: url(${src}) no-repeat center / contain;
+					-webkit-mask: ${url} no-repeat center / contain;
+					mask: ${url} no-repeat center / contain;
 					background-color: currentColor;
 				}`;
 			} else {
 				// Default: preserve original icon colors
 				css = `.icon.${className}{
-					background: url(${src}) no-repeat center / 24px;
+					background: ${url} no-repeat center / 24px;
 				}`;
 			}
 			style = <style icon={className}>{css}</style>;
