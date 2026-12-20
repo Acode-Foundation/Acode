@@ -35,7 +35,7 @@
 #include <stdlib.h>      /* strtol(3), */
 #include <linux/auxvec.h>/* AT_,  */
 #include <sys/socket.h>  /* cmsghdr, */
-#include <linux/net.h>   /* SYS_SENDMSG, */
+#include <linux/net.h>   /* SYS_SOCKET, SYS_GETSOCKOPT, */
 
 #include "extension/extension.h"
 #include "syscall/syscall.h"
@@ -48,11 +48,9 @@
 #include "tracee/mem.h"
 #include "execve/auxv.h"
 #include "path/binding.h"
-#include "path/f2fs-bug.h"
 #include "arch.h"
 
 #include "extension/fake_id0/chown.h"
-#include "extension/fake_id0/chroot.h"
 #include "extension/fake_id0/getsockopt.h"
 #include "extension/fake_id0/sendmsg.h"
 #include "extension/fake_id0/socket.h"
@@ -73,10 +71,34 @@
 #endif
 
 /**
- * Copy config->@field to the tracee's memory location pointed to by @sysarg.
+ * Return true if @sysnum is the legacy getresuid/getresgid of a 32-bit
+ * ABI, which reports 16-bit IDs; getres[ug]id32 and the syscalls of
+ * 64-bit ABIs report 32-bit IDs.
  */
-#define POKE_MEM_ID(sysarg, field) do {					\
-	poke_uint16(tracee, peek_reg(tracee, ORIGINAL, sysarg), config->field);	\
+static bool is_16bit_id_syscall(const Tracee *tracee, Sysnum sysnum)
+{
+	if (sysnum != PR_getresuid && sysnum != PR_getresgid)
+		return false;
+#if defined(ARCH_X86_64) || defined(ARCH_ARM64)
+	return get_abi(tracee) == ABI_2;
+#else
+	(void) tracee;
+	return true;
+#endif
+}
+
+/**
+ * Copy config->@field to the tracee's memory location pointed to by
+ * @sysarg, 16 or 32 bits wide according to @sysnum.  Android apps
+ * outside the owner user have IDs above 65535, so a 16-bit write
+ * would leave their high bits in the tracee's 32-bit uid_t.
+ */
+#define POKE_MEM_ID(sysnum, sysarg, field) do {				\
+	word_t address = peek_reg(tracee, ORIGINAL, sysarg);		\
+	if (is_16bit_id_syscall(tracee, sysnum))			\
+		poke_uint16(tracee, address, config->field);		\
+	else								\
+		poke_uint32(tracee, address, config->field);		\
 	if (errno != 0)							\
 		return -errno;						\
 } while (0)
@@ -306,6 +328,9 @@ static FilteredSysnum filtered_sysnums[] = {
 	{ PR_linkat,		FILTER_SYSEXIT },
 	{ PR_mkdir,		FILTER_SYSEXIT },
 	{ PR_mkdirat,		FILTER_SYSEXIT },
+	{ PR_rename,		FILTER_SYSEXIT },
+	{ PR_renameat,		FILTER_SYSEXIT },
+	{ PR_renameat2,		FILTER_SYSEXIT },
 	{ PR_symlink,		FILTER_SYSEXIT },
 	{ PR_symlinkat,		FILTER_SYSEXIT },
 	{ PR_umask,		FILTER_SYSEXIT },
@@ -321,27 +346,28 @@ static FilteredSysnum filtered_sysnums[] = {
 	{ PR_execve,		FILTER_SYSEXIT },
 	{ PR_fchmod,		FILTER_SYSEXIT },
 	{ PR_fchmodat,		FILTER_SYSEXIT },
+	{ PR_fchmodat2,		FILTER_SYSEXIT },
 	{ PR_fchown,		FILTER_SYSEXIT },
 	{ PR_fchown32,		FILTER_SYSEXIT },
 	{ PR_fchownat,		FILTER_SYSEXIT },
 	{ PR_fstat,		FILTER_SYSEXIT },
 	{ PR_fstat64,		FILTER_SYSEXIT },
 	{ PR_fstatat64,		FILTER_SYSEXIT },
-	{ PR_getegid,		FILTER_SYSEXIT },
-	{ PR_getegid32,		FILTER_SYSEXIT },
-	{ PR_geteuid,		FILTER_SYSEXIT },
-	{ PR_geteuid32,		FILTER_SYSEXIT },
-	{ PR_getgid,		FILTER_SYSEXIT },
-	{ PR_getgid32,		FILTER_SYSEXIT },
+	{ PR_getegid,		0 },
+	{ PR_getegid32,		0 },
+	{ PR_geteuid,		0 },
+	{ PR_geteuid32,		0 },
+	{ PR_getgid,		0 },
+	{ PR_getgid32,		0 },
 	{ PR_getgroups,		FILTER_SYSEXIT },
 	{ PR_getgroups32,	FILTER_SYSEXIT },
 	{ PR_getresgid,		FILTER_SYSEXIT },
 	{ PR_getresgid32,	FILTER_SYSEXIT },
 	{ PR_getresuid,		FILTER_SYSEXIT },
 	{ PR_getresuid32,	FILTER_SYSEXIT },
-	{ PR_getuid,		FILTER_SYSEXIT },
-	{ PR_getuid32,		FILTER_SYSEXIT },
-	{ PR_getsockopt,	FILTER_SYSEXIT },
+	{ PR_getuid,		0 },
+	{ PR_getuid32,		0 },
+	{ PR_getsockopt,	0 },
 	{ PR_lchown,		FILTER_SYSEXIT },
 	{ PR_lchown32,		FILTER_SYSEXIT },
 	{ PR_lstat,		FILTER_SYSEXIT },
@@ -351,7 +377,7 @@ static FilteredSysnum filtered_sysnums[] = {
 	{ PR_newfstatat,	FILTER_SYSEXIT },
 	{ PR_oldlstat,		FILTER_SYSEXIT },
 	{ PR_oldstat,		FILTER_SYSEXIT },
-	{ PR_prctl,		FILTER_SYSEXIT },
+	{ PR_prctl,		0 },
 	{ PR_sendmsg,		0 },
 	{ PR_setfsgid,		FILTER_SYSEXIT },
 	{ PR_setfsgid32,	FILTER_SYSEXIT },
@@ -374,7 +400,8 @@ static FilteredSysnum filtered_sysnums[] = {
 	{ PR_setxattr,		FILTER_SYSEXIT },
 	{ PR_setdomainname,	FILTER_SYSEXIT },
 	{ PR_sethostname,	FILTER_SYSEXIT },
-	{ PR_socket,		FILTER_SYSEXIT },
+	{ PR_socket,		0 },
+	{ PR_socketcall,	0 },
 	{ PR_lsetxattr,		FILTER_SYSEXIT },
 	{ PR_fsetxattr,		FILTER_SYSEXIT },
 	{ PR_stat,		FILTER_SYSEXIT },
@@ -399,22 +426,30 @@ static int restore_mode(ModifiedNode *node)
  * Force permissions of @path to "rwx" during the path translation of
  * current @tracee's syscall, in order to simulate CAP_DAC_OVERRIDE.
  * The original permissions are restored through talloc destructors.
- * See canonicalize() for the meaning of @is_final.
+ * See HostPathAccess for the meaning of @access.
  */
-static void override_permissions(const Tracee *tracee, const char *path, bool is_final)
+static void override_permissions(const Tracee *tracee, const char *path,
+				const HostPathAccess *access)
 {
+	bool is_final = access->is_final;
 	ModifiedNode *node;
 	struct stat perms;
 	mode_t new_mode;
 	int status;
 
-	/* Get the meta-data */
-	if (should_skip_file_access_due_to_f2fs_bug(tracee, path)) 
+	/* Get the meta-data: stat(2) can't succeed where lstat(2)
+	 * failed -- or was skipped because of the f2fs bug -- and it
+	 * reports the same as lstat(2) for anything but a symlink.  */
+	if (access->lstat == NULL)
 		return;
 
-	status = stat(path, &perms);
-	if (status < 0)
-		return;
+	if (S_ISLNK(access->lstat->st_mode)) {
+		status = stat(path, &perms);
+		if (status < 0)
+			return;
+	}
+	else
+		perms = *access->lstat;
 
 	/* Copy the current permissions */
 	new_mode = perms.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO);
@@ -449,6 +484,19 @@ static void override_permissions(const Tracee *tracee, const char *path, bool is
 			node->mode = peek_reg(tracee, ORIGINAL, SYSARG_3);
 			break;
 
+		case PR_fchmodat2:
+			/* The mode of a symlink can't be changed: with
+			 * AT_SYMLINK_NOFOLLOW the syscall fails with EOPNOTSUPP
+			 * and leaves everything as is.  Don't hand the new mode
+			 * over to the target of the symlink, which is the file
+			 * stat(2) above looked at; restore its previous mode.  */
+			if ((peek_reg(tracee, ORIGINAL, SYSARG_4) & AT_SYMLINK_NOFOLLOW) != 0
+			    && S_ISLNK(access->lstat->st_mode))
+				node->mode = perms.st_mode;
+			else
+				node->mode = peek_reg(tracee, ORIGINAL, SYSARG_3);
+			break;
+
 		/* For stat syscalls: don't touch the mode of the final component.  */
 		case PR_fstatat64:
 		case PR_lstat:
@@ -460,6 +508,7 @@ static void override_permissions(const Tracee *tracee, const char *path, bool is
 		case PR_stat64:
 		case PR_statfs:
 		case PR_statfs64:
+		case PR_statx:
 			return;
 
 		/* Otherwise: restore the previous mode of the final component.  */
@@ -559,17 +608,42 @@ static int handle_perm_err_exit_end(Tracee *tracee, Config *config, bool even_if
 	return 0;
 }
 
-static int handle_getresuid_exit_end(Tracee *tracee, Config *config) {
-	POKE_MEM_ID(SYSARG_1, ruid);
-	POKE_MEM_ID(SYSARG_2, euid);
-	POKE_MEM_ID(SYSARG_3, suid);
+/**
+ * Make the current syscall of @tracee return @result without letting
+ * the kernel run it.  Its result doesn't depend on the kernel, so it
+ * is set right now, at the enter stage, which spares the exit stop.
+ * This function always returns 0.
+ */
+static int answer_at_enter(Tracee *tracee, word_t result)
+{
+	set_sysnum(tracee, PR_void);
+	poke_reg(tracee, SYSARG_RESULT, result);
 	return 0;
 }
 
-static int handle_getresgid_exit_end(Tracee *tracee, Config *config) {
-	POKE_MEM_ID(SYSARG_1, rgid);
-	POKE_MEM_ID(SYSARG_2, egid);
-	POKE_MEM_ID(SYSARG_3, sgid);
+/**
+ * Ask for the exit stage of the current syscall of @tracee, which is
+ * filtered without FILTER_SYSEXIT because its exit stage has work to
+ * do in a few cases only.  This function always returns 0.
+ */
+static int request_sysexit(Tracee *tracee)
+{
+	tracee->sysexit_pending = true;
+	tracee->restart_how = PTRACE_SYSCALL;
+	return 0;
+}
+
+static int handle_getresuid_exit_end(Tracee *tracee, Config *config, Sysnum sysnum) {
+	POKE_MEM_ID(sysnum, SYSARG_1, ruid);
+	POKE_MEM_ID(sysnum, SYSARG_2, euid);
+	POKE_MEM_ID(sysnum, SYSARG_3, suid);
+	return 0;
+}
+
+static int handle_getresgid_exit_end(Tracee *tracee, Config *config, Sysnum sysnum) {
+	POKE_MEM_ID(sysnum, SYSARG_1, rgid);
+	POKE_MEM_ID(sysnum, SYSARG_2, egid);
+	POKE_MEM_ID(sysnum, SYSARG_3, sgid);
 	return 0;
 }
 
@@ -625,6 +699,8 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
 		return handle_unlink_enter_end(tracee, IGNORE_SYSARG, SYSARG_1, config);
 
 	/* handle_rename(tracee, oldfd_sysarg, oldpath_sysarg, newfd_sysarg, newpath_sysarg, config) */
+	/* int renameat2(int olddirfd, const char *oldpath, int newdirfd, const char *newpath, unsigned int flags) */
+	case PR_renameat2:
 	/* int renameat(int olddirfd, const char *oldpath, int newdirfd, const char *newpath) */
 	case PR_renameat:
 		return handle_rename_enter_end(tracee, SYSARG_1, SYSARG_2, SYSARG_3, SYSARG_4, config);
@@ -640,10 +716,33 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
 	case PR_fchmod: 
 		return handle_chmod_enter_end(tracee, IGNORE_SYSARG, SYSARG_2, 
 			SYSARG_1, IGNORE_SYSARG, config);
+	/* int fchmodat2(int dirfd, const char *pathname, mode_t mode, int flags) */
+	case PR_fchmodat2: {
+		char path[2];
+
+		/* With AT_EMPTY_PATH, an empty path makes fchmodat2 act on
+		 * dirfd itself, as fchmod does.  */
+		if ((peek_reg(tracee, ORIGINAL, SYSARG_4) & AT_EMPTY_PATH) != 0
+		    && read_string(tracee, path, peek_reg(tracee, CURRENT, SYSARG_2), sizeof(path)) > 0
+		    && path[0] == '\0')
+			return handle_chmod_enter_end(tracee, IGNORE_SYSARG, SYSARG_3,
+				SYSARG_1, IGNORE_SYSARG, config);
+	}
+		/* Fall through.  */
 	/* int fchmodat(int dirfd, const char *pathname, mode_t mode, int flags (unused)) */
 	case PR_fchmodat:
 		return handle_chmod_enter_end(tracee, SYSARG_2, SYSARG_3, 
 			IGNORE_SYSARG, SYSARG_1, config);
+
+	/* handle_acl(tracee, path_sysarg, fd_sysarg, config) */
+	/* int setxattr(const char *path, const char *name, const void *value, size_t size, int flags) */
+	/* int lsetxattr(const char *path, const char *name, const void *value, size_t size, int flags) */
+	case PR_setxattr:
+	case PR_lsetxattr:
+		return handle_acl_enter_end(tracee, SYSARG_1, IGNORE_SYSARG, config);
+	/* int fsetxattr(int fd, const char *name, const void *value, size_t size, int flags) */
+	case PR_fsetxattr:
+		return handle_acl_enter_end(tracee, IGNORE_SYSARG, SYSARG_1, config);
 
 	/* handle_chown(tracee, path_sysarg, owner_sysarg, group_sysarg, fd_sysarg, dirfd_sysarg, config) */
 	/* int chown(const char *pathname, uid_t owner, gid_t group) */
@@ -706,7 +805,13 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
 		return handle_stat_enter_end(tracee, SYSARG_1);
 #endif
 	case PR_sendmsg:
+		return handle_sendmsg_enter_end(tracee, sysnum);
+
+	/* The socket syscalls of 32-bit x86 programs, see the cases of
+	 * the syscalls it stands for.  */
 	case PR_socketcall:
+		if (is_audit_socket(tracee) || is_peercred_getsockopt(tracee, NULL))
+			return request_sysexit(tracee);
 		return handle_sendmsg_enter_end(tracee, sysnum);
 
 	case PR_setuid:
@@ -794,6 +899,9 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
 			char fdinfo_path[64];
 			char line[64];
 			unsigned int existing_flags = 0;
+			int have_flags = 0;
+			int requested_flags = (int) peek_reg(tracee, CURRENT, SYSARG_3);
+			struct stat target;
 			FILE *fdinfo;
 
 			snprintf(fdinfo_path, sizeof(fdinfo_path),
@@ -801,12 +909,28 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
 			fdinfo = fopen(fdinfo_path, "r");
 			if (fdinfo != NULL) {
 				while (fgets(line, sizeof(line), fdinfo) != NULL) {
-					if (sscanf(line, "flags: %o", &existing_flags) == 1)
+					if (sscanf(line, "flags: %o", &existing_flags) == 1) {
+						have_flags = 1;
 						break;
+					}
 				}
 				fclose(fdinfo);
 			}
 			if (existing_flags & O_PATH)
+				return 0;
+
+			/* dup() shares the open file description, so it keeps the
+			 * existing access mode instead of the requested one.
+			 * Reopening a regular file or memfd with a different mode
+			 * is how programs derive a reduced-access handle (e.g. a
+			 * read-only memfd to hand to another process); a writable
+			 * dup there silently breaks that guarantee.  Let the
+			 * kernel do the real reopen for those; keep the dup for
+			 * ttys/pipes/sockets, which is what this was added for. */
+			if (have_flags
+			    && (existing_flags & O_ACCMODE) != (unsigned int) (requested_flags & O_ACCMODE)
+			    && stat(path, &target) == 0
+			    && S_ISREG(target.st_mode))
 				return 0;
 		}
 
@@ -815,6 +939,42 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
 		return 0;
 	}
 #endif /* ifndef USERLAND */
+
+	/* These syscalls are fully emulated.  Their exit stage, if
+	 * any, gives the same results, see handle_sysexit_end().  */
+	case PR_getuid:
+	case PR_getuid32:
+		return answer_at_enter(tracee, config->ruid);
+
+	case PR_getgid:
+	case PR_getgid32:
+		return answer_at_enter(tracee, config->rgid);
+
+	case PR_geteuid:
+	case PR_geteuid32:
+		return answer_at_enter(tracee, config->euid);
+
+	case PR_getegid:
+	case PR_getegid32:
+		return answer_at_enter(tracee, config->egid);
+
+	/* The exit stage of these syscalls has work to do in a single
+	 * case each, see handle_sysexit_end() and the functions it
+	 * calls.  */
+	case PR_prctl:
+		if (peek_reg(tracee, ORIGINAL, SYSARG_1) == PR_SET_KEEPCAPS)
+			return request_sysexit(tracee);
+		return 0;
+
+	case PR_socket:
+		if (is_audit_socket(tracee))
+			return request_sysexit(tracee);
+		return 0;
+
+	case PR_getsockopt:
+		if (is_peercred_getsockopt(tracee, NULL))
+			return request_sysexit(tracee);
+		return 0;
 
 	case PR_setgroups:
 	case PR_setgroups32:
@@ -857,42 +1017,14 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
 
 #ifdef USERLAND
 	if ((get_sysnum(tracee, CURRENT) == PR_fstat) || (get_sysnum(tracee, CURRENT) == PR_fstat64)) {
-		word_t address;
-		Reg sysarg;
-		uid_t uid;
-		gid_t gid;
-		
 		/* Override only if it succeed.  */
 		result = peek_reg(tracee, CURRENT, SYSARG_RESULT);
 		if (result != 0)
 			return 0;
-		
-		/* Get the address of the 'stat' structure.  */
-		sysarg = SYSARG_2;
-		
-		address = peek_reg(tracee, ORIGINAL, sysarg);
-		
-		/* Sanity checks.  */
-		assert(__builtin_types_compatible_p(uid_t, uint32_t));
-		assert(__builtin_types_compatible_p(gid_t, uint32_t));
-		
-		/* Get the uid & gid values from the 'stat' structure.  */
-		uid = peek_uint32(tracee, address + offsetof_stat_uid(tracee));
-		if (errno != 0)
-			uid = 0; /* Not fatal.  */
-		
-		gid = peek_uint32(tracee, address + offsetof_stat_gid(tracee));
-		if (errno != 0)
-			gid = 0; /* Not fatal.  */
-		
-		/* Override only if the file is owned by the current user.
-		*		  * Errors are not fatal here.  */
-		if (uid == getuid())
-			poke_uint32(tracee, address + offsetof_stat_uid(tracee), config->suid);
-		
-		if (gid == getgid())
-			poke_uint32(tracee, address + offsetof_stat_gid(tracee), config->sgid);
-		
+
+		/* The 'stat' structure is pointed to by SYSARG_2.  */
+		override_stat_owner(tracee, config, peek_reg(tracee, ORIGINAL, SYSARG_2));
+
 		return 0;
 	}
 
@@ -903,14 +1035,16 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
 		poke_reg(tracee, SYSARG_RESULT, 0);
 		if ((int)result <= 0)
 			return result;
+		if (result >= PATH_MAX)
+			return -ENAMETOOLONG;
 
-		status = read_sysarg_path(tracee, path, SYSARG_3, MODIFIED);
-		if(status < 0) 
+		status = read_data(tracee, path, peek_reg(tracee, MODIFIED, SYSARG_3), result);
+		if (status < 0)
 			return status;
 
 		path[result] = '\0';
 
-		if ((strcmp(path + strlen(path) - strlen(" (deleted)"), " (deleted)") == 0) || (strncmp(path, "pipe", 4) == 0)) {
+		if ((path[0] != '/') || (result >= strlen(" (deleted)") && strcmp(path + result - strlen(" (deleted)"), " (deleted)") == 0)) {
 			register_chained_syscall(tracee, sysnum, peek_reg(tracee, ORIGINAL, SYSARG_1), peek_reg(tracee, ORIGINAL, SYSARG_2), 0, 0, 0, 0);
 		} else {
 			write_data(tracee, peek_reg(tracee, MODIFIED, SYSARG_3), path, sizeof(path));
@@ -964,7 +1098,8 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
 		 * runs on the kernel; we only observe successful calls so the
 		 * fake_id0 cap model stays in sync with what the kernel does
 		 * for the tracee (PR_GET_KEEPCAPS is satisfied by the kernel
-		 * directly and needs no intercept). */
+		 * directly and needs no intercept).  The enter stage asks
+		 * for this exit stage only for PR_SET_KEEPCAPS. */
 		int op = (int) peek_reg(tracee, ORIGINAL, SYSARG_1);
 		int result = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
 		if (result == 0 && op == PR_SET_KEEPCAPS) {
@@ -974,6 +1109,9 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
 		return 0;
 	}
 
+	/* Already answered at the enter stage, their exit stage is
+	 * reached only when it is needed anyway, eg. ARM's avoider is
+	 * a syscall the kernel really runs.  */
 	case PR_getuid:
 	case PR_getuid32:
 		poke_reg(tracee, SYSARG_RESULT, config->ruid);
@@ -996,11 +1134,11 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
 
 	case PR_getresuid:
 	case PR_getresuid32:
-		return handle_getresuid_exit_end(tracee, config);
+		return handle_getresuid_exit_end(tracee, config, sysnum);
 
 	case PR_getresgid:
 	case PR_getresgid32:
-		return handle_getresgid_exit_end(tracee, config);
+		return handle_getresgid_exit_end(tracee, config, sysnum);
 
 #ifdef USERLAND
 	case PR_umask:
@@ -1026,25 +1164,58 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
 	case PR_mknod:
 	case PR_mknodat:
 	case PR_capset:
+#ifndef USERLAND
 	case PR_chmod:
+#endif
 	case PR_chown:
+#ifndef USERLAND
 	case PR_fchmod:
+#endif
 	case PR_fchown:
 	case PR_lchown:
 	case PR_chown32:
 	case PR_fchown32:
 	case PR_lchown32:
+#ifndef USERLAND
 	case PR_fchmodat:
+	case PR_fchmodat2:
+#endif
 	case PR_fchownat: 
 		return handle_perm_err_exit_end(tracee, config, false);
+
+#ifdef USERLAND
+	case PR_chmod:
+	case PR_fchmod:
+	case PR_fchmodat:
+	case PR_fchmodat2:
+		/* Record the new mode once a permission error may have
+		 * been turned into a success.  */
+		(void) handle_perm_err_exit_end(tracee, config, false);
+		return handle_chmod_exit_end(tracee, config);
+#endif
 
 	case PR_setxattr:
 	case PR_lsetxattr:
 	case PR_fsetxattr:
+#ifdef USERLAND
+		/* Before a permission error is turned into a success: the
+		 * ACL, if any, didn't change the mode then.  */
+		(void) handle_acl_exit_end(tracee, config);
+#endif
 		return handle_perm_err_exit_end(tracee, config, true);
 
 	case PR_socket: 
 		return handle_socket_exit_end(tracee, config);
+
+	case PR_socketcall:
+		switch (peek_reg(tracee, ORIGINAL, SYSARG_1)) {
+		case SYS_SOCKET:
+			return handle_socket_exit_end(tracee, config);
+		case SYS_GETSOCKOPT:
+			return handle_getsockopt_exit_end(tracee);
+		default:
+			return 0;
+		}
 
 #ifndef USERLAND
 	case PR_fstatat64:
@@ -1071,13 +1242,18 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
 		return handle_stat_exit_end(tracee, config, sysnum);
 #endif /* ifdef USERLAND */
 
-	case PR_chroot: 
-		return handle_chroot_exit_end(tracee, config, false);
-
 	case PR_getsockopt:
 		return handle_getsockopt_exit_end(tracee);
 
 #ifdef USERLAND
+	/* handle_rename_exit_end(tracee, oldpath_sysarg, newpath_sysarg, flags_sysarg, config) */
+	case PR_renameat2:
+		return handle_rename_exit_end(tracee, SYSARG_2, SYSARG_4, SYSARG_5, config);
+	case PR_renameat:
+		return handle_rename_exit_end(tracee, SYSARG_2, SYSARG_4, IGNORE_SYSARG, config);
+	case PR_rename:
+		return handle_rename_exit_end(tracee, SYSARG_1, SYSARG_2, IGNORE_SYSARG, config);
+
 /** Check to see if a meta was created for a file that no longer exists.
  *  If so, delete it.
  */
@@ -1153,7 +1329,8 @@ static int handle_sigsys(Tracee *tracee, Config *config)
 		SETRESXID(g, CURRENT);
 
 	case PR_chroot:
-		return handle_chroot_exit_end(tracee, config, true);
+		return apply_emulated_chroot(tracee, peek_reg(tracee, CURRENT, SYSARG_1),
+					     config->euid == 0 /* TODO: || HAS_CAP(SYS_CHROOT) */);
 
 	default:
 		return 0;
@@ -1165,6 +1342,17 @@ static int handle_sysexit_start(Tracee *tracee, Config *config) {
 	word_t sysnum = get_sysnum(tracee, ORIGINAL);
 	struct stat mode;
 	int status;
+
+	/* The kernel told whether the tracee may make chroot(2) with its
+	 * actual credentials (see translate_syscall_enter()), the
+	 * emulated ones decide instead.  */
+	if (sysnum == PR_chroot) {
+		if (tracee->status >= 0 && ((int) result == 0 || (int) result == -EPERM))
+			poke_reg(tracee, SYSARG_RESULT,
+				 config->euid == 0 /* TODO: || HAS_CAP(SYS_CHROOT) */
+				 ? 0 : (word_t) -EPERM);
+		return 0;
+	}
 
 	if ((int) result < 0 || tracee->status < 0 || sysnum != PR_execve)
 		return 0;
@@ -1243,6 +1431,9 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event, intptr_t data1
 		config->keep_caps = false;
 			/* Set the umask to the typical linux value. */
 			config->umask = 022;
+#ifdef USERLAND
+		config->pending_path = NULL;
+#endif
 
 		extension->filtered_sysnums = filtered_sysnums;
 		return 0;
@@ -1270,6 +1461,10 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event, intptr_t data1
 			return -1;
 
 		memcpy(extension->config, parent->config, sizeof(Config));
+#ifdef USERLAND
+		/* This one belongs to the parent's current syscall.  */
+		((Config *) extension->config)->pending_path = NULL;
+#endif
 		return 0;
 	}
 
@@ -1280,7 +1475,8 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event, intptr_t data1
 		/* Force permissions if the tracee was supposed to
 		 * have the capability.  */
 		if (config->euid == 0) /* TODO: || HAS_CAP(DAC_OVERRIDE) */
-			override_permissions(tracee, (char*) data1, (bool) data2);
+			override_permissions(tracee, (char*) data1,
+					(const HostPathAccess *) data2);
 		return 0;
 	}
 

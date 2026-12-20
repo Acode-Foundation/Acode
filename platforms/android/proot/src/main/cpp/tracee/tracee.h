@@ -46,6 +46,7 @@ struct bindings;
 struct load_info;
 struct extensions;
 struct chained_syscalls;
+struct netlink_fds;
 
 /* Information related to a file-system name-space.  */
 typedef struct {
@@ -62,6 +63,13 @@ typedef struct {
 
 	/* Current working directory, à la /proc/self/pwd.  */
 	char *cwd;
+
+	/* Host path of the current working directory, when a mount
+	 * PRoot emulated covered it, NULL otherwise.  The kernel keeps
+	 * the directory a process is in when something is mounted over
+	 * it, getcwd(2) keeps reporting its path, although that path
+	 * leads elsewhere now: under the mount.  */
+	char *covered_cwd;
 } FileSystemNameSpace;
 
 /* Virtual heap, emulated with a regular memory mapping.  */
@@ -109,23 +117,52 @@ typedef struct tracee {
 	 * stay scoped to the would-be namespace.  Reset once consumed.  */
 	bool clone_stripped_newns;
 
+	/* Same for CLONE_NEWNET, propagated to the new child as
+	 * "fake_netns" below.  Reset once consumed.  */
+	bool clone_stripped_newnet;
+
+	/* Set once this tracee asked for a network namespace of its own
+	 * -- clone(2) or unshare(2) with CLONE_NEWNET -- and PRoot
+	 * pretended it got one.  Inherited by children, which would
+	 * share that namespace.  */
+	bool fake_netns;
+
 	/* Emulation of AF_NETLINK / NETLINK_ROUTE sockets for
 	 * sandbox helpers like bubblewrap that try to bring up the
-	 * loopback interface inside their would-be net namespace.
-	 * fake_netlink_fds holds the fds of sockets we silently
-	 * redirected from AF_NETLINK to AF_UNIX/SOCK_DGRAM; see
-	 * enter.c / exit.c for the intercepts.  */
-#define MAX_FAKE_NETLINK_FDS 8
-	int fake_netlink_fds[MAX_FAKE_NETLINK_FDS];
-	int fake_netlink_fds_count;
+	 * loopback interface inside their would-be net namespace, and
+	 * for everything that lists the network interfaces where the
+	 * host denies AF_NETLINK.  netlink_fds tells which descriptors
+	 * are NETLINK_ROUTE sockets PRoot emulates something about:
+	 * the ones it silently redirected from AF_NETLINK to
+	 * AF_UNIX/SOCK_DGRAM, and the real ones the ack emulation
+	 * below watches.  It follows the descriptor table of the
+	 * kernel, so all the tracees that share one (CLONE_FILES)
+	 * share it too; see syscall/netlink_fds.c, and enter.c /
+	 * exit.c for the intercepts.
+	 *
+	 * The pending_* flags carry the socket(2) PRoot is handling,
+	 * or the bind(2) / connect(2) of a fake socket, from its enter
+	 * stage to its exit stage.  A real socket lives
+	 * in the host's network namespace, where a tracee has no
+	 * CAP_NET_ADMIN, so the requests a fake_netns tracee sends to
+	 * configure "its" namespace over it come back as
+	 * NLMSG_ERROR(-EPERM), and are turned into a plain ack (see
+	 * handle_netlink_reply_exit).  */
+	struct netlink_fds *netlink_fds;
 	bool pending_fake_netlink_socket;
-	/* Reply synthesised at send time for the most recent request on a
-	 * fake netlink fd, awaiting the matching recvmsg / recvfrom.  The
-	 * buffer is word-aligned because we lay out struct nlmsghdr and the
-	 * rtnetlink payloads directly into it.  */
-#define MAX_FAKE_NETLINK_REPLY 8192
-	uint8_t fake_netlink_reply[MAX_FAKE_NETLINK_REPLY] __attribute__((aligned(8)));
-	size_t fake_netlink_reply_len;
+	bool pending_real_netlink_socket;
+	bool pending_netlink_connect;
+
+	/* The bind(2) of a socket whose host path is too long for
+	 * sun_path, from its enter stage to its exit stage, see
+	 * syscall/socket.c.  */
+	struct PendingBind *pending_bind;
+
+	/* The sizes of the buffers where the kernel reports the
+	 * sources of the messages a recvfrom(2), recvmsg(2) or
+	 * recvmmsg(2) receives, from its enter stage to its exit stage,
+	 * see syscall/socket.c.  */
+	uint32_t *recv_name_sizes;
 
 	/* Support for ptrace emulation (tracer side).  */
 	struct {
@@ -185,6 +222,25 @@ typedef struct tracee {
 	bool restore_original_regs;
 	bool restore_original_regs_after_seccomp_event;
 
+	/* True when the event loop already fetched the current
+	 * registers during this very stop, for translate_syscall()
+	 * not to fetch them again.  Reset whenever the tracee is
+	 * restarted.  */
+	bool regs_fetched_at_stop;
+
+	/* True when the fork-like syscall which created the child
+	 * being registered is one PRoot runs in place of another, that
+	 * the outer seccomp policy rejected: fork(2) is run as clone(2)
+	 * with other arguments, see handle_seccomp_event_common().  Set
+	 * by new_child(), consumed by attach_child().  */
+	bool fork_rewritten_after_seccomp;
+
+	/* True until the first stop of a child created that way: it
+	 * then gets back the registers its parent had before the
+	 * rewrite, as the parent does at the exit stage, see
+	 * restore_child_regs_after_seccomp().  */
+	bool restore_regs_at_first_stop;
+
 	/* State for the special handling of SIGSTOP.  */
 	enum {
 		SIGSTOP_IGNORED = 0,  /* Ignore SIGSTOP (once the parent is known).  */
@@ -195,6 +251,20 @@ typedef struct tracee {
 	/* True if next SIGSYS caused by seccomp should be silently dropped
 	 * without affecting state of any registers.  */
 	bool skip_next_seccomp_signal;
+
+	/* True when the sysenter stage voided the current syscall into a
+	 * number the host kernel cancels instead of executing.  Such a
+	 * syscall reports no sysenter ptrace stop, only a sysexit one, so
+	 * the event loop must not expect the former.  Set at the end of
+	 * the sysenter stage by translate_syscall().  */
+	bool voided_syscall_cancelled;
+
+	/* True when an outer-seccomp SIGSYS was preceded by a synthesized
+	 * sysexit (translate_syscall) that may have poked SYSARG_RESULT.  On
+	 * ARM/ARM64 SYSARG_RESULT aliases SYSARG_1, so the blocked syscall's
+	 * first argument must be restored from the entry snapshot before it is
+	 * emulated or restarted.  See handle_seccomp_event().  */
+	bool restore_sysarg1_after_sigsys;
 
 	/* Context used to collect all the temporary dynamic memory
 	 * allocations.  */
@@ -250,6 +320,16 @@ typedef struct tracee {
 	 * that don't support prctl(PR_GET_AUXV)). -1 when not active. */
 	int auxv_fd;
 
+	/* Guest path the open(2)-like syscall being made opens, for the
+	 * descriptor it returns to be remembered at the exit stage, see
+	 * remember_fd_path().  NULL when there's nothing to remember.  */
+	char *opened_guest_path;
+
+	/* True while the openat(2) this tracee is entering is the one
+	 * PRoot made of an openat2(2), at its sysenter stage or once the
+	 * outer seccomp policy rejected it (see handle_seccomp_event()).  */
+	bool opening_with_openat2;
+
 #ifdef HAS_POKEDATA_WORKAROUND
 	word_t pokedata_workaround_stub_addr;
 	bool pokedata_workaround_cancelled_syscall;
@@ -257,6 +337,9 @@ typedef struct tracee {
 #endif
 
 #ifdef ARCH_ARM64
+	/* Whether the syscalls of this tracee follow the ARM EABI, see
+	 * get_abi().  Its registers tell their own layout instead,
+	 * see is_aarch32_regs().  */
 	bool is_aarch32;
 #endif
 
@@ -273,6 +356,14 @@ typedef struct tracee {
 
 	/* Ensure the sysexit stage is always hit under seccomp.  */
 	bool sysexit_pending;
+
+	/* True when the kernel reported a fork event of this tracee
+	 * without the new child's PID; the child, created with
+	 * pending_clone_flags and starting with the stack pointer
+	 * pending_child_sp, is then registered later (see new_child()).  */
+	bool pending_child;
+	word_t pending_clone_flags;
+	word_t pending_child_sp;
 
 	/* If true, syscall entry was handled by seccomp and next SIGTRAP | 0x80
 	 * has to be ignored as it's same syscall entry */
@@ -350,15 +441,22 @@ typedef struct tracee {
 #define TRACEE(a) talloc_get_type_abort(talloc_parent(talloc_parent(a)), Tracee)
 
 extern Tracee *get_tracee(const Tracee *tracee, pid_t pid, bool create);
+extern Tracee *get_first_tracee(void);
 extern Tracee *get_stopped_ptracee(const Tracee *ptracer, pid_t pid,
 				bool only_with_pevent, word_t wait_options);
 extern bool has_ptracees(const Tracee *ptracer, pid_t pid, word_t wait_options);
 extern int new_child(Tracee *parent, word_t clone_flags);
+extern int unshare_fs(Tracee *tracee, bool new_mount_ns);
+extern int read_proc_status_ids(pid_t pid, pid_t *tgid, pid_t *ppid, pid_t *tracer);
+extern Tracee *get_execve_tracee(Tracee *leader);
+extern void resolve_pending_child(Tracee *parent);
+extern void adopt_held_children(void);
 extern Tracee *new_dummy_tracee(TALLOC_CTX *context);
 extern void terminate_tracee(Tracee *tracee);
 extern void free_terminated_tracees();
 extern int swap_config(Tracee *tracee1, Tracee *tracee2);
 extern void kill_all_tracees();
+extern bool were_all_tracees_killed();
 
 typedef LIST_HEAD(tracees, tracee) Tracees;
 extern Tracees *get_tracees_list_head();
