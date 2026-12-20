@@ -91,9 +91,12 @@ test("a build without run creates a signed archive", async () => {
 		expect.arrayContaining([
 			"generic/platform=iOS",
 			"-allowProvisioningUpdates",
-			expect.stringMatching(/Xcode\/Archives\/.+\.xcarchive$/),
+			expect.stringMatching(
+				/Xcode\/Archives\/\d{4}-\d{2}-\d{2}\/Acode 1\.0\.0 \(1\) Debug \d{2}\.\d{2}\.\d{2}\.xcarchive$/,
+			),
 		]),
 	);
+	expect(result.rmSync).not.toHaveBeenCalled();
 });
 
 test("tests reject a physical device", async () => {
@@ -186,6 +189,7 @@ async function runScript(
 	await new Promise((resolve) => setImmediate(resolve));
 	return {
 		spawn,
+		rmSync: scriptFs.rmSync,
 		findDevice,
 		selectDevice,
 		prepareAds,

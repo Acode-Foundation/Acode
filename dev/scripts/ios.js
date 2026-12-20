@@ -117,13 +117,13 @@ function archive(options) {
 	requireTeam();
 	prepare(options);
 	const { version, versionCode } = require("../../package.json");
+	const [day, time] = localTimestamp(new Date());
 	const archivePath = path.join(
 		os.homedir(),
 		"Library/Developer/Xcode/Archives",
-		new Date().toISOString().slice(0, 10),
-		`Acode ${version} (${versionCode})${options.mode === "Debug" ? " Debug" : ""}.xcarchive`,
+		day,
+		`Acode ${version} (${versionCode})${options.mode === "Debug" ? " Debug" : ""} ${time}.xcarchive`,
 	);
-	fs.rmSync(archivePath, { recursive: true, force: true });
 	run("xcodebuild", [
 		...projectArgs(options),
 		"-destination",
@@ -168,6 +168,14 @@ function launch(options, device, artifact) {
 	});
 	run("xcrun", ["simctl", "install", device.udid, artifact]);
 	run("xcrun", ["simctl", "launch", device.udid, options.targetId]);
+}
+
+function localTimestamp(date) {
+	const pad = (value) => String(value).padStart(2, "0");
+	return [
+		`${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+		`${pad(date.getHours())}.${pad(date.getMinutes())}.${pad(date.getSeconds())}`,
+	];
 }
 
 function projectArgs(options) {
