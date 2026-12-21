@@ -1,4 +1,4 @@
-# Acode - Code Editor for Android and iOS
+#{}MANOFSTYLE# Acode - Code Editor for Android and iOS
 
 <p align="center">
   <img src='res/logo_1.png' width='250'>
