@@ -26,6 +26,7 @@
 #include <sys/types.h>  /* waitpid(2), */
 #include <sys/wait.h>   /* waitpid(2), */
 #include <sys/utsname.h> /* uname(2), */
+#include <signal.h>     /* signal(2), SIG_DFL, */
 #include <unistd.h>     /* fork(2), chdir(2), getpid(2), */
 #include <string.h>     /* strcmp(3), */
 #include <errno.h>      /* errno(3), */
@@ -43,12 +44,20 @@
 #include "path/binding.h"
 #include "syscall/syscall.h"
 #include "syscall/seccomp.h"
+#include "syscall/pipe_shadow.h"
 #include "ptrace/wait.h"
 #include "extension/extension.h"
 #include "execve/elf.h"
 
 #include "attribute.h"
 #include "compat.h"
+
+/* Not in compat.h: glibc >= 2.43 declares SYS_SECCOMP as an enum
+ * constant in <signal.h>, so the fallback must only be seen once
+ * <signal.h> has been included.  */
+#ifndef SYS_SECCOMP
+#define SYS_SECCOMP 1
+#endif
 
 static bool seccomp_after_ptrace_enter = false;
 static bool seccomp_ptrace_event_supported = false;
@@ -89,6 +98,9 @@ int launch_process(Tracee *tracee, char *const argv[])
 	if (tracee->verbose > 0)
 		list_open_fd(tracee);
 
+	/* The child installs the seccomp filter, see below.  */
+	remember_filtered_sysnums(tracee);
+
 	pid = fork();
 	switch(pid) {
 	case -1:
@@ -96,6 +108,18 @@ int launch_process(Tracee *tracee, char *const argv[])
 		return -errno;
 
 	case 0: /* child */
+		/* SIG_IGN survives fork(2) and execve(2), so an ignored
+		 * SIGPIPE anywhere above proot is inherited by every
+		 * process of the guest: write(2) then fails with EPIPE
+		 * instead of quietly killing the writer, and pipelines
+		 * whose reader exits early become noisy ("yes: standard
+		 * output: Broken pipe" for `yes | head -1`, "bash: echo:
+		 * write error: Broken pipe" for `echo <(echo a)`).  This
+		 * is what guests get under proot-distro on Termux.  Give
+		 * the guest the disposition it would have on a normal
+		 * system, like container runtimes do.  */
+		signal(SIGPIPE, SIG_DFL);
+
 		/* Declare myself as ptraceable before executing the
 		 * requested program. */
 		status = ptrace(PTRACE_TRACEME, 0, NULL, NULL);
@@ -146,6 +170,12 @@ static void kill_all_tracees2(int signum, siginfo_t *siginfo UNUSED, void *ucont
 	 * the event loop.  */
 	if (signum != SIGQUIT)
 		_exit(EXIT_FAILURE);
+}
+
+/* Interrupt waitpid(2) so the event loop gets a chance to run its
+ * periodic work.  Nothing else to do here.  */
+static void wakeup_event_loop(int signum UNUSED, siginfo_t *siginfo UNUSED, void *ucontext UNUSED)
+{
 }
 
 /**
@@ -266,10 +296,6 @@ static void check_architecture(Tracee *tracee)
 
 	if (strcmp(utsname.machine, "x86_64") != 0)
 		return;
-
-	note(tracee, INFO, USER,
-		"Get a 64-bit version that supports 32-bit binaries here: "
-		"http://static.proot.me/proot-x86_64");
 }
 
 /**
@@ -339,18 +365,53 @@ int event_loop()
 			note(NULL, WARNING, SYSTEM, "sigaction(%d)", signum);
 	}
 
+	/* Shadow pipes must be released even when no tracee is running:
+	 * a writer blocked on a full pipe generates no ptrace event.
+	 * SIGALRM is the loop's own wake-up call, so -- unlike the
+	 * handlers above -- it must *not* restart waitpid(2).  Tracees
+	 * are unaffected: they are forked before this point.  */
+	bzero(&signal_action, sizeof(signal_action));
+	signal_action.sa_flags = SA_SIGINFO;
+	signal_action.sa_sigaction = wakeup_event_loop;
+	status = sigfillset(&signal_action.sa_mask);
+	if (status < 0)
+		note(NULL, WARNING, SYSTEM, "sigfillset()");
+
+	status = sigaction(SIGALRM, &signal_action, NULL);
+	if (status < 0)
+		note(NULL, WARNING, SYSTEM, "sigaction(SIGALRM)");
+
 	while (1) {
 		int tracee_status;
 		Tracee *tracee;
+		int saved_errno;
 		int signal;
 		pid_t pid;
 
 		/* This is the only safe place to free tracees.  */
 		free_terminated_tracees();
 
+		/* Release shadow pipe read ends that are of no use
+		 * anymore.  */
+		shadow_pipes_reap();
+
+		/* As long as shadows are held, wake up periodically to
+		 * re-check them; the tracees concerned may all be
+		 * blocked, in which case no event is ever coming.  The
+		 * timer is disarmed as soon as waitpid(2) returns, so
+		 * SIGALRM cannot interfere with the ptrace helpers that
+		 * do their own waitpid(2).  */
+		shadow_pipes_set_timer(shadow_pipes_held());
+
 		/* Wait for the next tracee's stop. */
 		pid = waitpid(-1, &tracee_status, __WALL);
+		saved_errno = errno;
+		shadow_pipes_set_timer(false);
+		errno = saved_errno;
+
 		if (pid < 0) {
+			if (errno == EINTR)
+				continue;
 			if (errno != ECHILD) {
 				note(NULL, ERROR, SYSTEM, "waitpid()");
 				return EXIT_FAILURE;
@@ -362,7 +423,20 @@ int event_loop()
 		tracee = get_tracee(NULL, pid, true);
 		assert(tracee != NULL);
 
+		/* The execve(2) of a thread other than the leader of
+		 * its process is reported with the PID of the leader
+		 * (see get_execve_tracee()).  */
+		if (WIFSTOPPED(tracee_status)
+		    && (tracee_status & 0xfff00) >> 8 == (SIGTRAP | PTRACE_EVENT_EXEC << 8))
+			tracee = get_execve_tracee(tracee);
+
 		tracee->running = false;
+
+		/* Fix up the registers of a new child at its first
+		 * stop (see attach_child()), before anything looks at
+		 * them, its ptracer included.  */
+		if (WIFSTOPPED(tracee_status))
+			restore_child_regs_after_seccomp(tracee);
 
 		status = notify_extensions(tracee, NEW_STATUS, tracee_status, 0);
 		if (status != 0)
@@ -434,6 +508,20 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 		VERBOSE(tracee, (int) (tracee->vpid != 1),
 			"vpid %" PRIu64 ": terminated with signal %d",
 			tracee->vpid, WTERMSIG(tracee_status));
+
+		/* PRoot exits with the status of the last tracee that
+		 * exited, so the death of the program it was asked to
+		 * run -- the first tracee -- by a signal was left out:
+		 * PRoot exited with 0 after a crash, as Android's crash
+		 * handler runs in children that exit first, or with 255
+		 * when no tracee exited.  It is reported the way shells
+		 * do now, unless PRoot sent this signal itself, to every
+		 * tracee, when it received a fatal one.  The deaths of
+		 * the other tracees are left out still: "kill $!" of a
+		 * job doesn't make a shell script fail.  */
+		if (tracee->vpid == 1 && !were_all_tracees_killed())
+			last_exit_status = 128 + WTERMSIG(tracee_status);
+
 		terminate_tracee(tracee);
 	}
 	else if (WIFSTOPPED(tracee_status)) {
@@ -531,14 +619,41 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 
 					translate_syscall(tracee);
 
+					/* The exit of a fork-like syscall whose
+					 * event didn't name the new child: its
+					 * result does (see new_child()).  */
+					if (!was_sysenter && tracee->pending_child)
+						resolve_pending_child(tracee);
+
 					/* In case we've changed on enter sysnum to PR_void,
-					 * seccomp check is happening after our change
-					 * and seccomp policy raises SIGSYS on -1 syscall,
-					 * set tracee flag to ignore next SIGSYS.  */
+					 * the outer seccomp policy may check the syscall
+					 * after our change and raise SIGSYS on the avoider
+					 * syscall.  Set the tracee flag so that SIGSYS is
+					 * recognized as ours and swallowed, instead of being
+					 * dispatched by handle_seccomp_event() as if the
+					 * guest's original syscall had been blocked - that
+					 * would replay sysenter side effects (e.g. the
+					 * link2symlink emulation of link(2), whose second
+					 * run fails with EEXIST).
+					 *
+					 * This must not depend on seccomp_after_ptrace_enter:
+					 * that flag is only auto-detected on a
+					 * PTRACE_EVENT_SECCOMP stop, which never happens on
+					 * kernels lacking PTRACE_O_TRACESECCOMP even when
+					 * they do evaluate seccomp after the ptrace enter
+					 * stop (e.g. Samsung 3.4.x Android backports).
+					 *
+					 * If the avoider syscall is instead allowed to
+					 * execute, a genuine sysexit stop arrives and the
+					 * flag is cleared below, so a subsequent unrelated
+					 * SIGSYS (delivered before any sysenter stop on old
+					 * syscall-order kernels) is not wrongly swallowed.  */
 					if (was_sysenter) {
-						tracee->skip_next_seccomp_signal = (
-								seccomp_after_ptrace_enter &&
-								get_sysnum(tracee, CURRENT) == PR_void);
+						tracee->skip_next_seccomp_signal =
+								(get_sysnum(tracee, CURRENT) == PR_void);
+					}
+					else {
+						tracee->skip_next_seccomp_signal = false;
 					}
 
 					/* Redeliver signal suppressed during
@@ -578,7 +693,7 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 
 		case SIGTRAP | PTRACE_EVENT_SECCOMP2 << 8:
 		case SIGTRAP | PTRACE_EVENT_SECCOMP << 8: {
-			unsigned long flags = 0;
+			int flags;
 
 			signal = 0;
 
@@ -612,9 +727,22 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 			if (tracee->seccomp != ENABLED)
 				break;
 
-			status = ptrace(PTRACE_GETEVENTMSG, tracee->pid, NULL, &flags);
+			/* The kernel reports the data the filter returned
+			 * for this syscall, ie. its flags, but PRoot knows
+			 * them already (see remember_filtered_sysnums()),
+			 * which spares a PTRACE_GETEVENTMSG request per stop:
+			 * the registers are needed anyway.  Moreover this
+			 * data isn't always PRoot's: some kernels (seen on
+			 * aarch64 4.14.357 builds) clear the message of the
+			 * last ptrace event on every ptrace request, and a
+			 * filter the tracee installed returns its own data
+			 * whenever it asks for SECCOMP_RET_TRACE too.  */
+			status = fetch_regs(tracee);
 			if (status < 0)
 				break;
+			tracee->regs_fetched_at_stop = true;
+
+			flags = filtered_sysnum_flags(get_sysnum(tracee, CURRENT));
 
 			/* Use the common ptrace flow when
 			 * sysexit has to be handled.  */
@@ -643,7 +771,18 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 			if (tracee->seccomp == DISABLING)
 				tracee->restart_how = PTRACE_SYSCALL;
 
-			if (!seccomp_after_ptrace_enter && tracee->restart_how == PTRACE_SYSCALL)
+			/* On kernels which evaluate seccomp before the
+			 * ptrace sysenter stop, that stop is still to
+			 * come for this very syscall: PTRACE_SYSCALL
+			 * reports it and it has to be ignored since its
+			 * work was just done here.  The kernel skips it
+			 * along with the syscall itself when the enter
+			 * stage voided the syscall into a number it
+			 * cancels though; the next stop is then the
+			 * sysexit one, which must not be swallowed in
+			 * its place.  */
+			if (!seccomp_after_ptrace_enter && tracee->restart_how == PTRACE_SYSCALL
+			    && !tracee->voided_syscall_cancelled)
 				tracee->seccomp_already_handled_enter = true;
 			break;
 		}
@@ -674,6 +813,12 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 			if (tracee->exe == NULL) {
 				tracee->sigstop = SIGSTOP_PENDING;
 				signal = -1;
+
+				/* Unless that notification came without
+				 * the child's PID and its parent can't go
+				 * on before the child has run (see
+				 * new_child()).  */
+				adopt_held_children();
 			}
 
 			/* For each tracee, the first SIGSTOP
@@ -688,17 +833,49 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 			siginfo_t siginfo = {};
 			ptrace(PTRACE_GETSIGINFO, tracee->pid, NULL, &siginfo);
 			if (siginfo.si_code == SYS_SECCOMP) {
+				/* A filter that raises SIGSYS cancels the syscall
+				 * (SECCOMP_RET_TRAP skips it), so the sysenter stop
+				 * that otherwise follows a PTRACE_EVENT_SECCOMP stop
+				 * on kernels which evaluate seccomp first is never
+				 * reported: stop waiting for it, else the sysexit
+				 * stop gets swallowed in its place.  */
+				tracee->seccomp_already_handled_enter = false;
+
 				/* Signal cannot happen when we're inside syscall,
 				 * tracee would have to exit from syscall first.
 				 * Execute exit handler now if seccomp triggered sysexit skip.  */
 				if (!IS_IN_SYSENTER(tracee)) {
 					VERBOSE(tracee, 1, "Handling syscall exit from SIGSYS");
 					translate_syscall(tracee);
+					/* The synthesized sysexit above runs the regular
+					 * sysexit handlers; for fully-emulated calls (e.g.
+					 * setresgid) those poke SYSARG_RESULT.  On ARM/ARM64
+					 * SYSARG_RESULT and SYSARG_1 are the same register, so
+					 * the blocked syscall's first argument is now clobbered
+					 * with the faked result.  Tell handle_seccomp_event to
+					 * restore it from the entry snapshot.  */
+					tracee->restore_sysarg1_after_sigsys = true;
 				}
 
-				if (tracee->skip_next_seccomp_signal || (seccomp_after_ptrace_enter && siginfo.si_syscall == SYSCALL_AVOIDER)) {
+				/* A SIGSYS on the avoider syscall can only be the
+				 * outer seccomp policy trapping a syscall PRoot
+				 * itself voided at sysenter (e.g. the link2symlink
+				 * emulation of link(2), or a failed path
+				 * translation).  Its result was already faked, so
+				 * the signal must be swallowed no matter which
+				 * syscall order was detected: dispatching it via
+				 * handle_seccomp_event() would replay the original
+				 * syscall's sysenter side effects (dpkg's
+				 * "status-old: File exists") or clobber the faked
+				 * result with -ENOSYS.  Do not gate this on
+				 * seccomp_after_ptrace_enter: that flag stays false
+				 * on kernels lacking PTRACE_O_TRACESECCOMP (e.g.
+				 * Samsung 3.4.x Android backports) even when they
+				 * do evaluate seccomp after the ptrace enter stop.  */
+				if (tracee->skip_next_seccomp_signal || siginfo.si_syscall == (int) SYSCALL_AVOIDER) {
 					VERBOSE(tracee, 4, "suppressed SIGSYS after void syscall");
 					tracee->skip_next_seccomp_signal = false;
+					tracee->restore_sysarg1_after_sigsys = false;
 					signal = 0;
 				} else {
 					signal = handle_seccomp_event(tracee);
@@ -775,6 +952,7 @@ bool restart_tracee(Tracee *tracee, int signal)
 	tracee->last_restart_how = tracee->restart_how;
 	tracee->restart_how = 0;
 	tracee->running = true;
+	tracee->regs_fetched_at_stop = false;
 
 	return true;
 }

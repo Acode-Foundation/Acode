@@ -186,6 +186,8 @@ set(PROOT_SOURCES
     syscall/socket.c
     syscall/heap.c
     syscall/rlimit.c
+    syscall/pipe_shadow.c
+    syscall/netlink_fds.c
     tracee/tracee.c
     tracee/mem.c
     tracee/reg.c
@@ -199,7 +201,6 @@ set(PROOT_SOURCES
     extension/ashmem_memfd/ashmem_memfd.c
     extension/kompat/kompat.c
     extension/fake_id0/chown.c
-    extension/fake_id0/chroot.c
     extension/fake_id0/getsockopt.c
     extension/fake_id0/sendmsg.c
     extension/fake_id0/socket.c

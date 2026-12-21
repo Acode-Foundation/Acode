@@ -1,4 +1,3 @@
-#include <unistd.h>      /* get*id(2),  */
 #include <linux/limits.h>
 #include <errno.h>
 
@@ -17,9 +16,9 @@ int handle_chown_enter_end(Tracee *tracee, Config *config, Reg uid_sysarg, Reg g
 	/* Swap actual and emulated ids to get a chance of
 	 * success.  */
 	if (uid == config->ruid)
-		poke_reg(tracee, uid_sysarg, getuid());
+		poke_reg(tracee, uid_sysarg, get_host_uid());
 	if (gid == config->rgid)
-		poke_reg(tracee, gid_sysarg, getgid());
+		poke_reg(tracee, gid_sysarg, get_host_gid());
 
 	return 0;
 }
@@ -78,6 +77,9 @@ int handle_chown_enter_end(Tracee *tracee, Reg path_sysarg, Reg owner_sysarg,
 	if((int) owner == -1)
 		owner = read_owner;
 	group = peek_reg(tracee, ORIGINAL, group_sysarg);
+	/* Likewise for the group: chown 1000 'file' passes -1.  */
+	if((int) group == -1)
+		group = read_group;
 	if(config->euid == 0) 
 		write_meta_file(meta_path, mode, owner, group, 0, config);
 

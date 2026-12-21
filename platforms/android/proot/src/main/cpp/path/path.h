@@ -71,13 +71,21 @@ typedef enum Comparison {
 	PATHS_ARE_NOT_COMPARABLE,
 } Comparison;
 
-extern int which(Tracee *tracee, const char *paths, char host_path[PATH_MAX], const char *command);
+extern int which(Tracee *tracee, const char *paths, char guest_path[PATH_MAX], const char *command);
 extern int realpath2(Tracee *tracee, char host_path[PATH_MAX], const char *path, bool deref_final);
 extern int getcwd2(Tracee *tracee, char guest_path[PATH_MAX]);
 extern void chop_finality(char *path);
+extern int guest_canonicalize(Tracee *tracee, const char *user_path,
+			      char guest_path[PATH_MAX]);
 
 extern int translate_path(Tracee *tracee, char host_path[PATH_MAX],
 			int dir_fd, const char *guest_path, bool deref_final);
+extern int translate_path_guest(Tracee *tracee, char host_path[PATH_MAX], char guest_path[PATH_MAX],
+			int dir_fd, const char *user_path, bool deref_final);
+extern int get_fd_guest_path(Tracee *tracee, int fd, char guest_path[PATH_MAX]);
+extern void remember_fd_path(const Tracee *tracee, pid_t pid, int fd, const char *guest_path);
+extern void forget_fd_path(pid_t pid, int fd);
+extern void forget_closed_fd_paths(pid_t pid);
 
 extern int detranslate_path(Tracee *tracee, char path[PATH_MAX], const char t_referrer[PATH_MAX]);
 extern bool belongs_to_guestfs(const Tracee *tracee, const char *path);
