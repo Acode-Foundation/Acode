@@ -97,7 +97,13 @@ internal class DirectoryTarget private constructor(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             directory.mkdirs()
             val file = candidateNames(name).map { File(directory, it) }.first(File::createNewFile)
-            return DirectoryTarget(context, file)
+
+            try {
+                return DirectoryTarget(context, file)
+            } catch (error: Exception) {
+                file.delete()
+                throw error
+            }
         }
 
         private fun candidateNames(name: String): Sequence<String> {
