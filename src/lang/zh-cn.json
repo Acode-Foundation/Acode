@@ -401,7 +401,7 @@
 	"change encoding": "确定要重新打开 ‘{file}’ 以使用 ‘{encoding}’ 编码编辑？该操作将丢失该文件所有未保存的修改。继续重新打开？",
 	"reopen file": "确定要重新打开 ‘{file}’？所有未保存的修改将会丢失。",
 	"plugin min version": "{name} 仅在 Acode - {v-code} 及以上版本有效。点击以更新。",
-	"plugin min version required": "{name} 需要 Acode 版本 {v-code} 或更高版本。",
+	"plugin min version required": "{name} 需要 Acode 构建号 {v-code} 或更高。",
 	"color preview": "颜色预览",
 	"confirm": "确定",
 	"problems": "有问题",
