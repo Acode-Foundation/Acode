@@ -5,7 +5,7 @@
     "": {
       "name": "acode-app",
       "dependencies": {
-        "@acode.app/canvas-view": "^0.0.18",
+        "@acode.app/canvas-view": "^0.0.19",
         "@acode.app/lsp-client": "^6.2.5",
         "@codemirror/autocomplete": "^6.20.3",
         "@codemirror/commands": "^6.11.0",
@@ -137,7 +137,7 @@
     "tar": "^7.5.22",
   },
   "packages": {
-    "@acode.app/canvas-view": ["@acode.app/canvas-view@0.0.18", "", { "dependencies": { "@codemirror/language": "^6.13.1", "@codemirror/state": "^6.7.6", "@codemirror/view": "^6.43.14", "@lezer/common": "^1.5.7", "@lezer/highlight": "^1.2.5", "style-mod": "^4.1.2" }, "peerDependencies": { "@codemirror/autocomplete": "^6.0.0" }, "optionalPeers": ["@codemirror/autocomplete"] }, "sha512-7/OM9iUMqaneXQ2k5Mr37yij06LOMiyjcXdqKevaJgRBCGvWJU7MIw3pVUn3/olCywD3EXW0Moh6BObnDYU2iw=="],
+    "@acode.app/canvas-view": ["@acode.app/canvas-view@0.0.19", "", { "dependencies": { "@codemirror/language": "^6.13.1", "@codemirror/state": "^6.7.6", "@codemirror/view": "^6.43.14", "@lezer/common": "^1.5.7", "@lezer/highlight": "^1.2.5", "style-mod": "^4.1.2" }, "peerDependencies": { "@codemirror/autocomplete": "^6.0.0" }, "optionalPeers": ["@codemirror/autocomplete"] }, "sha512-PtDKpZ0VWBirIDv7V1CVX+rVr/Jr5Z73SU+OsOQ3tsjvxrGhrWY945tT03dVKZ0N4xn//Qs2JXYLSaQ2JkYOfQ=="],
 
     "@acode.app/lsp-client": ["@acode.app/lsp-client@6.2.5", "", { "dependencies": { "@codemirror/autocomplete": "^6.20.0", "@codemirror/language": "^6.11.0", "@codemirror/lint": "^6.8.5", "@codemirror/state": "^6.5.2", "@codemirror/view": "^6.37.0", "@lezer/highlight": "^1.2.1", "marked": "^15.0.12", "vscode-languageserver-protocol": "^3.17.5" } }, "sha512-aGnWVyoOn9i7Pbez3CVip63ZxWwlG8YYV3pv5viURXOZsK4sLRK7VQWjyiydOFmGBilGXnSbWCN/vaLsjtXqMA=="],
 
