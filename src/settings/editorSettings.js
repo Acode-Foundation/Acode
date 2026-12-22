@@ -199,9 +199,9 @@ export default function editorSettings() {
 		},
 		{
 			key: "maxFileSize",
-			text: strings["max file size"] || "Max file size (MB)",
+			text: strings["max file size"],
 			value: values.maxFileSize,
-			prompt: strings["max file size"] || "Max file size (MB)",
+			prompt: strings["max file size"],
 			promptType: "number",
 			promptOptions: {
 				test(value) {
@@ -209,9 +209,7 @@ export default function editorSettings() {
 					return Number.isInteger(value) && value >= 1 && value <= 100;
 				},
 			},
-			info:
-				strings["settings-info-editor-max-file-size"] ||
-				"Largest file, in MB, that the editor opens (1 to 100). Very large files can make the editor slow.",
+			info: strings["settings-info-editor-max-file-size"],
 			category: categories.editing,
 		},
 		{

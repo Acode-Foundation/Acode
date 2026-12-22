@@ -1,4 +1,5 @@
 import loader from "dialogs/loader";
+import ajax from "lib/ajax";
 import { decode, encode, getEncodingName } from "utils/encodings";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
@@ -6,15 +7,22 @@ import Url from "utils/Url";
 const externalFs = {
 	async readFile(url) {
 		url = await this.formatUri(url);
+		// Streams the file, while the bridge needs several copies of it in memory.
+		const internalUrl = globalThis.Bridge?.file?.toInternalURL?.(url);
+		if (internalUrl) {
+			try {
+				const data = await ajax({
+					url: internalUrl,
+					responseType: "arraybuffer",
+				});
+				return { data };
+			} catch {
+				// Missing files and other failures keep the native path's errors.
+			}
+		}
+
 		return new Promise((resolve, reject) => {
 			sdcard.read(url, (data) => resolve({ data }), reject);
-		});
-	},
-
-	async readAsText(url, encoding) {
-		url = await this.formatUri(url);
-		return new Promise((resolve, reject) => {
-			sdcard.readAsText(url, encoding, resolve, reject);
 		});
 	},
 
@@ -192,16 +200,13 @@ function createFs(url) {
 			return externalFs.listDir(url);
 		},
 		async readFile(encoding) {
-			if (encoding) {
-				const isJson = encoding === "json";
-				const charset = getEncodingName(isJson ? "utf-8" : encoding);
-				const text = await externalFs.readAsText(url, charset);
-				const stripped = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-				return isJson ? JSON.parse(stripped) : stripped;
-			}
+			const { data } = await externalFs.readFile(url);
+			if (!encoding) return data;
 
-			let { data } = await externalFs.readFile(url);
-			return data;
+			const isJson = encoding === "json";
+			const text = await decode(data, isJson ? "utf-8" : encoding);
+			const stripped = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+			return isJson ? JSON.parse(stripped) : stripped;
 		},
 		async writeFile(content, encoding) {
 			if (typeof content === "string" && encoding) {

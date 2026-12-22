@@ -693,6 +693,9 @@ public class FileUtils extends Service {
                         e.printStackTrace();
                         callbackContext.error(FileUtils.UNKNOWN_ERR);
                     }
+                } catch (OutOfMemoryError e) {
+                    Log.e(LOG_TAG, "Not enough memory for a file operation", e);
+                    callbackContext.error(FileUtils.UNKNOWN_ERR);
                 }
             }
         });
@@ -1283,23 +1286,6 @@ public class FileUtils extends Service {
                     if (fileSystem.name.equals(targetFileSystem)) {
                         // E.g. replace __cdvfile_persistent__ with native path "/data/user/0/com.example.file/files/files/"
 
-                        if ("content".equals(targetFileSystem)) {
-                            // The WebviewAssetLoader uses getPath API, which gives us a decoded path
-                            // For content paths however, we need it to remain encoded.
-                            // The Uri.encode API will encode forward slashes, therefore we must
-                            // split the path, encode each segment, and rebuild the path
-                            String[] pathParts = path.split("/");
-                            path = "";
-                            for (String part : pathParts) {
-                                if ("".equals(path)) {
-                                    path = Uri.encode(part);
-                                }
-                                else {
-                                    path += "/" + Uri.encode(part);
-                                }
-                            }
-                        }
-
                         String fileSystemNativeUri = fileSystem.rootUri.toString().replace("file://", "");
                         String fileTarget = path.replace(LocalFilesystemURL.fsNameToCdvKeyword(targetFileSystem) + "/", fileSystemNativeUri);
 
@@ -1331,6 +1317,9 @@ public class FileUtils extends Service {
                             Log.e(LOG_TAG, e.getMessage());
                         } catch (IOException e) {
                             Log.e(LOG_TAG, e.getMessage());
+                        } catch (RuntimeException e) {
+                            // Content providers can throw anything, e.g. SecurityException.
+                            Log.e(LOG_TAG, "Unable to open " + fileUri, e);
                         }
                     }
                 }

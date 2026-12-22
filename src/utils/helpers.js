@@ -161,6 +161,9 @@ export default {
 		if (/ENOSPC|No space left on device/i.test(msg)) {
 			return strings["error-no-space"];
 		}
+		if (/OutOfMemoryError|allocation failed|Invalid string length/i.test(msg)) {
+			return strings["error-no-memory"];
+		}
 		if (
 			/UnknownHostException|ConnectException|SocketTimeoutException|ECONNREFUSED|ETIMEDOUT/i.test(
 				msg,

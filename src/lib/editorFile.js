@@ -32,6 +32,9 @@ import runLazily from "./runLazily";
 import saveFile from "./saveFile";
 import appSettings from "./settings";
 
+/** Characters, about 8 MB of plain text. */
+const LARGE_DOC_LENGTH = 8_000_000;
+
 let mainCSSStyleSheet = null;
 // Read main.css once at startup: parsing its text for the first tab page is
 // much cheaper than serializing every rule of the document's sheet.
@@ -2110,10 +2113,15 @@ export default class EditorFile {
 			});
 		if (event.defaultPrevented || this.type !== "editor")
 			return Promise.resolve(false);
+		const save = () =>
+			saveFile(this, as, { automatic, savedDoc: this.#savedDoc });
+		const cacheWrite = this.flushCacheWrite();
+		// Writing a large file twice at once can run out of memory.
+		const isLarge = this.session?.doc?.length > LARGE_DOC_LENGTH;
 		return Promise.all([
-			this.flushCacheWrite(),
-			saveFile(this, as, { automatic, savedDoc: this.#savedDoc }),
-		]).then(([, saved]) => saved === true);
+			isLarge ? cacheWrite.then(() => (this.#tab ? save() : false)) : save(),
+			cacheWrite,
+		]).then(([saved]) => saved === true);
 	}
 
 	#run(file) {

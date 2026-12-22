@@ -78,6 +78,9 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
                         } catch (exception: Exception) {
                             Log.e(TAG, "Service $name failed to execute $action", exception)
                             callback.error(exception.toString())
+                        } catch (error: OutOfMemoryError) {
+                            Log.e(TAG, "Not enough memory for $name to execute $action", error)
+                            callback.error(error.toString())
                         }
                     }
             } catch (exception: Exception) {
@@ -87,6 +90,17 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
         }
         return true
     }
+
+    /** Lets JavaScript check first: the WebView crashes the app if a call doesn't fit. */
+    @JavascriptInterface
+    fun hasMemoryFor(bytes: Double): Boolean {
+        if (availableMemory() >= bytes) return true
+        Runtime.getRuntime().gc()
+        return availableMemory() >= bytes
+    }
+
+    private fun availableMemory(): Long =
+        with(Runtime.getRuntime()) { maxMemory() - totalMemory() + freeMemory() }
 
     fun postToMain(task: Runnable) {
         mainHandler.post(task)
