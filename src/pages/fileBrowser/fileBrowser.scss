@@ -20,10 +20,6 @@
       height: var(--file-icon-size);
       object-fit: contain;
     }
-
-    @media screen and (min-width: 1024px) {
-      --file-icon-box: 60px;
-    }
   }
 
   .tile {
