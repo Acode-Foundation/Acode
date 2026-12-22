@@ -912,7 +912,7 @@
 	"error-not-found": "Ez a fájl vagy mappa már nem létezik. Lehet, hogy áthelyezték, átnevezték vagy törölték.",
 	"error-no-space": "Ezen az eszközön nincs elegendő szabad tárhely.",
 	"error-network": "Nem sikerült kapcsolódni a kiszolgálóhoz. Ellenőrizze az internetkapcsolatát, majd próbálja újra.",
-	"error-local-network": "Couldn't reach the server. If it is on your local network, allow the Nearby devices permission for Acode in Android settings and try again.",
+	"error-local-network": "Nem érhető el a kiszolgáló. Ha a helyi hálózaton található, engedélyezze a „Közeli eszközökhöz” való hozzáférést az Acode számára az Android beállításaiban, majd próbálja meg újra.",
 	"files saved count": "{count} fájl mentve",
 	"files not saved count": "{count} fájl nem lett mentve",
 	"use native index": "Natív index használata",
