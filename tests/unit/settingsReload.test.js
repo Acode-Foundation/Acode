@@ -82,6 +82,18 @@ it("uses defaults for removed or mistyped settings and keeps plugin values", asy
 	expect(settings.value["some.plugin"]).toEqual({ enabled: true });
 });
 
+it("keeps the editor theme chosen while the app theme is System", async () => {
+	const chosen = { appTheme: "system", editorTheme: "dracula" };
+	const settings = await initSettings(chosen);
+
+	editFile({ ...chosen, tabSize: 8 });
+	expect([...(await settings.reload()).keys()]).toEqual(["tabSize"]);
+
+	editFile({ ...chosen, editorTheme: "monokai" });
+	await settings.reload();
+	expect(settings.value.editorTheme).toBe("monokai");
+});
+
 it.each([
 	"{ broken",
 	"[]",

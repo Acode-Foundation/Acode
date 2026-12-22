@@ -23,11 +23,6 @@ function setup() {
 	const { default: devTools } = loadSourceModule(
 		"src/lib/devTools.js",
 		{
-			fileSystem: {
-				__esModule: true,
-				default: () => ({ exists: async () => true }),
-			},
-			"dialogs/loader": { __esModule: true, default: {} },
 			"utils/helpers": {
 				__esModule: true,
 				default: { toInternalUri: async (url) => url },
@@ -36,7 +31,7 @@ function setup() {
 				__esModule: true,
 				default: { join: (...p) => p.join("/") },
 			},
-			"./config": { __esModule: true, default: {} },
+			"./downloadEruda": async () => {},
 			"./startupLogBuffer": {
 				discardStartupLogs,
 				takeStartupLogs: () => [],

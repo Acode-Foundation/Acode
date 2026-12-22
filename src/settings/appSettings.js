@@ -458,31 +458,13 @@ export default function otherSettings() {
 				FontManager();
 				return;
 
-			case "console": {
-				if (value !== "eruda") {
-					break;
-				}
-
-				const fs = fsOperation(Url.join(DATA_STORAGE, "eruda.js"));
-				if (await fs.exists()) {
-					break;
-				}
-
-				loader.create(
-					strings["downloading file"].replace("{file}", "eruda.js"),
-					strings["downloading..."],
-				);
+			case "console":
 				try {
-					const erudaScript = await fsOperation(config.ERUDA_CDN).readFile(
-						"utf-8",
-					);
-					await fsOperation(DATA_STORAGE).createFile("eruda.js", erudaScript);
-					loader.destroy();
+					await settingEffects.console(value);
 				} catch (error) {
 					helpers.error(error);
 				}
 				break;
-			}
 
 			case "developerMode": {
 				if (value) {

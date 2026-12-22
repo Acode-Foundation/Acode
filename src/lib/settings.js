@@ -286,9 +286,6 @@ class Settings {
 			await fsOperation(this.settingsFile).readFile("utf8"),
 		);
 		this.#normalize(settings);
-		if (settings.appTheme.toLowerCase() === "system") {
-			settings.editorTheme = getSystemEditorTheme(isDeviceDarkTheme());
-		}
 
 		const previous = structuredClone(this.value);
 		// Settings pages and plugins hold on to this object, and plugins may keep

@@ -4,8 +4,10 @@ import ThemeBuilder from "theme/builder";
 import themes from "theme/list";
 import actions from "../handlers/quickTools";
 import { applyFloatingButton } from "./applySettings";
+import downloadEruda from "./downloadEruda";
 import fonts from "./fonts";
 import platform from "./platform";
+import appSettings from "./settings";
 
 type SettingEffect = (value: any, previous?: any) => void | Promise<void>;
 
@@ -19,6 +21,9 @@ const settingEffects: Record<string, SettingEffect> = {
 	customTheme(theme) {
 		themes.update(ThemeBuilder.fromJSON(theme));
 		themes.refresh();
+	},
+	async console(type) {
+		if (type === appSettings.CONSOLE_ERUDA) await downloadEruda();
 	},
 	fullscreen(enabled) {
 		acode.exec(enabled ? "enable-fullscreen" : "disable-fullscreen");
