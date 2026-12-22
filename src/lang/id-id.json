@@ -938,5 +938,6 @@
 	"cursor controller haptics": "Getaran pengontrol kursor",
 	"settings-info-app-cursor-controller": "Tampilkan tombol kendali mirip pointing-stick di antara baris Alat Cepat. Seret untuk memindahkan kursor secara presisi dengan jari; tahan sebentar terlebih dahulu untuk memilih teks.",
 	"settings-info-app-cursor-controller-haptics": "Rasakan getaran ringan setiap kali pengontrol kursor memindahkan posisi kursor. Juga mengikuti pengaturan Getar saat disentuh dan umpan balik sentuh sistem.",
-	"show welcome on startup": "Tampilkan halaman selamat datang saat dibuka"
+	"show welcome on startup": "Tampilkan halaman selamat datang saat dibuka",
+	"settings applied": "Settings applied"
 }

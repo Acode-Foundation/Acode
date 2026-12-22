@@ -104,7 +104,7 @@ export default {
 	},
 	/**
 	 * Gets error message from error object
-	 * @param {Error} err
+	 * @param {unknown} err
 	 * @param  {...string} args
 	 */
 	errorMessage(err, ...args) {

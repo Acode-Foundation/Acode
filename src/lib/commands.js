@@ -704,6 +704,10 @@ const commands = {
 		);
 		changeTheme("editor");
 	},
+	async "reload-settings"() {
+		const { default: reloadSettings } = await import("./reloadSettings");
+		await reloadSettings();
+	},
 	"toggle-fullscreen"() {
 		app.classList.toggle("fullscreen-mode");
 		this["resize-editor"]();

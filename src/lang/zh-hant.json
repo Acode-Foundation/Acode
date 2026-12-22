@@ -938,5 +938,6 @@
 	"cursor controller haptics": "游標控制器觸覺回饋",
 	"settings-info-app-cursor-controller": "在快捷工具欄的兩列工具之間顯示一個指點桿式控制鈕。拖曳它即可用手指精確移動插入點；先按住不動即可選取文字。",
 	"settings-info-app-cursor-controller-haptics": "游標控制器每次移動插入點時，都會有輕微震動。此功能也遵循「點按時震動」和系統觸控回饋設定。",
-	"show welcome on startup": "啟動時顯示歡迎頁面"
+	"show welcome on startup": "啟動時顯示歡迎頁面",
+	"settings applied": "Settings applied"
 }

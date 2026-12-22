@@ -96,9 +96,6 @@ export async function apply(id, init) {
 
 	themeApplied = true;
 	const theme = get(id);
-	const $style = document.head.get("style#app-theme") ?? (
-		<style id="app-theme"></style>
-	);
 	const update = {
 		appTheme: id,
 	};
@@ -133,6 +130,22 @@ export async function apply(id, init) {
 			updateActiveTerminals("theme", theme.preferredTerminalTheme);
 		}
 	}
+
+	render(theme);
+}
+
+/** Show the app theme from the settings without saving them. */
+export function refresh() {
+	const id = DOES_SUPPORT_THEME ? settings.value.appTheme : "default";
+	themeApplied = true;
+	render(get(id) ?? get("dark"));
+}
+
+/** @param {ThemeBuilder} theme */
+function render(theme) {
+	const $style = document.head.get("style#app-theme") ?? (
+		<style id="app-theme"></style>
+	);
 
 	localStorage.__primary_color = theme.primaryColor;
 	document.body.setAttribute("theme-type", theme.type);
@@ -222,6 +235,7 @@ export default {
 	get,
 	add,
 	apply,
+	refresh,
 	update,
 	updateSystemThemeWatcher,
 };

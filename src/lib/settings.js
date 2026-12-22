@@ -258,26 +258,7 @@ class Settings {
 
 		const settings = helpers.parseJSON(await fs.readFile("utf8"));
 		if (settings) {
-			// The old default line height (2) never reached the editor's lines
-			// (CodeMirror's 1.4 won), so nobody saw it. Now that it applies,
-			// keep what the editor showed instead of doubling line spacing.
-			if (
-				settings.lineHeightMigrated === undefined &&
-				settings.lineHeight === 2
-			)
-				settings.lineHeight = 1.4;
-
-			// make sure that all the settings are present
-			Object.keys(this.#defaultSettings).forEach((setting) => {
-				const value = settings[setting];
-				if (
-					value === undefined ||
-					typeof value !== typeof this.#defaultSettings[setting]
-				) {
-					settings[setting] = this.#defaultSettings[setting];
-				}
-			});
-
+			this.#normalize(settings);
 			this.value = structuredClone(settings);
 			this.#oldSettings = structuredClone(settings);
 			try {
@@ -293,6 +274,53 @@ class Settings {
 		}
 
 		await this.reset();
+	}
+
+	/**
+	 * Reads the settings file again and applies what changed, without writing
+	 * the file back: it may be open in the editor.
+	 * @returns {Promise<Map<string, any>>} Changed settings with their previous values
+	 */
+	async reload() {
+		const settings = parseSettings(
+			await fsOperation(this.settingsFile).readFile("utf8"),
+		);
+		this.#normalize(settings);
+
+		const previous = structuredClone(this.value);
+		// Settings pages and plugins hold on to this object, and plugins may keep
+		// values in it that were never saved, so update it in place.
+		Object.assign(this.value, settings);
+		this.#oldSettings = structuredClone(this.value);
+
+		const changedSettings = this.#getChangedKeys(previous);
+		for (const setting of changedSettings) {
+			this.#applySettings(setting);
+			this.#notify(setting);
+		}
+		for (const setting of changedSettings) this.#notify(setting, ":after");
+
+		return new Map(
+			changedSettings.map((setting) => [setting, previous[setting]]),
+		);
+	}
+
+	#normalize(settings) {
+		// The old default line height (2) never reached the editor's lines
+		// (CodeMirror's 1.4 won), so nobody saw it. Now that it applies,
+		// keep what the editor showed instead of doubling line spacing.
+		if (settings.lineHeightMigrated === undefined && settings.lineHeight === 2)
+			settings.lineHeight = 1.4;
+
+		// make sure that all the settings are present
+		for (const [setting, defaultValue] of Object.entries(
+			this.#defaultSettings,
+		)) {
+			const value = settings[setting];
+			if (value == null || typeof value !== typeof defaultValue) {
+				settings[setting] = structuredClone(defaultValue);
+			}
+		}
 	}
 
 	async #save() {
@@ -327,9 +355,6 @@ class Settings {
 			settings = undefined;
 		}
 
-		const onupdate = [...this.#on.update];
-		const onupdateAfter = [...this.#on["update:after"]];
-
 		if (settings) {
 			Object.keys(settings).forEach((key) => {
 				if (key in this.value) this.value[key] = settings[key];
@@ -339,34 +364,32 @@ class Settings {
 		const changedSettings = this.#getChangedKeys();
 		changedSettings.forEach((setting) => {
 			this.#applySettings(setting);
-			const listeners = this.#on[`update:${setting}`];
-			if (Array.isArray(listeners)) {
-				onupdate.push(...listeners);
-			}
-			onupdate.forEach((listener) => listener(this.value[setting]));
+			this.#notify(setting);
 		});
 
 		if (saveFile) await this.#save();
 
-		changedSettings.forEach((setting) => {
-			const listeners = this.#on[`update:${setting}:after`];
-			if (Array.isArray(listeners)) {
-				onupdateAfter.push(...listeners);
-			}
-			onupdateAfter.forEach((listener) => listener(this.value[setting]));
-		});
+		changedSettings.forEach((setting) => this.#notify(setting, ":after"));
+	}
+
+	#notify(setting, phase = "") {
+		const listeners = [
+			...this.#on[`update${phase}`],
+			...(this.#on[`update:${setting}${phase}`] ?? []),
+		];
+		for (const listener of listeners) listener(this.value[setting]);
 	}
 
 	async reset(setting) {
 		if (setting) {
 			if (setting in this.#defaultSettings) {
-				this.value[setting] = this.#defaultSettings[setting];
+				this.value[setting] = structuredClone(this.#defaultSettings[setting]);
 				await this.update();
 			} else {
 				return false;
 			}
 		} else {
-			this.value = this.#defaultSettings;
+			this.value = structuredClone(this.#defaultSettings);
 			await this.update(false);
 		}
 
@@ -403,22 +426,21 @@ class Settings {
 	}
 
 	/**
-	 * Returns changed settings
+	 * Returns settings that differ from the given ones
+	 * @param {Object} [previous] - defaults to the last saved settings
 	 * @returns {Array<String>}
 	 */
-	#getChangedKeys() {
-		if (!this.#oldSettings) return [];
-		const keys = [];
-		Object.keys(this.#oldSettings).forEach((key) => {
-			const value = this.#oldSettings[key];
-			if (typeof value === "object") {
-				if (!areEqual(value, this.value[key])) keys.push(key);
-				return;
-			}
-
-			if (value !== this.value[key]) keys.push(key);
+	#getChangedKeys(previous = this.#oldSettings) {
+		if (!previous) return [];
+		const keys = new Set([
+			...Object.keys(previous),
+			...Object.keys(this.value),
+		]);
+		return [...keys].filter((key) => {
+			const value = previous[key];
+			if (typeof value === "object") return !areEqual(value, this.value[key]);
+			return value !== this.value[key];
 		});
-		return keys;
 	}
 
 	#applySettings(setting) {
@@ -497,6 +519,18 @@ class Settings {
 	}
 }
 
+function parseSettings(text) {
+	const invalidFormat = strings["backup invalid settings"];
+	let settings;
+	try {
+		settings = JSON.parse(text);
+	} catch (error) {
+		throw new Error(`${invalidFormat}: ${error.message}`);
+	}
+	if (settings?.constructor !== Object) throw new Error(invalidFormat);
+	return settings;
+}
+
 /**
  * Checks whether given objects are equal or not
  * @param {Object} obj1
@@ -507,6 +541,7 @@ function areEqual(obj1, obj2) {
 	if (obj1 === obj2) return true;
 	if (obj1 == null || obj2 == null) return false;
 	if (obj1.constructor !== obj2.constructor) return false;
+	if (Object.keys(obj1).length !== Object.keys(obj2).length) return false;
 
 	for (let key in obj1) {
 		if (!obj2.hasOwnProperty(key)) return false;

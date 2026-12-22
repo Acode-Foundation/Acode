@@ -10,6 +10,7 @@ declare const ANDROID_SDK_INT: number;
 declare const DOES_SUPPORT_THEME: boolean;
 declare const acode: {
 	webview: AcodeWebViewAPI;
+	exec(command: string, value?: unknown): unknown;
 	require(module: "fullscreen"): AcodeFullscreenAPI;
 	require(module: "orientation"): AcodeOrientationAPI;
 	require(module: string): unknown;
@@ -58,6 +59,7 @@ interface Executor {
 	moveToForeground: () => Promise<void>;
 	/** Move the executor service to the background (hides notification) */
 	moveToBackground: () => Promise<void>;
+	setProotDebug: (enabled: boolean) => Promise<string>;
 	/** Stop the executor service completely */
 	stopService: () => Promise<void>;
 	/**
@@ -87,6 +89,7 @@ interface EditorManager {
 	isCodeMirror?: boolean;
 	activeFile?: AcodeFile;
 	getLspMetadata?: (file: AcodeFile) => LspFileMetadata | null;
+	flushCacheWrites?: () => Promise<unknown>;
 }
 
 interface LspFileMetadata {
