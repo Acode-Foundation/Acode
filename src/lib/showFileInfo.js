@@ -3,6 +3,8 @@ import dialog from "dialogs/dialog";
 import loader from "dialogs/loader";
 import { filesize } from "filesize";
 import mustache from "mustache";
+import { encode } from "utils/encodings";
+import { getEolSeparator } from "utils/eol";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import $_fileInfo from "views/file-info.hbs";
@@ -16,7 +18,7 @@ export default async function showFileInfo(url) {
 	const activeFile = editorManager.activeFile;
 	if (!url) url = activeFile?.uri;
 	if (!url) {
-		if (activeFile?.type === "editor") showUnsavedFileInfo(activeFile);
+		if (activeFile?.type === "editor") await showUnsavedFileInfo(activeFile);
 		return;
 	}
 	loader.showTitleLoader();
@@ -38,6 +40,7 @@ export default async function showFileInfo(url) {
 			type,
 			lang: strings,
 			showUri: helpers.getVirtualPath(url),
+			canCopyUri: true,
 			isEditor:
 				fileType === "text/plain" ||
 				(activeFile?.uri === url && activeFile.type === "editor"),
@@ -69,20 +72,26 @@ export default async function showFileInfo(url) {
  * Shows info for an editor tab that has not been saved to storage yet.
  * @param {import("./editorFile").default} file
  */
-function showUnsavedFileInfo(file) {
-	const { filename } = file;
-	const value = file.session?.doc?.toString() ?? "";
-	renderFileInfo({
-		name: filename.slice(0, filename.length - Url.extname(filename).length),
-		extension: Url.extname(filename),
-		lastModified: strings.none,
-		length: filesize(new Blob([value]).size),
-		type: "text/plain",
-		lang: strings,
-		showUri: strings.none,
-		isEditor: true,
-		...countText(value),
-	});
+async function showUnsavedFileInfo(file) {
+	try {
+		const { filename, encoding, eol } = file;
+		const doc = file.session?.doc;
+		const value = doc?.sliceString(0, doc.length, getEolSeparator(eol)) ?? "";
+		const { byteLength } = await encode(value, encoding);
+		renderFileInfo({
+			name: filename.slice(0, filename.length - Url.extname(filename).length),
+			extension: Url.extname(filename),
+			lastModified: strings.none,
+			length: filesize(byteLength),
+			type: "text/plain",
+			lang: strings,
+			showUri: strings.none,
+			isEditor: true,
+			...countText(value),
+		});
+	} catch (error) {
+		helpers.error(error);
+	}
 }
 
 function countText(value) {
