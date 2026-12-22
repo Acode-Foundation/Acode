@@ -722,13 +722,14 @@ class BrowserWebViewClient extends WebViewClient {
   @Override
   public void onPageStarted(WebView view, String url, Bitmap icon) {
     super.onPageStarted(view, url, icon);
-    browser.downloads.cancelAll();
+    browser.downloads.onPageStarted();
     browser.setProgressBarVisible(true);
   }
 
   @Override
   public void onPageFinished(WebView view, String url) {
     super.onPageFinished(view, url);
+    browser.downloads.onPageFinished();
     browser.setProgressBarVisible(false);
 
     // Inject console for external sites
