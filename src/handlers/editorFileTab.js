@@ -187,6 +187,7 @@ export default function startDrag(e) {
 	document.addEventListener("touchend", releaseDrag, opts);
 	document.addEventListener("pointerup", releaseDrag, opts);
 	document.addEventListener("touchcancel", cancelDrag, opts);
+	document.addEventListener("pointercancel", cancelDrag, opts);
 	document.addEventListener("pause", cancelDrag);
 	document.addEventListener("mouseleave", releaseDrag, opts);
 
@@ -306,6 +307,7 @@ function finishDrag(shouldSettleClone) {
 	document.removeEventListener("touchend", releaseDrag, opts);
 	document.removeEventListener("pointerup", releaseDrag, opts);
 	document.removeEventListener("touchcancel", cancelDrag, opts);
+	document.removeEventListener("pointercancel", cancelDrag, opts);
 	document.removeEventListener("pause", cancelDrag);
 	document.removeEventListener("mouseleave", releaseDrag, opts);
 

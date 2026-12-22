@@ -21,6 +21,8 @@ it.each([
 	["pause", true],
 	["touchcancel", false],
 	["touchcancel", true],
+	["pointercancel", false],
+	["pointercancel", true],
 ])("cancels a tab drag on %s (moved: %s)", (event, moved) => {
 	const { list, first, tab, file } = setupTabs();
 	startDrag({ target: tab });
