@@ -912,6 +912,7 @@
 	"error-not-found": "此檔案或資料夾已不存在，可能已被移動、重新命名或刪除。",
 	"error-no-space": "此裝置的剩餘儲存空間不足。",
 	"error-network": "無法連線至伺服器。請檢查網路連線後重試。",
+	"error-local-network": "無法連線至伺服器。如果伺服器位於區域網路，請在 Android 設定中允許 Acode 使用「鄰近裝置」權限，然後重試。",
 	"files saved count": "已儲存檔案：{count}",
 	"files not saved count": "未儲存檔案：{count}",
 	"use native index": "使用原生檔案索引",

@@ -1,4 +1,5 @@
 import settings from "lib/settings";
+import withLocalNetworkPermission from "lib/withLocalNetworkPermission";
 import { decode, encode } from "utils/encodings";
 import helpers from "utils/helpers";
 import loadMimeTypes from "utils/mimeTypes";
@@ -54,6 +55,10 @@ class FtpClient {
 	}
 
 	connect() {
+		return withLocalNetworkPermission(() => this.#connectWithRetry());
+	}
+
+	#connectWithRetry() {
 		return new Promise((resolve, reject) => {
 			ftp.connect(
 				this.#host,
@@ -76,7 +81,7 @@ class FtpClient {
 							reject(err);
 							return;
 						}
-						this.connect().then(resolve).catch(reject);
+						this.#connectWithRetry().then(resolve).catch(reject);
 					} else {
 						reject(err);
 					}

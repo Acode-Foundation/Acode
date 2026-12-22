@@ -912,6 +912,7 @@
 	"error-not-found": "File atau folder ini sudah tidak ada. Mungkin telah dipindahkan, diganti namanya, atau dihapus.",
 	"error-no-space": "Ruang penyimpanan di perangkat ini tidak mencukupi.",
 	"error-network": "Tidak dapat terhubung ke server. Periksa koneksi internet Anda dan coba lagi.",
+	"error-local-network": "Couldn't reach the server. If it is on your local network, allow the Nearby devices permission for Acode in Android settings and try again.",
 	"files saved count": "File tersimpan: {count}",
 	"files not saved count": "File tidak tersimpan: {count}",
 	"use native index": "Gunakan indeks bawaan",
