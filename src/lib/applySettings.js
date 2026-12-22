@@ -41,10 +41,9 @@ export default {
 	},
 };
 
-function applyQuickTools(settings) {
+export function applyFloatingButton(enabled) {
 	const { $toggler } = quickTools;
-	const { activeFile } = window.editorManager;
-	if (settings.floatingButton && !activeFile?.hideQuickTools) {
+	if (enabled && !window.editorManager.activeFile?.hideQuickTools) {
 		clearTimeout($toggler._hideTimeout);
 		$toggler._hideTimeout = null;
 		$toggler.classList.remove("hide");
@@ -59,6 +58,11 @@ function applyQuickTools(settings) {
 			$toggler._hideTimeout = null;
 		}, 300);
 	}
+}
+
+function applyQuickTools(settings) {
+	const { activeFile } = window.editorManager;
+	applyFloatingButton(settings.floatingButton);
 
 	if (activeFile?.hideQuickTools) {
 		actions("set-height", { height: 0, save: false });

@@ -419,6 +419,13 @@ const APP_BINDING_CONFIG = [
 		readOnly: true,
 	},
 	{
+		name: "reloadSettings",
+		description: "Reload settings",
+		key: null,
+		action: "reload-settings",
+		readOnly: true,
+	},
+	{
 		name: "openTerminal",
 		description: "Open terminal",
 		key: "Ctrl-`",

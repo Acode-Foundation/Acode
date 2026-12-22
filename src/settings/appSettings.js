@@ -1,10 +1,8 @@
 import fsOperation from "fileSystem";
 import { resetKeyBindings } from "cm/commandRegistry";
-import quickTools from "components/quickTools";
 import settingsPage from "components/settingsPage";
 import loader from "dialogs/loader";
 import select from "dialogs/select";
-import actions from "handlers/quickTools";
 import actionStack from "lib/actionStack";
 import config from "lib/config";
 import fileIcons from "lib/fileIcons";
@@ -12,6 +10,7 @@ import fonts from "lib/fonts";
 import lang from "lib/lang";
 import openFile from "lib/openFile";
 import platform from "lib/platform";
+import settingEffects from "lib/settingEffects";
 import appSettings from "lib/settings";
 import FontManager from "pages/fontManager";
 import QuickToolsSettings from "pages/quickTools";
@@ -459,10 +458,6 @@ export default function otherSettings() {
 				FontManager();
 				return;
 
-			case "appFont":
-				await fonts.setAppFont(value);
-				break;
-
 			case "console": {
 				if (value !== "eruda") {
 					break;
@@ -491,9 +486,8 @@ export default function otherSettings() {
 
 			case "developerMode": {
 				if (value) {
-					const devTools = (await import("lib/devTools")).default;
 					try {
-						await devTools.init(true);
+						await settingEffects.developerMode(true);
 						toast(
 							strings["developer mode enabled"] ||
 								"Developer mode enabled. Use command palette to toggle inspector.",
@@ -503,8 +497,7 @@ export default function otherSettings() {
 						value = false;
 					}
 				} else {
-					const devTools = (await import("lib/devTools")).default;
-					devTools.destroy();
+					await settingEffects.developerMode(false);
 					toast(
 						strings["developer mode disabled"] || "Developer mode disabled",
 					);
@@ -535,54 +528,15 @@ export default function otherSettings() {
 				break;
 			}
 
-			case "rememberFiles":
-				if (!value) {
-					delete localStorage.files;
-				}
-				break;
-
-			case "rememberFolders":
-				if (!value) {
-					delete localStorage.folders;
-				}
-				break;
-
-			case "floatingButton":
-				if (value && !editorManager.activeFile?.hideQuickTools) {
-					clearTimeout(quickTools.$toggler._hideTimeout);
-					quickTools.$toggler._hideTimeout = null;
-					quickTools.$toggler.classList.remove("hide");
-					if (!quickTools.$toggler.isConnected) {
-						root.appendOuter(quickTools.$toggler);
-					}
-				} else {
-					clearTimeout(quickTools.$toggler._hideTimeout);
-					quickTools.$toggler.classList.add("hide");
-					quickTools.$toggler._hideTimeout = setTimeout(() => {
-						quickTools.$toggler.remove();
-						quickTools.$toggler._hideTimeout = null;
-					}, 300);
-				}
-				break;
-
-			case "keyboardMode":
-				system.setInputType(value);
-				break;
-
 			case "uiZoom":
 				value = Number(value);
 				if (!Number.isInteger(value)) return;
 				value = Math.min(160, Math.max(70, value));
 				break;
 
-			case "fullscreen":
-				if (value) acode.exec("enable-fullscreen");
-				else acode.exec("disable-fullscreen");
-				break;
-
 			case "quickTools":
 				value = Number(value) || 0;
-				actions("set-height", { height: value, save: false });
+				settingEffects.quickTools(value);
 				break;
 
 			case "excludeFolders":
@@ -593,6 +547,7 @@ export default function otherSettings() {
 				break;
 
 			default:
+				await settingEffects[key]?.(value);
 				break;
 		}
 

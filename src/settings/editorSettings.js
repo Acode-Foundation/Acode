@@ -1,7 +1,7 @@
 import settingsPage from "components/settingsPage";
-import confirm from "dialogs/confirm";
 import config from "lib/config";
 import fonts from "lib/fonts";
+import confirmReloadApp from "lib/reloadApp";
 import appSettings from "lib/settings";
 import scrollSettings from "./scrollSettings";
 
@@ -404,11 +404,10 @@ export default function editorSettings() {
 				if (value === appSettings.value[key]) return;
 				await appSettings.update({ [key]: value });
 				if (
-					(key === "editorRenderer" ||
-						appSettings.value.editorRenderer === "canvas") &&
-					(await confirm(strings.info, strings["reload to apply"]))
+					key === "editorRenderer" ||
+					appSettings.value.editorRenderer === "canvas"
 				) {
-					await reloadApp();
+					await confirmReloadApp();
 				}
 				return;
 
@@ -426,12 +425,5 @@ export default function editorSettings() {
 				});
 				break;
 		}
-	}
-
-	/** Reload once open files' edits are cached and the session is saved. */
-	async function reloadApp() {
-		await window.editorManager?.flushCacheWrites?.();
-		window.acode?.exec("save-state");
-		location.reload();
 	}
 }

@@ -380,7 +380,7 @@ export function cancelQuickToolsModifierInput({
 /**
  * Performs quick actions
  * @param {string} action Action to perform
- * @param {string} value Value for the action
+ * @param {any} value Value for the action
  * @returns {boolean} Whether the action was performed
  */
 export default function actions(action, value) {

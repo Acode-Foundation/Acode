@@ -787,6 +787,9 @@ async function loadApp() {
 		const activeFile = editorManager.activeFile;
 		if (activeFile) editorManager.editor.contentDOM.blur();
 	};
+	editorManager.on("save-file", (file) => {
+		if (file.uri === settings.settingsFile) acode.exec("reload-settings");
+	});
 	sdcard.watchFile(KEYBINDING_FILE, async () => {
 		const conflicts = await setKeyBindings(editorManager.editor);
 		if (conflicts.length) {
