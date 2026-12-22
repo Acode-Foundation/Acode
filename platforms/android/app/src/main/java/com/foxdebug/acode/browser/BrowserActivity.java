@@ -82,6 +82,12 @@ public class BrowserActivity extends Activity {
     }
   }
 
+  @Override
+  protected void onDestroy() {
+    browser.downloads.cancelAll();
+    super.onDestroy();
+  }
+
   private void setSystemTheme(int systemBarColor) {
     try {
       Ui.Icons.setSize(Ui.dpToPixels(this, 18));
