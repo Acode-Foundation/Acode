@@ -915,6 +915,7 @@
 	"error-not-found": "Dit bestand of deze map bestaat niet meer. Het is mogelijk verplaatst, hernoemd of verwijderd.",
 	"error-no-space": "Er is onvoldoende opslagruimte meer op dit apparaat.",
 	"error-network": "Kon de server niet bereiken. Controleer je verbinding en probeer het opnieuw.",
+	"error-local-network": "Couldn't reach the server. If it is on your local network, allow the Nearby devices permission for Acode in Android settings and try again.",
 	"files saved count": "Opgeslagen bestanden: {count}",
 	"files not saved count": "Niet-opgeslagen bestanden: {count}",
 	"use native index": "Native index gebruiken",

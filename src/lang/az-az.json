@@ -912,6 +912,7 @@
 	"error-not-found": "Bu fayl və ya qovluq artıq mövcud deyil. Yeri dəyişdirilmiş, adı dəyişdirilmiş və ya silinmiş ola bilər.",
 	"error-no-space": "Bu cihazda kifayət qədər boş yaddaş sahəsi qalmayıb.",
 	"error-network": "Serverlə əlaqə qurmaq mümkün olmadı. Əlaqəni yoxla və yenidən cəhd et.",
+	"error-local-network": "Couldn't reach the server. If it is on your local network, allow the Nearby devices permission for Acode in Android settings and try again.",
 	"files saved count": "Files saved: {count}",
 	"files not saved count": "Files not saved: {count}",
 	"use native index": "Use native index",

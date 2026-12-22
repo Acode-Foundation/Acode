@@ -912,6 +912,7 @@
 	"error-not-found": "Este arquivo ou pasta não existe mais. Ele pode ter sido movido, renomeado ou excluído.",
 	"error-no-space": "Não há espaço de armazenamento suficiente neste dispositivo.",
 	"error-network": "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.",
+	"error-local-network": "Couldn't reach the server. If it is on your local network, allow the Nearby devices permission for Acode in Android settings and try again.",
 	"files saved count": "Arquivos salvos: {count}",
 	"files not saved count": "Arquivos não salvos: {count}",
 	"use native index": "Usar índice nativo",

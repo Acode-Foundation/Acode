@@ -19,6 +19,7 @@ import {
 import fonts from "lib/fonts";
 import platform from "lib/platform";
 import appSettings from "lib/settings";
+import withLocalNetworkPermission from "lib/withLocalNetworkPermission";
 import { quotePosixShellArg } from "utils/shell";
 import LigaturesAddon from "./ligatures";
 import openTerminalLink from "./openTerminalLink";
@@ -826,7 +827,7 @@ export default class TerminalComponent {
 			);
 		}
 		if (this.remoteSsh) {
-			return this.connectToRemoteShell();
+			return withLocalNetworkPermission(() => this.connectToRemoteShell());
 		}
 
 		if (!pid) {

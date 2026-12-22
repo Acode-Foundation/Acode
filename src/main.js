@@ -55,6 +55,7 @@ import { canSaveFile } from "lib/commands";
 import config from "lib/config";
 import EditorFile from "lib/editorFile";
 import EditorManager from "lib/editorManager";
+import ensurePermission from "lib/ensurePermission";
 import fileIcons from "lib/fileIcons";
 import { initFileList } from "lib/fileList";
 import fonts from "lib/fonts";
@@ -124,20 +125,6 @@ document.addEventListener("deviceready", onDeviceReady);
 document.addEventListener("backbutton", backButtonHandler);
 document.addEventListener("menubutton", menuButtonHandler);
 if (platform.isIOS) installSwipeBack();
-
-async function ensurePermission(permission) {
-	try {
-		const granted = await helpers.promisify(system.hasPermission, permission);
-		if (!granted) {
-			await helpers.promisify(system.requestPermission, permission);
-		}
-	} catch (error) {
-		logger.log(
-			"error",
-			`Failed to request permission ${permission}: ${error.message || error}`,
-		);
-	}
-}
 
 async function onDeviceReady() {
 	const isFreePackage = platform.isIOS
