@@ -126,6 +126,7 @@
     "acorn": "^8.18.0",
     "autosize": "^6.0.1",
     "codemirror": "^6.0.2",
+    "codemirror-lang-nim": "^0.1.0",
     "core-js": "^3.50.0",
     "dayjs": "^1.11.23",
     "dompurify": "^3.4.17",
