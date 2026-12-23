@@ -13,6 +13,7 @@ export interface AndroidHost {
 	): boolean | void;
 	callback(reply: NativeReply): void;
 	hasMemoryFor(bytes: number): boolean;
+	hasDeviceMemoryFor(bytes: number): boolean;
 }
 
 const LARGE_CALL_LENGTH = 8_000_000;

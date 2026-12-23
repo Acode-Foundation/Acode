@@ -46,6 +46,7 @@ describe("openFile cancellation", () => {
 	let alert;
 	let confirm;
 	let showError;
+	let hasMemoryToOpen;
 
 	beforeEach(() => {
 		controller = new AbortController();
@@ -68,6 +69,7 @@ describe("openFile cancellation", () => {
 		recommendModePlugin = vi.fn();
 		alert = vi.fn();
 		confirm = vi.fn().mockResolvedValue(true);
+		hasMemoryToOpen = vi.fn(() => true);
 		showError = vi.fn();
 		recents = { addFile: vi.fn() };
 		createEditor = vi.fn(function (name, options) {
@@ -97,6 +99,7 @@ describe("openFile cancellation", () => {
 				default: {
 					error: showError,
 					getStatMtime: () => 0,
+					hasMemoryToOpen,
 					isBinary: isBinaryFile,
 				},
 			},
@@ -239,6 +242,7 @@ describe("openFile cancellation", () => {
 				warning: "Warning",
 				"open anyway": "Open anyway",
 				"open large file": "{name} is {size}",
+				"error-no-memory": "Not enough memory",
 			});
 			stat.mockResolvedValue({ name: "$&.txt", length: 50_000_000 });
 		});
@@ -278,6 +282,21 @@ describe("openFile cancellation", () => {
 			);
 			await expect(openFile("huge", { external: true })).rejects.toThrow(
 				"File too large",
+			);
+			expect(confirm).not.toHaveBeenCalled();
+			expect(readFile).not.toHaveBeenCalled();
+		});
+
+		it("refuses them before asking when the device lacks the memory", async () => {
+			hasMemoryToOpen.mockReturnValue(false);
+			await openFile("large");
+			expect(hasMemoryToOpen).toHaveBeenCalledWith(50_000_000);
+			expect(alert).toHaveBeenCalledExactlyOnceWith(
+				"Error",
+				"Not enough memory",
+			);
+			await expect(openFile("large", { external: true })).rejects.toThrow(
+				"OutOfMemoryError",
 			);
 			expect(confirm).not.toHaveBeenCalled();
 			expect(readFile).not.toHaveBeenCalled();

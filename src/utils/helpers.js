@@ -11,6 +11,9 @@ import path from "./Path";
 import Uri from "./Uri";
 import Url from "./Url";
 
+/** Opening text peaks at about this many times its size across the app and its WebView. */
+const OPEN_MEMORY_FACTOR = 8;
+
 export default {
 	/**
 	 * @deprecated This method is deprecated, use 'encodings.decode' instead.
@@ -557,6 +560,15 @@ export default {
 	getStatMtime(stat) {
 		return this.normalizeMtime(
 			stat?.modifiedDate ?? stat?.lastModified ?? stat?.mtime,
+		);
+	},
+	/**
+	 * Whether the device has the memory to open a file of this size as text.
+	 * @param {number} size in bytes
+	 */
+	hasMemoryToOpen(size) {
+		return (
+			window.Android?.hasDeviceMemoryFor?.(size * OPEN_MEMORY_FACTOR) ?? true
 		);
 	},
 	isBinary(file) {

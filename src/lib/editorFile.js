@@ -1250,14 +1250,17 @@ export default class EditorFile {
 		const text = getDocText(this.session.doc);
 
 		try {
-			const fs = fsOperation(this.cacheFile);
-			const exists = await fs.exists();
+			// Restoring a partly written backup would replace the document.
+			const tempName = `${this.id}.tmp`;
+			const temp = fsOperation(Url.join(CACHE_STORAGE, tempName));
+			if (await temp.exists()) await temp.delete();
 			if (!this.#tab) return;
-			if (!exists) {
-				await fsOperation(CACHE_STORAGE).createFile(this.id, text);
-			} else {
-				await fs.writeFile(text);
+			await fsOperation(CACHE_STORAGE).createFile(tempName, text);
+			if (!this.#tab) {
+				await temp.delete();
+				return;
 			}
+			await temp.renameTo(this.id);
 			if (!this.#tab) return;
 			this.#hasCache = true;
 			this.cacheVersion = writeVersion;
@@ -1991,6 +1994,9 @@ export default class EditorFile {
 					const stat = await file.stat?.().catch(() => null);
 					if (!this.#tab) return;
 					loadedMtime = helpers.getStatMtime(stat);
+					if (!helpers.hasMemoryToOpen(stat?.length ?? 0)) {
+						throw new Error(strings["error-no-memory"]);
+					}
 					const diskValue = await file.readFile(this.encoding);
 					loadedEol = detectEol(diskValue);
 					savedDoc = EditorState.create({ doc: diskValue }).doc;

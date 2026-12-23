@@ -58,6 +58,12 @@ function setup() {
 		writeFile: (text) => write(uri, text),
 		createFile: (name, text) => write(`${uri}/${name}`, text),
 		delete: async () => cache.delete(uri),
+		renameTo: async (name) => {
+			const target = `${uri.slice(0, uri.lastIndexOf("/"))}/${name}`;
+			cache.set(target, cache.get(uri));
+			cache.delete(uri);
+			return target;
+		},
 	});
 	const url = {
 		join: (...parts) => parts.join("/"),
@@ -119,6 +125,7 @@ function setup() {
 		getIconForFile: () => "file",
 		getVirtualPath: (value) => value,
 		fixFilename: (value) => value,
+		hasMemoryToOpen: () => true,
 	};
 	const selectLocation = vi.fn(async () => ({
 		val: { url: "file:///export" },
@@ -216,6 +223,7 @@ function setup() {
 	return {
 		AUTO_SAVE,
 		EditorFile,
+		helpers,
 		settings,
 		confirm,
 		error,
@@ -448,6 +456,36 @@ it("retries a failed initial cache write and removes an in-flight cache when its
 	await vi.runAllTimersAsync();
 	expect(f.cache.has(file.cacheFile)).toBe(false);
 	expect(file.session).toBeNull();
+});
+
+it("keeps the last complete backup when a cache write stops partway", async () => {
+	const f = setup();
+	await f.restoreFiles([
+		{ id: "partial", uri: "file:///local.js", filename: "local.js" },
+	]);
+	await vi.runAllTimersAsync();
+	const file = f.manager.files[0];
+	expect(f.cache.get(file.cacheFile)).toBe("local content");
+	f.write.mockImplementationOnce(async (uri) => {
+		f.cache.set(uri, "");
+		throw Error("killed");
+	});
+	file.session.setValue("new edit");
+	await file.flushCacheWrite();
+	expect(f.cache.get(file.cacheFile)).toBe("local content");
+});
+
+it("closes a restored tab instead of loading text the device can't hold", async () => {
+	const f = setup();
+	f.helpers.hasMemoryToOpen = vi.fn(() => false);
+	await f.restoreFiles([
+		{ id: "huge", uri: "file:///local.js", filename: "local.js" },
+	]);
+	await vi.runAllTimersAsync();
+	expect(f.read.mock.calls.some(([uri]) => uri === "file:///local.js")).toBe(
+		false,
+	);
+	expect(f.toast).toHaveBeenCalledWith("Unable to load: local.js");
 });
 
 it("checks a clean cache before saving, cancels safely, and shares overlapping overwrite requests", async () => {

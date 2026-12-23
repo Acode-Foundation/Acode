@@ -522,6 +522,11 @@ export default async function openFile(file, options = {}) {
 				),
 			);
 		}
+		if (!helpers.hasMemoryToOpen(fileInfo.length)) {
+			if (options.external)
+				throw Object.assign(new Error("OutOfMemoryError"), { filename: name });
+			return alert(strings.error, strings["error-no-memory"]);
+		}
 		if (fileInfo.length * 0.000001 > settings.maxFileSize) {
 			const confirmation = await confirm(
 				strings.warning,

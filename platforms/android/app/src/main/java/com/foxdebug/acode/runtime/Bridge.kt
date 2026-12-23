@@ -1,5 +1,6 @@
 package com.foxdebug.acode.runtime
 
+import android.app.ActivityManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -101,6 +102,14 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
 
     private fun availableMemory(): Long =
         with(Runtime.getRuntime()) { maxMemory() - totalMemory() + freeMemory() }
+
+    /** The WebView's renderer isn't in the app heap: the system kills it when memory runs out. */
+    @JavascriptInterface
+    fun hasDeviceMemoryFor(bytes: Double): Boolean {
+        val info = ActivityManager.MemoryInfo()
+        webActivity.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        return info.availMem - info.threshold >= bytes
+    }
 
     fun postToMain(task: Runnable) {
         mainHandler.post(task)
