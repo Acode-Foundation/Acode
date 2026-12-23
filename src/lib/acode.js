@@ -894,14 +894,14 @@ class Acode {
 	}
 
 	#afterSelectFormatter(name) {
-		appSettings.on("update:formatter", format);
-
-		function format() {
+		const format = () => {
 			appSettings.off("update:formatter", format);
 			const id = appSettings.value.formatter[name];
 			const formatter = this.#formatter.find(({ id: _id }) => _id === id);
 			formatter?.format();
-		}
+		};
+
+		appSettings.on("update:formatter", format);
 	}
 
 	fsOperation(file) {
