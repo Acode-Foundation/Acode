@@ -563,10 +563,13 @@ export default {
 		);
 	},
 	/**
-	 * Whether the device has the memory to open a file of this size as text.
-	 * @param {number} size in bytes
+	 * Whether the device has the memory to open a file as text.
+	 * Files of unknown size are let through.
+	 * @param {{length?: number, size?: number}} [stat]
 	 */
-	hasMemoryToOpen(size) {
+	hasMemoryToOpen(stat) {
+		const size = Number(stat?.length ?? stat?.size);
+		if (!(size > 0)) return true;
 		return (
 			window.Android?.hasDeviceMemoryFor?.(size * OPEN_MEMORY_FACTOR) ?? true
 		);

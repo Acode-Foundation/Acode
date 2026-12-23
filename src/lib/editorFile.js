@@ -1943,7 +1943,16 @@ export default class EditorFile {
 			const cacheFs = fsOperation(this.cacheFile);
 			const cacheExists = await cacheFs.exists();
 			if (!this.#tab) return;
-			if (cacheExists) value = await cacheFs.readFile("utf-8");
+			if (cacheExists) {
+				const cacheStat = await cacheFs.stat().catch(() => null);
+				if (!this.#tab) return;
+				// Failing would close the tab, and its backup of unsaved edits with it.
+				if (!helpers.hasMemoryToOpen(cacheStat)) {
+					toast(strings["error-no-memory"]);
+					return;
+				}
+				value = await cacheFs.readFile("utf-8");
+			}
 			if (!this.#tab) return;
 			this.#hasCache = cacheExists;
 
@@ -1994,7 +2003,7 @@ export default class EditorFile {
 					const stat = await file.stat?.().catch(() => null);
 					if (!this.#tab) return;
 					loadedMtime = helpers.getStatMtime(stat);
-					if (!helpers.hasMemoryToOpen(stat?.length ?? 0)) {
+					if (!helpers.hasMemoryToOpen(stat)) {
 						throw new Error(strings["error-no-memory"]);
 					}
 					const diskValue = await file.readFile(this.encoding);

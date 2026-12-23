@@ -290,7 +290,9 @@ describe("openFile cancellation", () => {
 		it("refuses them before asking when the device lacks the memory", async () => {
 			hasMemoryToOpen.mockReturnValue(false);
 			await openFile("large");
-			expect(hasMemoryToOpen).toHaveBeenCalledWith(50_000_000);
+			expect(hasMemoryToOpen).toHaveBeenCalledWith(
+				expect.objectContaining({ length: 50_000_000 }),
+			);
 			expect(alert).toHaveBeenCalledExactlyOnceWith(
 				"Error",
 				"Not enough memory",

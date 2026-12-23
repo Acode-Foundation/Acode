@@ -488,6 +488,29 @@ it("closes a restored tab instead of loading text the device can't hold", async 
 	expect(f.toast).toHaveBeenCalledWith("Unable to load: local.js");
 });
 
+it("keeps a backed-up tab and its backup when the device can't hold it", async () => {
+	const f = setup();
+	f.cache.set("file:///cache/backed", "unsaved edits");
+	f.helpers.hasMemoryToOpen = vi.fn(() => false);
+	await f.restoreFiles([
+		{
+			id: "backed",
+			uri: "file:///local.js",
+			filename: "local.js",
+			isUnsaved: true,
+		},
+	]);
+	await vi.runAllTimersAsync();
+	const file = f.manager.files[0];
+	expect(f.read).not.toHaveBeenCalled();
+	expect(f.toast).toHaveBeenCalledOnce();
+	expect(file.loaded).toBe(false);
+	expect(f.cache.get("file:///cache/backed")).toBe("unsaved edits");
+	f.helpers.hasMemoryToOpen = vi.fn(() => true);
+	await file.load();
+	expect(file.session.doc.toString()).toBe("unsaved edits");
+});
+
 it("checks a clean cache before saving, cancels safely, and shares overlapping overwrite requests", async () => {
 	const f = setup();
 	f.cache.set("file:///cache/stale", "old text");
