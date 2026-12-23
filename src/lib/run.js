@@ -17,7 +17,7 @@ import $_console from "views/console.hbs";
 import $_markdown from "views/markdown.hbs";
 import config from "./config";
 import EditorFile from "./editorFile";
-import openFolder from "./openFolder";
+import openFolder, { getRelativePath } from "./openFolder";
 import appSettings from "./settings";
 
 /**@type {Server} */
@@ -125,6 +125,12 @@ async function run(
 					pathName = url;
 					start();
 					return;
+				}
+
+				const relativePath = getRelativePath(activeFile.uri, url);
+				if (Url.join(url, relativePath) === activeFile.uri) {
+					filename = relativePath;
+					pathName = url;
 				}
 
 				next();
