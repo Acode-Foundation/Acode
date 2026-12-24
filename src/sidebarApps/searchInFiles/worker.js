@@ -1,6 +1,6 @@
 import "core-js/stable";
+import picomatch from "picomatch/posix";
 import { isBinaryFile } from "utils/binaryExtensions";
-import globMatcher from "utils/globMatcher";
 
 const resolvers = {};
 let requestId = 0;
@@ -252,13 +252,10 @@ function done(ratio, mode) {
  * @param {string} arg.include - The inclusion patterns separated by commas.
  */
 function Skip({ exclude, include }) {
-	const userExcludes = (exclude ? exclude.split(",") : [])
-		.map((p) => p.trim())
-		.filter(Boolean);
-	const excludeFiles = userExcludes;
-	const includeFiles = (include ? include.split(",") : ["**"]).map((p) =>
-		p.trim(),
-	);
+	const isExcluded = picomatch(parsePatterns(exclude), { matchBase: true });
+	const isIncluded = picomatch(parsePatterns(include || "**"), {
+		matchBase: true,
+	});
 
 	/**
 	 * Tests whether a file should be skipped based on exclusion and inclusion patterns.
@@ -270,13 +267,23 @@ function Skip({ exclude, include }) {
 	function test(file) {
 		if (!file.path) return false;
 		if (isBinaryFile(file)) return true;
-		const match = (pattern) => globMatcher(pattern)(file.path);
-		return excludeFiles.some(match) || !includeFiles.some(match);
+		return isExcluded(file.path) || !isIncluded(file.path);
 	}
 
 	return {
 		test,
 	};
+}
+
+/**
+ * @param {string} [patterns] - Glob patterns separated by commas.
+ * @returns {string[]}
+ */
+function parsePatterns(patterns) {
+	return (patterns || "")
+		.split(",")
+		.map((pattern) => pattern.trim())
+		.filter(Boolean);
 }
 
 /**

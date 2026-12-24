@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import picomatch from "picomatch/posix";
 import { describe, expect, it } from "vitest";
 
 const source = readFileSync(
@@ -20,7 +21,7 @@ async function search(content, regex) {
 					);
 			},
 		},
-		globMatcher: () => () => true,
+		picomatch,
 		isBinaryFile: () => false,
 	});
 	vm.runInContext(source, context);
@@ -63,5 +64,27 @@ describe("fallback search matching", () => {
 		expect(result.matches[0].position.end.column).toBe(100000);
 		expect(result.matches[0].renderText.length).toBe(160);
 		expect(result.matches[0].line.length).toBeLessThanOrEqual(166);
+	});
+});
+
+describe("fallback search file filters", () => {
+	it.each([
+		[{}, ["src/a.js", "src/b.css", "lib/c.js"]],
+		[{ include: "*.js" }, ["src/a.js", "lib/c.js"]],
+		[{ include: "*.js," }, ["src/a.js", "lib/c.js"]],
+		[{ include: "*.css, c.*" }, ["src/b.css", "lib/c.js"]],
+		[{ exclude: "c.*, *.css" }, ["src/a.js"]],
+		[{ include: "*.js", exclude: "a.*," }, ["lib/c.js"]],
+	])("searches only the files allowed by %j", (options, expected) => {
+		const context = vm.createContext({
+			self: {},
+			picomatch,
+			isBinaryFile: () => false,
+			options,
+		});
+		vm.runInContext(source, context);
+		const { test: skip } = vm.runInContext("Skip(options)", context);
+		const paths = ["src/a.js", "src/b.css", "lib/c.js"];
+		expect(paths.filter((path) => !skip({ path }))).toEqual(expected);
 	});
 });
