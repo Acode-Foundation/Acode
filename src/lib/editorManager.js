@@ -252,6 +252,7 @@ async function EditorManager($header, $body) {
 		"save-file": [],
 		"file-loaded": [],
 		"file-loading-preview": [],
+		"file-load-error": [],
 		"file-content-changed": [],
 		"add-folder": [],
 		"remove-folder": [],
@@ -3114,7 +3115,11 @@ async function EditorManager($header, $body) {
 					createEditorReadOnlyExtension(true, { canvas: canvasRenderer }),
 				),
 				...(text === undefined
-					? [placeholder(`Loading ${file.filename || "file"}...`)]
+					? [
+							placeholder(
+								file.loadError || `Loading ${file.filename || "file"}...`,
+							),
+						]
 					: []),
 			],
 		});
@@ -4018,7 +4023,7 @@ async function EditorManager($header, $body) {
 		}
 	});
 
-	manager.on(["file-loaded"], (file) => {
+	manager.on(["file-loaded", "file-load-error"], (file) => {
 		if (!file || file.type !== "editor") return;
 		const pane = getFilePane(file);
 		if (pane?.activeFile?.id === file.id) {

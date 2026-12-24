@@ -113,7 +113,7 @@ function setup(folderAllowed) {
 		"src/fileSystem/internalFs.js",
 		{
 			fileSystem: {},
-			"lib/ajax": {},
+			"./readInternalUrl": {},
 			"utils/encodings": {},
 			"utils/helpers": {},
 			"utils/Url": { dirname: (path) => path.slice(0, path.lastIndexOf("/")) },

@@ -35,6 +35,8 @@ import appSettings from "./settings";
 /** Characters, about 8 MB of plain text. */
 const LARGE_DOC_LENGTH = 8_000_000;
 
+let lastLargeLoad = Promise.resolve();
+
 let mainCSSStyleSheet = null;
 // Read main.css once at startup: parsing its text for the first tab page is
 // much cheaper than serializing every rule of the document's sheet.
@@ -473,6 +475,11 @@ export default class EditorFile {
 	#cacheWritePromise = null;
 	#hasCache = false;
 	#savedDoc = null;
+	/**
+	 * Why the last load stopped, while the tab stays open to try again
+	 * @type {string|null}
+	 */
+	loadError = null;
 	/**
 	 * Whether to show run button or not
 	 */
@@ -1655,6 +1662,7 @@ export default class EditorFile {
 
 		if (activeFile?.id === this.id && wasActivePane) {
 			syncQuickToolsVisibility(this);
+			void this.load();
 			return;
 		}
 
@@ -1938,6 +1946,8 @@ export default class EditorFile {
 		const isTransportFile = protocol === "ftp:" || protocol === "sftp:";
 		const { cursorPos, editable } = this.#loadOptions;
 		let started = false;
+		let finishLargeLoad = null;
+		this.#setLoadError(null);
 
 		try {
 			const cacheFs = fsOperation(this.cacheFile);
@@ -1945,13 +1955,18 @@ export default class EditorFile {
 			if (!this.#tab) return;
 			if (cacheExists) {
 				const cacheStat = await cacheFs.stat().catch(() => null);
+				finishLargeLoad = await startLargeLoad(cacheStat);
+				if (!this.#tab) return;
+				value = helpers.hasMemoryToOpen(cacheStat)
+					? await readBackup(cacheFs)
+					: null;
 				if (!this.#tab) return;
 				// Failing would close the tab, and its backup of unsaved edits with it.
-				if (!helpers.hasMemoryToOpen(cacheStat)) {
+				if (value === null) {
+					this.#setLoadError(strings["error-no-memory"]);
 					toast(strings["error-no-memory"]);
 					return;
 				}
-				value = await cacheFs.readFile("utf-8");
 			}
 			if (!this.#tab) return;
 			this.#hasCache = cacheExists;
@@ -2001,6 +2016,9 @@ export default class EditorFile {
 				if (!this.#tab) return;
 				if (fileExists) {
 					const stat = await file.stat?.().catch(() => null);
+					// A stalled connection must not hold back the local tabs.
+					if (/^(file|content):$/.test(protocol))
+						finishLargeLoad = await startLargeLoad(stat);
 					if (!this.#tab) return;
 					loadedMtime = helpers.getStatMtime(stat);
 					if (!helpers.hasMemoryToOpen(stat)) {
@@ -2063,12 +2081,20 @@ export default class EditorFile {
 			window.log("error", "Unable to load: " + this.filename);
 			window.log("error", error);
 		} finally {
+			finishLargeLoad?.();
 			this.loading = false;
 			if (started && this.#tab) {
 				this.#setRemoteLoading(false);
 				this.#emit("loadend", createFileEvent(this));
 			}
 		}
+	}
+
+	/** Shows why the tab is still unloaded in place of the loading placeholder. */
+	#setLoadError(message) {
+		if (this.loadError === message) return;
+		this.loadError = message;
+		editorManager.emit("file-load-error", this);
 	}
 
 	#setRemoteLoading(loading) {
@@ -2271,6 +2297,33 @@ function tabOnclick(e) {
 		return;
 	}
 	this.makeActive();
+}
+
+/** @returns {Promise<string|null>} null when the backup doesn't fit in memory. */
+async function readBackup(cacheFs) {
+	try {
+		return await cacheFs.readFile("utf-8");
+	} catch (error) {
+		if (helpers.isMemoryError(error)) return null;
+		throw error;
+	}
+}
+
+/**
+ * Large files load one at a time, so the memory check of each one sees what
+ * the ones before it have used.
+ * @param {{length?: number, size?: number}} [stat]
+ * @returns {Promise<(() => void)|null>} Lets the next large file load.
+ */
+async function startLargeLoad(stat) {
+	if (!helpers.isLargeFile(stat)) return null;
+	const previousLoad = lastLargeLoad;
+	let finish;
+	lastLargeLoad = new Promise((resolve) => {
+		finish = resolve;
+	});
+	await previousLoad;
+	return finish;
 }
 
 function createFileEvent(file) {

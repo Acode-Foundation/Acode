@@ -1,24 +1,16 @@
 import loader from "dialogs/loader";
-import ajax from "lib/ajax";
 import { decode, encode, getEncodingName } from "utils/encodings";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
+import readInternalUrl from "./readInternalUrl";
 
 const externalFs = {
 	async readFile(url) {
 		url = await this.formatUri(url);
-		// Streams the file, while the bridge needs several copies of it in memory.
 		const internalUrl = globalThis.Bridge?.file?.toInternalURL?.(url);
 		if (internalUrl) {
-			try {
-				const data = await ajax({
-					url: internalUrl,
-					responseType: "arraybuffer",
-				});
-				return { data };
-			} catch {
-				// Missing files and other failures keep the native path's errors.
-			}
+			const data = await readInternalUrl(internalUrl);
+			if (data) return { data };
 		}
 
 		return new Promise((resolve, reject) => {
