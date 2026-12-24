@@ -166,13 +166,17 @@ describe("Pro page", () => {
 		expect(page.querySelectorAll(".mock-screen")).toHaveLength(1);
 	});
 
-	it("takes focus from the field the user was typing in", () => {
+	it("takes focus from the field the user was typing in until it closes", () => {
 		const h = setup();
 		const input = document.createElement("input");
 		document.body.append(input);
 		input.focus();
-		h.open();
+		const { page } = h.open();
 		expect(document.activeElement).not.toBe(input);
+		page.ondisconnect();
+		expect(document.activeElement).not.toBe(input);
+		page.hide();
+		expect(document.activeElement).toBe(input);
 		input.remove();
 	});
 

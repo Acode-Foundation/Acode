@@ -168,6 +168,7 @@ function createPage() {
 	page.hide = () => {
 		page.onhide();
 		page.remove();
+		page.ondisconnect();
 	};
 	return page;
 }

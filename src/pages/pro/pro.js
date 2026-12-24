@@ -93,6 +93,8 @@ export default function ProPage({ theme } = {}) {
 
 	return new Promise((resolve) => {
 		const unsubscribe = onProEnabled($page.hide);
+		// The page can open by itself while the user is typing.
+		const restoreFocus = dismissKeyboard();
 		actionStack.push({ id: ACTION_ID, action: $page.hide });
 		$page.onhide = () => {
 			controller.abort();
@@ -100,8 +102,10 @@ export default function ProPage({ theme } = {}) {
 			actionStack.remove(ACTION_ID);
 			resolve(config.HAS_PRO);
 		};
-		// The page can open by itself while the user is typing.
-		dismissKeyboard();
+		$page.ondisconnect = () => {
+			// Pages that cover this one detach it too.
+			if (controller.signal.aborted) restoreFocus();
+		};
 		app.append($page);
 		void showPrice();
 	});
