@@ -4,7 +4,7 @@ import escapeStringRegexp from "escape-string-regexp";
 import adRewards from "lib/adRewards";
 import config from "lib/config";
 import fileIcons from "lib/fileIcons";
-import { interstitialAd, requestBannerForPage } from "lib/startAd";
+import { requestBannerForPage, showInterstitial } from "lib/startAd";
 import { isBinaryFile } from "./binaryExtensions";
 import { isPlayStoreInstall } from "./installSource";
 import path from "./Path";
@@ -313,16 +313,7 @@ export default {
 		return Boolean(!config.HAS_PRO && adRewards.canShowAds());
 	},
 	async showInterstitialIfReady() {
-		if (!this.canShowAds()) return false;
-		if (
-			typeof interstitialAd?.isLoaded === "function" &&
-			typeof interstitialAd?.show === "function" &&
-			(await interstitialAd?.isLoaded())
-		) {
-			interstitialAd.show();
-			return true;
-		}
-		return false;
+		return this.canShowAds() && showInterstitial();
 	},
 	/**
 	 * Displays ad on the current page

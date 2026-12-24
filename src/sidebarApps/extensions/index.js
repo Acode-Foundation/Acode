@@ -11,7 +11,7 @@ import config from "lib/config";
 import InstallState from "lib/installState";
 import loadPlugin from "lib/loadPlugin";
 import settings from "lib/settings";
-import { interstitialAd } from "lib/startAd";
+import { loadInterstitial } from "lib/startAd";
 import FileBrowser from "pages/fileBrowser";
 import plugin from "pages/plugin";
 import helpers from "utils/helpers";
@@ -917,9 +917,7 @@ function ListItem({
 async function loadAd() {
 	if (!helpers.canShowAds()) return;
 	try {
-		if (!(await interstitialAd?.isLoaded())) {
-			await interstitialAd?.load();
-		}
+		await loadInterstitial();
 	} catch (error) {
 		console.error(error);
 	}

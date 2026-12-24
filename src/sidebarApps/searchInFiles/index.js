@@ -585,12 +585,6 @@ async function finishSearchTask(version = searchVersion) {
 	activeSearchTasks = Math.max(0, activeSearchTasks - 1);
 	if (activeSearchTasks > 0) return;
 
-	const showAd = results.length > 100;
-	if (showAd) {
-		await helpers.showInterstitialIfReady();
-		if (version !== searchVersion) return;
-	}
-
 	if (!results.length) {
 		searchResult.setGhostText(strings["no result"], { row: 0, column: 0 });
 	}
