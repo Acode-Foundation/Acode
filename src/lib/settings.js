@@ -412,8 +412,8 @@ class Settings {
 	 * @param {function():void} callback
 	 */
 	off(event, callback) {
-		if (!this.#on[event]) this.#on[event] = [];
-		this.#on[event].splice(this.#on[event].indexOf(callback), 1);
+		const index = this.#on[event]?.indexOf(callback) ?? -1;
+		if (index > -1) this.#on[event].splice(index, 1);
 	}
 
 	/**

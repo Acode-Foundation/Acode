@@ -876,14 +876,18 @@ class Acode {
 				const { default: formatterSettings } = await import(
 					/* webpackChunkName: "formatterSettings" */ "settings/formatterSettings"
 				);
-				formatterSettings(modeName);
-				this.#afterSelectFormatter(modeName);
+				const page = formatterSettings(modeName);
+				this.#afterSelectFormatter(modeName, file, page);
 			} else {
 				toast(strings["please select a formatter"]);
 			}
 			return false;
 		}
 
+		return this.#runFormatter(formatter);
+	}
+
+	async #runFormatter(formatter) {
 		try {
 			await formatter.format();
 			return true;
@@ -893,15 +897,18 @@ class Acode {
 		}
 	}
 
-	#afterSelectFormatter(name) {
-		appSettings.on("update:formatter", format);
+	#afterSelectFormatter(name, file, page) {
+		const format = () => {
+			stopListening();
+			if (editorManager.activeFile !== file) return;
+			const selectedId = appSettings.value.formatter[name];
+			const formatter = this.#formatter.find(({ id }) => id === selectedId);
+			if (formatter) this.#runFormatter(formatter);
+		};
+		const stopListening = () => appSettings.off("update:formatter", format);
 
-		function format() {
-			appSettings.off("update:formatter", format);
-			const id = appSettings.value.formatter[name];
-			const formatter = this.#formatter.find(({ id: _id }) => _id === id);
-			formatter?.format();
-		}
+		appSettings.on("update:formatter", format);
+		page.onClose(stopListening);
 	}
 
 	fsOperation(file) {
