@@ -480,14 +480,11 @@ function drainNativeSearchResults(version) {
 	}
 
 	const start = performance.now();
-	let processed = 0;
 	while (
 		nativeResultCursor < nativeResultQueue.length &&
-		processed < 4 &&
 		performance.now() - start < 8
 	) {
 		appendSearchResult(nativeResultQueue[nativeResultCursor++]);
-		processed += 1;
 	}
 
 	if (nativeResultCursor < nativeResultQueue.length) {

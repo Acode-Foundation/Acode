@@ -8,6 +8,8 @@ import {
 import appSettings from "lib/settings";
 import helpers from "utils/helpers";
 
+const NO_GROUPS = { decos: Decoration.none, lastHeader: 0, files: new Map() };
+
 /**
  * CodeMirror view to render search results
  *
@@ -66,26 +68,24 @@ export function createSearchResultView(
 		},
 	});
 
-	function eachGroup(doc, fn) {
+	function eachGroup(doc, firstLine, fn) {
 		// Groups start at lines not beginning with a tab
-		const total = doc.lines;
-		let start = 1;
-		while (start <= total) {
-			const header = doc.line(start);
-			// If header starts with tab, advance until a non-tab header
-			if (header.text.startsWith("\t")) {
-				start++;
-				continue;
+		let group = null;
+		let number = firstLine;
+		let from = doc.line(firstLine).from;
+		for (const text of doc.iterLines(firstLine)) {
+			const to = from + text.length;
+			if (!text.startsWith("\t")) {
+				if (group) fn(group);
+				group = { start: number, from, headerTo: to, end: number, to };
+			} else if (group) {
+				group.end = number;
+				group.to = to;
 			}
-			let end = start;
-			for (let i = start + 1; i <= total; i++) {
-				const line = doc.line(i);
-				if (!line.text.startsWith("\t")) break;
-				end = i;
-			}
-			fn({ start, end });
-			start = end + 1;
+			number++;
+			from = to + 1;
 		}
+		if (group) fn(group);
 	}
 
 	class ChevronWidget extends WidgetType {
@@ -165,88 +165,118 @@ export function createSearchResultView(
 		}
 	}
 
-	function buildGroupDecos(state) {
-		const doc = state.doc;
-		const folded = state.field(foldState, false) || new Set();
-		if (isGhostText || doc.length === 0 || doc.lines === 0)
-			return Decoration.none;
+	function buildGroups(state) {
+		if (isGhostText || state.doc.length === 0) return NO_GROUPS;
+		const files = new Map();
+		const { ranges, lastHeader } = buildGroupRanges(state, 1, files);
+		return { decos: Decoration.set(ranges, true), lastHeader, files };
+	}
 
-		const builder = [];
+	/**
+	 * Results stream in at the end, so only the last group and the new ones are
+	 * rebuilt. Returns null when earlier groups are affected too.
+	 */
+	function appendGroups(groups, tr) {
+		const oldDoc = tr.startState.doc;
+		if (isGhostText || !groups.lastHeader || tr.effects.length) return null;
+		if (tr.changes.touchesRange(0, oldDoc.length - 1)) return null;
+
+		const { lastHeader, files } = groups;
+		const from = oldDoc.line(lastHeader).from;
+		const added = buildGroupRanges(tr.state, lastHeader, files, true);
+		if (!added) return null;
+		return {
+			decos: groups.decos.update({
+				filterFrom: from,
+				filter: (position) => position < from,
+				add: added.ranges,
+				sort: true,
+			}),
+			lastHeader: added.lastHeader,
+			files,
+		};
+	}
+
+	function buildGroupRanges(state, firstLine, files, isAppend = false) {
+		const { doc } = state;
+		const folded = state.field(foldState, false) || new Set();
+		const ranges = [];
+		let lastHeader = 0;
+		let hasRepeatedFile = false;
 		// Build header chevrons and collapses per group
-		eachGroup(doc, ({ start, end }) => {
-			const header = doc.line(start);
+		eachGroup(doc, firstLine, ({ start, end, from, headerTo, to }) => {
+			lastHeader = start;
 			const key = start - 1;
 			const collapsed = folded.has(key); // zero-based line index
 			// Header line class and chevron widget
-			builder.push(
-				Decoration.line({ class: "cm-fileName" }).range(header.from),
-			);
+			ranges.push(Decoration.line({ class: "cm-fileName" }).range(from));
 			// File icon
 			const fileInfo = getFileInfo?.(key) || {};
+			// A file split across groups shows its total on every header.
+			const isKnownGroup = isAppend && start === firstLine;
+			const groupCount = (files.get(fileInfo) || 0) + (isKnownGroup ? 0 : 1);
+			if (groupCount > 1) hasRepeatedFile = true;
+			files.set(fileInfo, groupCount);
 			const fname =
 				typeof fileInfo === "string" ? fileInfo : fileInfo.name || "";
 			const iconClass = helpers.getIconForFile(fname);
-			builder.push(
+			ranges.push(
 				Decoration.widget({
 					widget: new FileIconWidget(iconClass, fname),
 					side: -1,
-				}).range(header.from),
+				}).range(from),
 			);
 			// Count badge on right
 			const count =
 				typeof fileInfo === "object" && Number.isFinite(fileInfo.count)
 					? fileInfo.count
 					: Math.max(0, end - start);
-			builder.push(
+			ranges.push(
 				Decoration.widget({ widget: new CountWidget(count), side: 1 }).range(
-					header.to,
+					headerTo,
 				),
 			);
-			builder.push(
+			ranges.push(
 				Decoration.widget({
 					widget: new ChevronWidget(collapsed),
 					side: 1,
-				}).range(header.to),
+				}).range(headerTo),
 			);
 
 			if (collapsed && end > start) {
 				// Hide content lines and show a summary placeholder
-				const first = doc.line(start + 1);
-				const last = doc.line(end);
-				builder.push(
-					Decoration.replace({ block: true }).range(first.from, last.to),
-				);
-				const count2 = count;
-				builder.push(
+				const contentFrom = headerTo + 1;
+				ranges.push(Decoration.replace({ block: true }).range(contentFrom, to));
+				ranges.push(
 					Decoration.widget({
-						widget: new SummaryWidget(
-							`${count2} result${count2 > 1 ? "s" : ""}`,
-						),
+						widget: new SummaryWidget(`${count} result${count > 1 ? "s" : ""}`),
 						side: 1,
 						block: true,
-					}).range(first.from),
+					}).range(contentFrom),
 				);
 			}
 		});
 
-		return Decoration.set(builder, true);
+		return isAppend && hasRepeatedFile ? null : { ranges, lastHeader };
 	}
 
 	const groupDecoField = StateField.define({
 		create(state) {
-			return buildGroupDecos(state);
+			return buildGroups(state);
 		},
-		update(decos, tr) {
-			if (
-				tr.docChanged ||
-				tr.startState.field(foldState, false) !==
-					tr.state.field(foldState, false)
-			) {
-				return buildGroupDecos(tr.state);
+		update(groups, tr) {
+			if (tr.docChanged) {
+				return appendGroups(groups, tr) || buildGroups(tr.state);
 			}
-			return decos.map(tr.changes);
+			if (
+				tr.startState.field(foldState, false) !==
+				tr.state.field(foldState, false)
+			) {
+				return buildGroups(tr.state);
+			}
+			return groups;
 		},
-		provide: (f) => EditorView.decorations.from(f),
+		provide: (f) => EditorView.decorations.from(f, (groups) => groups.decos),
 	});
 
 	const decorationsPlugin = ViewPlugin.fromClass(

@@ -86,3 +86,73 @@ it("appends interleaved batches without losing matches or counting files twice",
 		container.remove();
 	}
 });
+
+it("shows appended results the same as results set at once", () => {
+	const a = { name: "a", count: 1 };
+	const b = { name: "b", count: 1 };
+	const c = { name: "c", count: 1 };
+	const files = [a, a];
+	const lines = ["a", "\t1: match"];
+	const container = document.createElement("div");
+	document.body.append(container);
+	const options = {
+		getFileInfo: (line) => files[line],
+		getWords: () => [],
+	};
+	const streamed = createSearchResultView(container, options);
+	const complete = createSearchResultView(container, options);
+	const append = (file, ...newLines) => {
+		file.count += newLines.filter((line) => line.startsWith("\t")).length;
+		files.push(...newLines.map(() => file));
+		lines.push(...newLines);
+		streamed.insert(`\n${newLines.join("\n")}`);
+		complete.setValue(lines.join("\n"));
+		expect(streamed.view.contentDOM.innerHTML).toBe(
+			complete.view.contentDOM.innerHTML,
+		);
+	};
+	try {
+		streamed.setValue(lines.join("\n"));
+		append(a, "\t2: match");
+		append(b, "b", "\t1: match");
+		append(c, "c", "\t1: match", "\t2: match");
+		append(a, "a", "\t3: match");
+		append(a, "\t4: match");
+	} finally {
+		streamed.view.destroy();
+		complete.view.destroy();
+		container.remove();
+	}
+});
+
+it("shows as many native results per frame as the time budget allows", () => {
+	const source = readFileSync(
+		`${process.cwd()}/src/sidebarApps/searchInFiles/index.js`,
+		"utf8",
+	);
+	let now = 0;
+	const shown = [];
+	const context = vm.createContext({
+		searchVersion: 1,
+		nativeResultFrame: 1,
+		nativeResultCursor: 0,
+		nativeResultQueue: Array.from({ length: 20 }, (_, index) => index),
+		pendingNativeSearchFinishVersion: null,
+		performance: { now: () => now },
+		scheduleNativeResultDrain: vi.fn(),
+		appendSearchResult(result) {
+			now += 1;
+			shown.push(result);
+		},
+	});
+	vm.runInContext(
+		source.slice(
+			source.indexOf("function drainNativeSearchResults"),
+			source.indexOf("function clearNativeResultQueue"),
+		),
+		context,
+	);
+	vm.runInContext("drainNativeSearchResults(1)", context);
+	expect(shown).toHaveLength(8);
+	expect(context.scheduleNativeResultDrain).toHaveBeenCalledOnce();
+});
