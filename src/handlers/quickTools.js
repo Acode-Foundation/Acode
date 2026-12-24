@@ -1008,11 +1008,15 @@ function find(skip, backward) {
 		const editor = editorManager.editor;
 		const searchValue = getRefValue($searchInput);
 		const query = applySearchQuery(editor, searchValue);
+		const previousQuery = lastValidSearchQueries.get(activeFile) ?? null;
+		if (query?.search === "") {
+			findSearchMatch(editor, 0, backward, previousQuery);
+			lastValidSearchQueries.delete(activeFile);
+		}
 		if (!query || !query.search || !query.valid) {
 			updateSearchState();
 			return;
 		}
-		const previousQuery = lastValidSearchQueries.get(activeFile) ?? null;
 		if (activeFile) lastValidSearchQueries.set(activeFile, query);
 
 		const normalizedSkip = Number(skip) || 0;
