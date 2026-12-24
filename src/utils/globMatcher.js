@@ -1,5 +1,6 @@
 import picomatch from "picomatch/posix";
 
+const MAX_MATCHERS = 500;
 const matchers = new Map();
 
 /**
@@ -14,6 +15,7 @@ export default function globMatcher(pattern, matchBase = true) {
 	let matcher = matchers.get(key);
 	if (!matcher) {
 		matcher = picomatch(pattern, { matchBase });
+		if (matchers.size >= MAX_MATCHERS) matchers.clear();
 		matchers.set(key, matcher);
 	}
 	return matcher;
