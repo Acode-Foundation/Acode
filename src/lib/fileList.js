@@ -1,6 +1,6 @@
 import fsOperation from "fileSystem";
 import toast from "components/toast";
-import picomatch from "picomatch/posix";
+import globMatcher from "utils/globMatcher";
 import Url from "utils/Url";
 import fileIndex from "./fileIndex";
 import { addedFolder } from "./openFolder";
@@ -478,10 +478,9 @@ async function createChildTree(parent, item, root, options = {}) {
 		// Keep links visible in the tree, but do not recursively index them. Remote
 		// links can point back to an ancestor and otherwise create an endless scan.
 		if (isLink) return;
-		const ignore = picomatch.isMatch(
-			Url.join(file.path, ""),
-			settings.value.excludeFolders,
-			{ matchBase: true },
+		const directoryPath = Url.join(file.path, "");
+		const ignore = settings.value.excludeFolders.some((pattern) =>
+			globMatcher(pattern)(directoryPath),
 		);
 		if (ignore) return;
 
