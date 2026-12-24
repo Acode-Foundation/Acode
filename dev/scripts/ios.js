@@ -86,7 +86,7 @@ function build(options, device) {
 		"-destination",
 		`id=${device.udid}`,
 		...(device.physical
-			? ["-allowProvisioningUpdates"]
+			? ["-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration"]
 			: ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-"]),
 		...(options.action === "test"
 			? [
@@ -162,13 +162,27 @@ function launch(options, device, artifact) {
 		return;
 	}
 	if (!device.booted) run("xcrun", ["simctl", "boot", device.udid]);
-	run("open", ["-a", "Simulator", "--args", "-CurrentDeviceUDID", device.udid]);
+	showSimulator(device);
 	run("xcrun", ["simctl", "bootstatus", device.udid, "-b"]);
 	spawnSync("xcrun", ["simctl", "terminate", device.udid, options.targetId], {
 		stdio: "ignore",
 	});
 	run("xcrun", ["simctl", "install", device.udid, artifact]);
 	run("xcrun", ["simctl", "launch", device.udid, options.targetId]);
+}
+
+function showSimulator(device) {
+	// Xcode 27 replaced Simulator.app with DeviceHub.app.
+	const opened = ["Simulator", "DeviceHub"].some(
+		(app) =>
+			spawnSync(
+				"open",
+				["-a", app, "--args", "-CurrentDeviceUDID", device.udid],
+				{ stdio: "ignore" },
+			).status === 0,
+	);
+	if (!opened)
+		console.warn("Could not open the simulator window; launching anyway.");
 }
 
 function localTimestamp(date) {

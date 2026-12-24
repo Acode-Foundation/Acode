@@ -35,6 +35,26 @@ test("an explicit simulator target builds, boots, installs and launches", async 
 	expect(calls).toContainEqual(["simctl", "launch", "simulator", "app.acode"]);
 });
 
+test.each([
+	["DeviceHub on Xcode 27", ["Simulator"], 0],
+	["no simulator window", ["Simulator", "DeviceHub"], 1],
+])("a simulator launch continues with %s", async (_, missingApps, warnings) => {
+	const result = await runScript(["run", "--target=simulator", "--skip-web"], {
+		missingApps,
+	});
+	expect(result.process.exitCode).toBeUndefined();
+	const calls = result.spawn.mock.calls.map(([, args]) => args);
+	expect(calls).toContainEqual([
+		"-a",
+		"DeviceHub",
+		"--args",
+		"-CurrentDeviceUDID",
+		"simulator",
+	]);
+	expect(calls).toContainEqual(["simctl", "launch", "simulator", "app.acode"]);
+	expect(result.warn).toHaveBeenCalledTimes(warnings);
+});
+
 test("run without a target asks which device to use and installs on an iPhone", async () => {
 	const result = await runScript(["run", "--skip-web"], { device: phone });
 	expect(result.process.exitCode).toBeUndefined();
@@ -44,6 +64,7 @@ test("run without a target asks which device to use and installs on an iPhone", 
 			"iphoneos",
 			"id=phone",
 			"-allowProvisioningUpdates",
+			"-allowProvisioningDeviceRegistration",
 		]),
 	);
 	const calls = result.spawn.mock.calls.map(([, args]) => args);
@@ -139,9 +160,17 @@ function commandArgs(result, name) {
 
 async function runScript(
 	args,
-	{ device = simulator, config = "DEVELOPMENT_TEAM = TEAM123\n" } = {},
+	{
+		device = simulator,
+		config = "DEVELOPMENT_TEAM = TEAM123\n",
+		missingApps = [],
+	} = {},
 ) {
-	const spawn = vi.fn(() => ({ status: 0, stdout: "", stderr: "" }));
+	const spawn = vi.fn((command, args) => ({
+		status: command === "open" && missingApps.includes(args[1]) ? 1 : 0,
+		stdout: "",
+		stderr: "",
+	}));
 	const findDevice = vi.fn(() => device);
 	const selectDevice = vi.fn(async () => device);
 	const prepareAds = vi.fn();
@@ -180,13 +209,14 @@ async function runScript(
 	scriptRequire.resolve = require.resolve;
 	const log = vi.fn();
 	const error = vi.fn();
+	const warn = vi.fn();
 	vm.runInNewContext(
 		source,
 		{
 			require: scriptRequire,
 			module,
 			process: scriptProcess,
-			console: { log, error },
+			console: { log, error, warn },
 			__dirname: path.dirname(filename),
 		},
 		{ filename },
@@ -203,5 +233,6 @@ async function runScript(
 		process: scriptProcess,
 		log,
 		error,
+		warn,
 	};
 }

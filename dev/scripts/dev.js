@@ -333,11 +333,28 @@ function startRspackWatch(host, port, proto, onCompiled) {
 	return proc;
 }
 
-function watchNative(platform, target, emulator) {
+function createRelauncher(launch) {
+	let running = false;
+	let pending = false;
+	return async function relaunch() {
+		pending = true;
+		if (running) return;
+		running = true;
+		while (pending) {
+			pending = false;
+			try {
+				await launch();
+			} catch (error) {
+				log("warn", `Launch failed: ${error.message}`);
+			}
+		}
+		running = false;
+	};
+}
+
+function watchNative(platform, relaunch) {
 	const chokidar = require("chokidar");
 	let timer;
-	let building = false;
-	let pending = false;
 	const sources =
 		platform === "ios"
 			? [
@@ -362,23 +379,9 @@ function watchNative(platform, target, emulator) {
 		},
 	);
 	watcher.on("all", () => {
-		pending = true;
 		clearTimeout(timer);
-		timer = setTimeout(rebuild, 1000);
+		timer = setTimeout(relaunch, 1000);
 	});
-	async function rebuild() {
-		if (building || !pending) return;
-		building = true;
-		pending = false;
-		try {
-			await launchApp(target, platform, emulator);
-		} catch (error) {
-			log("warn", `${platform} rebuild failed: ${error.message}`);
-		} finally {
-			building = false;
-			if (pending) void rebuild();
-		}
-	}
 }
 
 // ─── main ────────────────────────────────────────────────────────────────────
@@ -427,23 +430,20 @@ async function main() {
 
 	// 3. Start rspack --watch
 	let appLaunched = false;
+	const relaunch = createRelauncher(() =>
+		launchApp(target, platform, emulator),
+	);
 
 	startRspackWatch(host, port, protocol, () => {
 		broadcast("reload");
 
 		if (!appLaunched) {
 			appLaunched = true;
-			setTimeout(async () => {
-				try {
-					await launchApp(target, platform, emulator);
-				} catch (err) {
-					log("warn", `Launch failed: ${err.message}`);
-				}
-			}, 3000);
+			setTimeout(relaunch, 3000);
 		}
 	});
 
-	watchNative(platform, target, emulator);
+	watchNative(platform, relaunch);
 
 	// Graceful shutdown
 	process.on("SIGINT", () => {
@@ -458,6 +458,7 @@ async function main() {
 	});
 }
 
+module.exports = { createRelauncher };
 if (require.main === module) {
 	main().catch((err) => {
 		console.error(err);
