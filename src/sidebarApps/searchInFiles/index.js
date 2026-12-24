@@ -135,6 +135,7 @@ let searching = false;
 let searchVersion = 0;
 let pendingResultTexts = [];
 let pendingResultFlush = 0;
+let hasOutdatedHeaders = false;
 let nativeResultQueue = [];
 let nativeResultCursor = 0;
 let nativeResultFrame = 0;
@@ -444,6 +445,8 @@ function appendSearchResult(data) {
 		if (filesSearched.length === 1) searchResult.setValue("");
 		resultOverview.filesCount += 1;
 		fileNames.push({ name: file.name, path: file.path, count: 0 });
+	} else {
+		hasOutdatedHeaders = true;
 	}
 	fileNames[index].count += matches.length;
 	resultOverview.matchesCount += matches.length;
@@ -898,7 +901,12 @@ function appendSearchResultText(text, lineCount) {
  */
 function schedulePendingResultText() {
 	if (pendingResultFlush || !pendingResultTexts.length) return;
-	if (searchResult.linesBelowViewport >= RESULT_LINES_AHEAD) return;
+	if (
+		!hasOutdatedHeaders &&
+		searchResult.linesBelowViewport >= RESULT_LINES_AHEAD
+	) {
+		return;
+	}
 
 	const schedule =
 		window.requestAnimationFrame || ((callback) => setTimeout(callback, 16));
@@ -907,6 +915,12 @@ function schedulePendingResultText() {
 		insertPendingResultText(
 			RESULT_LINES_AHEAD - searchResult.linesBelowViewport,
 		);
+		// Inserting rows updates their headers, so only held rows leave a
+		// visible header with an old count.
+		if (hasOutdatedHeaders && pendingResultTexts.length) {
+			searchResult.refreshHeaders();
+		}
+		hasOutdatedHeaders = false;
 		schedulePendingResultText();
 	});
 }
@@ -924,6 +938,7 @@ function insertPendingResultText(maxLines) {
 function clearPendingResultText() {
 	cancelPendingResultFlush();
 	pendingResultTexts = [];
+	hasOutdatedHeaders = false;
 }
 
 function flushPendingResultText() {

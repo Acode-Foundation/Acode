@@ -848,6 +848,7 @@ function createIncrementalHarness({
 		pendingResultTexts: [],
 		RESULT_LINES_AHEAD: 2000,
 		pendingResultFlush: 0,
+		hasOutdatedHeaders: false,
 		pendingDiscoveryVersion: null,
 		TIMEOUT: Symbol("timeout"),
 		$search: { value: query },

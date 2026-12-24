@@ -168,6 +168,7 @@ it("loads results only a limited distance below the visible rows", () => {
 		RESULT_LINES_AHEAD: 2000,
 		pendingResultTexts: [],
 		pendingResultFlush: 0,
+		hasOutdatedHeaders: false,
 		searchResult: {
 			linesBelowViewport: 0,
 			insert(text) {
@@ -204,4 +205,92 @@ it("loads results only a limited distance below the visible rows", () => {
 
 	vm.runInContext("flushPendingResultText()", context);
 	expect(inserted.join("")).toBe("abcde");
+});
+
+it("shows a large file's full match count while its rows are held back", () => {
+	const source = readFileSync(
+		`${process.cwd()}/src/sidebarApps/searchInFiles/index.js`,
+		"utf8",
+	);
+	const between = (start, end) =>
+		source.slice(source.indexOf(start), source.indexOf(end));
+	const frames = [];
+	const context = vm.createContext({
+		filesSearched: [],
+		fileNames: [],
+		words: [],
+		results: [],
+		Tree: { fromJSON: (file) => file },
+		resultOverview: { filesCount: 0, matchesCount: 0 },
+		$resultOverview: {},
+		searchResultText: () => "",
+		MAX_HL_WORDS: 0,
+		RESULT_LINES_AHEAD: 2000,
+		pendingResultTexts: [],
+		pendingResultFlush: 0,
+		hasOutdatedHeaders: false,
+		window: { requestAnimationFrame: (callback) => frames.push(callback) },
+	});
+	const container = document.createElement("div");
+	document.body.append(container);
+	const resultView = createSearchResultView(container, {
+		getFileInfo: (line) => context.fileNames[context.results[line]?.file],
+		getWords: () => [],
+	});
+	context.searchResult = resultView;
+	vm.runInContext(
+		between(
+			"function appendSearchResult(data)",
+			"function enqueueNativeSearchResults",
+		) +
+			between(
+				"function groupMatchesForDisplay",
+				"async function finishSearchTask",
+			) +
+			between("function appendSearchResultText(", "const TIMEOUT = Symbol"),
+		context,
+	);
+	try {
+		for (let batch = 0; batch < 20; batch++) {
+			context.batch = {
+				file: { name: "server.log", url: "server.log" },
+				matches: Array.from({ length: 200 }, (_, index) => ({
+					line: "match",
+					position: { start: { row: batch * 200 + index, column: 0 } },
+				})),
+			};
+			vm.runInContext("appendSearchResult(batch)", context);
+			while (frames.length) frames.shift()();
+		}
+		expect(context.pendingResultTexts.length).toBeGreaterThan(0);
+		expect(container.querySelector(".cm-fileCount").textContent).toBe("4000");
+	} finally {
+		resultView.view.destroy();
+		container.remove();
+	}
+});
+
+it("keeps the scroll position when results are added below the last row", () => {
+	const container = document.createElement("div");
+	document.body.append(container);
+	const { view, insert } = createSearchResultView(container, {
+		getFileInfo: () => ({}),
+		getWords: () => [],
+	});
+	const snapshot = vi.spyOn(view, "scrollSnapshot");
+	Object.defineProperties(view.scrollDOM, {
+		scrollHeight: { value: 1000 },
+		clientHeight: { value: 200 },
+	});
+	try {
+		view.scrollDOM.scrollTop = 400;
+		insert("a");
+		expect(snapshot).not.toHaveBeenCalled();
+		view.scrollDOM.scrollTop = 800;
+		insert("\nb");
+		expect(snapshot).toHaveBeenCalledOnce();
+	} finally {
+		view.destroy();
+		container.remove();
+	}
 });

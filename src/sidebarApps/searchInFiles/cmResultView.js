@@ -29,6 +29,7 @@ export function createSearchResultView(
 
 	// Effect and field to maintain collapsed headers (by line number)
 	const toggleFold = StateEffect.define();
+	const refreshHeaders = StateEffect.define();
 	const foldState = StateField.define({
 		create() {
 			return new Set();
@@ -179,7 +180,7 @@ export function createSearchResultView(
 	 */
 	function appendGroups(groups, tr) {
 		const oldDoc = tr.startState.doc;
-		if (isGhostText || !groups.lastHeader || tr.effects.length) return null;
+		if (isGhostText || !groups.lastHeader) return null;
 		if (tr.changes.touchesRange(0, oldDoc.length - 1)) return null;
 
 		const { lastHeader, files } = groups;
@@ -271,7 +272,8 @@ export function createSearchResultView(
 			}
 			if (
 				tr.startState.field(foldState, false) !==
-				tr.state.field(foldState, false)
+					tr.state.field(foldState, false) ||
+				tr.effects.some((effect) => effect.is(refreshHeaders))
 			) {
 				return buildGroups(tr.state);
 			}
@@ -452,7 +454,15 @@ export function createSearchResultView(
 		},
 		insert(text) {
 			if (!text) return;
-			view.dispatch({ changes: { from: view.state.doc.length, insert: text } });
+			view.dispatch({
+				changes: { from: view.state.doc.length, insert: text },
+				// CodeMirror follows the end of the document when scrolled to it,
+				// which would load every remaining result one batch after another.
+				effects: isScrolledToEnd(view.scrollDOM) ? view.scrollSnapshot() : [],
+			});
+		},
+		refreshHeaders() {
+			view.dispatch({ effects: refreshHeaders.of(null) });
 		},
 		replaceLines(startLine, endLine, text = "") {
 			const doc = view.state.doc;
@@ -531,4 +541,8 @@ export function createSearchResultView(
 			return view;
 		},
 	};
+}
+
+function isScrolledToEnd({ scrollTop, scrollHeight, clientHeight }) {
+	return scrollTop > 1 && scrollHeight - clientHeight - scrollTop < 5;
 }
