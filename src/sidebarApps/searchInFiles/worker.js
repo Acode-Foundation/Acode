@@ -252,10 +252,8 @@ function done(ratio, mode) {
  * @param {string} arg.include - The inclusion patterns separated by commas.
  */
 function Skip({ exclude, include }) {
-	const isExcluded = picomatch(parsePatterns(exclude), { matchBase: true });
-	const isIncluded = picomatch(parsePatterns(include || "**"), {
-		matchBase: true,
-	});
+	const isExcluded = compilePatterns(exclude);
+	const isIncluded = compilePatterns(include || "**");
 
 	/**
 	 * Tests whether a file should be skipped based on exclusion and inclusion patterns.
@@ -276,14 +274,21 @@ function Skip({ exclude, include }) {
 }
 
 /**
+ * Match like native search: patterns with a slash apply to the whole path,
+ * others to the file name, and hidden files are not special.
+ *
  * @param {string} [patterns] - Glob patterns separated by commas.
- * @returns {string[]}
+ * @returns {(path: string) => boolean}
  */
-function parsePatterns(patterns) {
-	return (patterns || "")
+function compilePatterns(patterns) {
+	const matchers = (patterns || "")
 		.split(",")
 		.map((pattern) => pattern.trim())
-		.filter(Boolean);
+		.filter(Boolean)
+		.map((pattern) =>
+			picomatch(pattern, { dot: true, matchBase: !pattern.includes("/") }),
+		);
+	return (path) => matchers.some((matches) => matches(path));
 }
 
 /**

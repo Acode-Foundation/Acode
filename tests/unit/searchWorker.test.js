@@ -69,12 +69,14 @@ describe("fallback search matching", () => {
 
 describe("fallback search file filters", () => {
 	it.each([
-		[{}, ["src/a.js", "src/b.css", "lib/c.js"]],
-		[{ include: "*.js" }, ["src/a.js", "lib/c.js"]],
-		[{ include: "*.js," }, ["src/a.js", "lib/c.js"]],
-		[{ include: "*.css, c.*" }, ["src/b.css", "lib/c.js"]],
-		[{ exclude: "c.*, *.css" }, ["src/a.js"]],
-		[{ include: "*.js", exclude: "a.*," }, ["lib/c.js"]],
+		[{}, ["app/a.js", "app/src/b.css", "app/src/lib/c.js", "app/.ci/.env"]],
+		[{ include: "*.js" }, ["app/a.js", "app/src/lib/c.js"]],
+		[{ include: "*.js," }, ["app/a.js", "app/src/lib/c.js"]],
+		[{ include: "!*.js" }, ["app/src/b.css", "app/.ci/.env"]],
+		[{ include: "**/src/**" }, ["app/src/b.css", "app/src/lib/c.js"]],
+		[{ include: "app/*.js, **/.ci/**" }, ["app/a.js", "app/.ci/.env"]],
+		[{ exclude: "**/lib/**, *.css" }, ["app/a.js", "app/.ci/.env"]],
+		[{ include: "*.js", exclude: "app/src/**," }, ["app/a.js"]],
 	])("searches only the files allowed by %j", (options, expected) => {
 		const context = vm.createContext({
 			self: {},
@@ -84,7 +86,12 @@ describe("fallback search file filters", () => {
 		});
 		vm.runInContext(source, context);
 		const { test: skip } = vm.runInContext("Skip(options)", context);
-		const paths = ["src/a.js", "src/b.css", "lib/c.js"];
+		const paths = [
+			"app/a.js",
+			"app/src/b.css",
+			"app/src/lib/c.js",
+			"app/.ci/.env",
+		];
 		expect(paths.filter((path) => !skip({ path }))).toEqual(expected);
 	});
 });
