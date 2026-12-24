@@ -133,7 +133,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
-    timeout-minutes: 30
+    # A normal run takes about 30 minutes; slow simulator boots add 10 more.
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
