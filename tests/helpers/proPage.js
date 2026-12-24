@@ -45,12 +45,17 @@ export default function setup({ external = false, isIOS = false } = {}) {
 	};
 	const restoreProPurchase = vi.fn(async () => {});
 	const playFeedback = vi.fn();
-	const resizeCallbacks = [];
+	const resizeCallbacks = new Set();
 	class ResizeObserver {
 		constructor(callback) {
-			resizeCallbacks.push(callback);
+			this.callback = callback;
 		}
-		observe() {}
+		observe() {
+			resizeCallbacks.add(this.callback);
+		}
+		disconnect() {
+			resizeCallbacks.delete(this.callback);
+		}
 	}
 	const globals = {
 		ResizeObserver,
@@ -104,6 +109,7 @@ export default function setup({ external = false, isIOS = false } = {}) {
 		restoreProPurchase,
 		playFeedback,
 		unsubscribe,
+		resizeCallbacks,
 		layout(width = 400) {
 			for (const row of document.querySelectorAll(".carousel")) {
 				Object.defineProperty(row, "clientWidth", {

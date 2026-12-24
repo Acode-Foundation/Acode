@@ -47,7 +47,7 @@ export default function ProPage({ theme } = {}) {
 	$page.body = (
 		<div id="pro-page" className="main">
 			<div className="pro-column">
-				<IconCarousel />
+				<IconCarousel signal={controller.signal} />
 				{theme && (
 					<p className="pro-reason">
 						{strings["pro theme included"].replace("{theme}", theme.name)}
@@ -70,7 +70,11 @@ export default function ProPage({ theme } = {}) {
 				</ul>
 			</div>
 			<div className="pro-column">
-				<ThemePreview themes={proThemes} selected={theme} />
+				<ThemePreview
+					themes={proThemes}
+					selected={theme}
+					signal={controller.signal}
+				/>
 				<div className="pro-checkout">
 					{$price}
 					<p className="pro-terms">{strings["pro one time"]}</p>
@@ -135,12 +139,12 @@ export default function ProPage({ theme } = {}) {
 		} finally {
 			$buy.disabled = $restore.disabled = false;
 		}
-		// Startup checks can turn on Pro without notifying this page.
+		// Pro can be turned on while this page is still loading.
 		if (config.HAS_PRO && !controller.signal.aborted) $page.hide();
 	}
 }
 
-function IconCarousel() {
+function IconCarousel({ signal }) {
 	const icons = APP_ICONS.filter(({ requiresPro }) => !requiresPro);
 	const middle = Math.floor(icons.length / 2);
 	icons.splice(
@@ -157,6 +161,7 @@ function IconCarousel() {
 				))}
 				size={88}
 				selected={middle}
+				signal={signal}
 			/>
 		</div>
 	);

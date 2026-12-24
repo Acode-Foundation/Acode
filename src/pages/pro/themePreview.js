@@ -36,8 +36,9 @@ const MOCK_CODE = [
  * @param {object} options
  * @param {import("theme/builder").default[]} options.themes
  * @param {import("theme/builder").default} [options.selected]
+ * @param {AbortSignal} options.signal Aborts when the page closes
  */
-export default function ThemePreview({ themes, selected }) {
+export default function ThemePreview({ themes, selected, signal }) {
 	const $screen = <MockScreen />;
 	const $swatches = themes.map((theme) => (
 		<button
@@ -58,6 +59,7 @@ export default function ThemePreview({ themes, selected }) {
 				items={$swatches}
 				size={52}
 				selected={index < 0 ? Math.floor(themes.length / 2) : index}
+				signal={signal}
 				onSelect={select}
 			/>
 		</div>

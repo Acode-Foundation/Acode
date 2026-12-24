@@ -122,6 +122,15 @@ describe("Pro page", () => {
 		expect(row.scrollLeft).toBe(place);
 	});
 
+	it("stops watching the carousels once closed", async () => {
+		const h = setup();
+		const { page, closed } = h.open();
+		expect(h.resizeCallbacks.size).toBe(2);
+		page.hide();
+		await closed;
+		expect(h.resizeCallbacks.size).toBe(0);
+	});
+
 	it("explains the custom theme although it has no preview", () => {
 		const h = setup();
 		const { page } = h.open({ theme: h.themes[2] });
@@ -166,7 +175,7 @@ describe("Pro page", () => {
 	it.each([
 		".pro-buy",
 		".pro-restore",
-	])("closes from %s when a startup check already turned on Pro", async (button) => {
+	])("closes from %s when Pro was turned on while the page loaded", async (button) => {
 		const h = setup();
 		const { page, closed } = h.open();
 		h.config.HAS_PRO = true;

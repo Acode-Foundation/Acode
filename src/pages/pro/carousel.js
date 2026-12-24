@@ -11,9 +11,10 @@ const FADE = 0.2;
  * @param {HTMLElement[]} options.items
  * @param {number} options.size Width of an item in the middle, in px
  * @param {number} options.selected Index of the item to start on
+ * @param {AbortSignal} options.signal Aborts when the page closes
  * @param {(index: number) => void} [options.onSelect]
  */
-export default function Carousel({ items, size, selected, onSelect }) {
+export default function Carousel({ items, size, selected, signal, onSelect }) {
 	const $row = (
 		<div
 			className="carousel"
@@ -39,12 +40,14 @@ export default function Carousel({ items, size, selected, onSelect }) {
 	$row.style.setProperty("--size", `${size}px`);
 	select(selected);
 	// The row can only scroll once it is laid out. Resizing can also move it.
-	new ResizeObserver(() => {
+	const observer = new ResizeObserver(() => {
 		// A page covered by others is detached, which loses the scroll position.
 		if (!$row.clientWidth) return;
 		$row.scrollLeft = selected * size;
 		arrange();
-	}).observe($row);
+	});
+	observer.observe($row);
+	signal.addEventListener("abort", () => observer.disconnect(), { once: true });
 
 	return $row;
 
