@@ -316,7 +316,7 @@ export default function () {
 		if (!DOES_SUPPORT_THEME) return;
 
 		if (buy) {
-			if (!(await openProPage({ theme }))) return;
+			if (!(await openProPage({ theme, source: "theme" }))) return;
 			renderAppThemes();
 		}
 

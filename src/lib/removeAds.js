@@ -6,6 +6,7 @@ import helpers from "utils/helpers";
 import auth from "./auth";
 import config from "./config";
 import customTab from "./customTab";
+import proEvents from "./proEvents";
 import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "./startAd";
 
 export const PRO_PRODUCT_ID = "acode_pro_new";
@@ -18,6 +19,7 @@ let activeRequest = null;
 export function enablePro() {
 	config.HAS_PRO = true;
 	setBannerSuppressed(BANNER_SUPPRESSION_REASON.PRO, true);
+	proEvents.recordProEnabled();
 	for (const listener of [...proListeners]) listener();
 }
 
@@ -40,6 +42,7 @@ export default function removeAds({ signal } = {}) {
 		let settled = false;
 		let launched = false;
 		let purchased = false;
+		let alreadyOwned = false;
 		function cancel() {
 			if (!launched) fail(strings.canceled);
 		}
@@ -47,6 +50,8 @@ export default function removeAds({ signal } = {}) {
 			if (settled) return;
 			settled = true;
 			signal?.removeEventListener("abort", cancel);
+			// A pending payment can be confirmed days later, by the startup check.
+			if (error === strings["purchase pending"]) proEvents.expectPurchase();
 			reject(error);
 		}
 		function onpurchase() {
@@ -55,6 +60,7 @@ export default function removeAds({ signal } = {}) {
 			purchased = true;
 			settled = true;
 			signal?.removeEventListener("abort", cancel);
+			if (!alreadyOwned) proEvents.expectPurchase();
 			enablePro();
 			// The cache is reverified by the existing startup purchase checks.
 			try {
@@ -76,9 +82,15 @@ export default function removeAds({ signal } = {}) {
 							({ productId }) => productId === PRO_PRODUCT_ID,
 						);
 						if (!product) return fail(strings["no-product-info"]);
-						iap.setPurchaseUpdatedListener(
-							...purchaseListener(onpurchase, fail, product.productId),
+						const [onupdate, onerror] = purchaseListener(
+							onpurchase,
+							fail,
+							product.productId,
 						);
+						iap.setPurchaseUpdatedListener(onupdate, (error) => {
+							alreadyOwned = error === iap.ITEM_ALREADY_OWNED;
+							onerror(error);
+						});
 						launched = true;
 						iap.purchase(product.productId, () => {}, fail);
 					} catch (error) {
@@ -102,6 +114,7 @@ export function requestProPurchase({ signal } = {}) {
 	if (signal?.aborted) return Promise.resolve(false);
 	if (config.HAS_PRO) return Promise.resolve(true);
 	if (activeRequest) return activeRequest;
+	proEvents.recordTap();
 	activeRequest = (async () => {
 		if (!helpers.shouldAllowExternalPurchase()) {
 			try {
@@ -146,6 +159,7 @@ export function requestProPurchase({ signal } = {}) {
 			loader.destroy();
 		}
 		if (signal?.aborted) return false;
+		proEvents.expectPurchase();
 		await customTab(`${config.BASE_URL}/pro?redirect=app`);
 		return config.HAS_PRO;
 	})().finally(() => {

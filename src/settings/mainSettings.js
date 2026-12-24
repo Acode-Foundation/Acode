@@ -299,7 +299,7 @@ export default function mainSettings() {
 				break;
 
 			case "removeads":
-				if (await openProPage()) this.remove();
+				if (await openProPage({ source: "settings" })) this.remove();
 				break;
 
 			case "restorePurchases":

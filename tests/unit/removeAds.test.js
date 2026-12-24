@@ -22,6 +22,13 @@ vi.mock("utils/helpers", () => ({
 vi.mock("lib/auth", () => ({ default: mocks.auth }));
 vi.mock("lib/config", () => ({ default: mocks.config }));
 vi.mock("lib/customTab", () => ({ default: mocks.customTab }));
+vi.mock("lib/proEvents", () => ({
+	default: {
+		recordTap: vi.fn(),
+		expectPurchase: vi.fn(),
+		recordProEnabled: vi.fn(),
+	},
+}));
 vi.mock("lib/startAd", () => ({
 	BANNER_SUPPRESSION_REASON: { PRO: "pro" },
 	setBannerSuppressed: mocks.suppress,

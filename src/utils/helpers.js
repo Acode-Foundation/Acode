@@ -4,7 +4,9 @@ import escapeStringRegexp from "escape-string-regexp";
 import adRewards from "lib/adRewards";
 import config from "lib/config";
 import fileIcons from "lib/fileIcons";
+import proPrompt from "lib/proPrompt";
 import { interstitialAd, requestBannerForPage } from "lib/startAd";
+import openProPage from "pages/pro";
 import { isBinaryFile } from "./binaryExtensions";
 import { isPlayStoreInstall } from "./installSource";
 import path from "./Path";
@@ -312,6 +314,7 @@ export default {
 	canShowAds() {
 		return Boolean(!config.HAS_PRO && adRewards.canShowAds());
 	},
+	/** Shows a full-screen ad or, once in a while, the Pro page in its place. */
 	async showInterstitialIfReady() {
 		if (!this.canShowAds()) return false;
 		if (
@@ -319,7 +322,12 @@ export default {
 			typeof interstitialAd?.show === "function" &&
 			(await interstitialAd?.isLoaded())
 		) {
+			if (proPrompt.isDue()) {
+				openProPage({ source: "ad" }).catch(console.error);
+				return true;
+			}
 			interstitialAd.show();
+			proPrompt.recordAd();
 			return true;
 		}
 		return false;

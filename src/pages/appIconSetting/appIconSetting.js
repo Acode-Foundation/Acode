@@ -118,7 +118,7 @@ export default function appIconSetting() {
 		// Dialogs stack above pages, so the picker would cover the Pro page.
 		close();
 		await closed;
-		if (await openProPage()) appIconSetting();
+		if (await openProPage({ source: "icon" })) appIconSetting();
 	}
 
 	function clickHandler(e) {
