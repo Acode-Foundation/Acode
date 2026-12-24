@@ -1,6 +1,6 @@
 import "core-js/stable";
-import picomatch from "picomatch/posix";
 import { isBinaryFile } from "utils/binaryExtensions";
+import globMatcher from "utils/globMatcher";
 
 const resolvers = {};
 let requestId = 0;
@@ -134,17 +134,16 @@ async function searchInFile({ file, content, search }) {
 		});
 		self.postMessage({ action: "processing" });
 	}
-	let cursor = 0;
 	let row = 0;
-	let column = 0;
+	let lineStart = 0;
+	let lineEnd = content.indexOf("\n");
 	function positionAt(offset) {
-		while (cursor < offset) {
-			if (content[cursor++] === "\n") {
-				row++;
-				column = 0;
-			} else column++;
+		while (lineEnd !== -1 && lineEnd < offset) {
+			row++;
+			lineStart = lineEnd + 1;
+			lineEnd = content.indexOf("\n", lineStart);
 		}
-		return { row, column };
+		return { row, column: offset - lineStart };
 	}
 	search.lastIndex = 0;
 	let match;
@@ -271,8 +270,7 @@ function Skip({ exclude, include }) {
 	function test(file) {
 		if (!file.path) return false;
 		if (isBinaryFile(file)) return true;
-		const match = (pattern) =>
-			picomatch.isMatch(file.path, pattern, { matchBase: true });
+		const match = (pattern) => globMatcher(pattern)(file.path);
 		return excludeFiles.some(match) || !includeFiles.some(match);
 	}
 

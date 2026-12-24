@@ -20,7 +20,7 @@ async function search(content, regex) {
 					);
 			},
 		},
-		picomatch: { isMatch: () => true },
+		globMatcher: () => () => true,
 		isBinaryFile: () => false,
 	});
 	vm.runInContext(source, context);
