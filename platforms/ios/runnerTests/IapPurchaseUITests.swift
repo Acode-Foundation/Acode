@@ -1,3 +1,4 @@
+import StoreKit
 import StoreKitTest
 import WebKit
 import XCTest
@@ -107,13 +108,26 @@ final class IapPurchaseUITests: BridgeTestCase {
 
     func testVerificationFailureCannotRestoreStalePro() async throws {
         let webView = try await editorWebView()
-        _ = try await session.buyProduct(identifier: "acode_pro_new")
+        // StoreKit keeps the verification result a transaction was delivered with, so the error must be set before buying.
         try await session.setSimulatedError(.verification(.invalidSignature), forAPI: StoreKitVerificationAPI())
+        _ = try await session.buyProduct(identifier: "acode_pro_new")
+        try await waitForUnverifiedEntitlement("acode_pro_new")
         _ = try await webView.evaluateJavaScript("localStorage.setItem('acode_pro','true')")
         defer { webView.evaluateJavaScript("localStorage.removeItem('acode_pro')") }
         try await reloadOffline(webView)
         let restored = try await webView.evaluateJavaScript("acode.require('config').HAS_PRO") as? Bool
         XCTAssertEqual(restored, false)
+    }
+
+    private func waitForUnverifiedEntitlement(_ productID: String) async throws {
+        for _ in 0..<100 {
+            for await result in Transaction.currentEntitlements where result.unsafePayloadValue.productID == productID {
+                guard case .unverified = result else { return XCTFail("Expected invalid StoreKit signature") }
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Purchase never became an entitlement")
     }
 
     private func reloadOffline(_ webView: WKWebView) async throws {
