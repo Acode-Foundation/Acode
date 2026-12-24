@@ -57,6 +57,7 @@ const $indexStatus = Reactive("");
 const FILE_LIST_WAIT_TIMEOUT = 250;
 const FILE_LIST_MAX_WAIT = 5000;
 const ROW_SPLICE_CHUNK_SIZE = 10000;
+const RESULT_LINES_AHEAD = 2000;
 let pendingDiscoveryVersion = null;
 const SEARCH_WORKER_COUNT = 1;
 
@@ -132,7 +133,7 @@ let replacing = false;
 let newFiles = 0;
 let searching = false;
 let searchVersion = 0;
-let pendingResultText = "";
+let pendingResultTexts = [];
 let pendingResultFlush = 0;
 let nativeResultQueue = [];
 let nativeResultCursor = 0;
@@ -182,6 +183,7 @@ function createResultView($el) {
 		getWords: () => words,
 		getFileInfo: (line) => fileNames[results[line]?.file],
 		getRegex: () => currentSearchRegex,
+		onViewportChange: schedulePendingResultText,
 	});
 	searchResult.view.scrollDOM?.addEventListener(
 		"scroll",
@@ -456,7 +458,7 @@ function appendSearchResult(data) {
 	);
 	results.push(...rows);
 	const text = formatSearchResultText(file, displayRows, limited, continuation);
-	appendSearchResultText(`${hasResults ? "\n" : ""}${text}`);
+	appendSearchResultText(`${hasResults ? "\n" : ""}${text}`, rows.length);
 }
 
 function enqueueNativeSearchResults(batch, version) {
@@ -884,38 +886,57 @@ function markIndexDirty(urls) {
 	fileIndex.markDirty(urls).catch(() => {});
 }
 
-function appendSearchResultText(text) {
-	pendingResultText += text;
-	if (pendingResultFlush) return;
+function appendSearchResultText(text, lineCount) {
+	pendingResultTexts.push({ text, lineCount });
+	schedulePendingResultText();
+}
+
+/**
+ * Keep only a limited number of rows ready below the visible ones. CodeMirror
+ * scales positions in very tall documents, so growing one on every frame makes
+ * the list drift while the user reads it.
+ */
+function schedulePendingResultText() {
+	if (pendingResultFlush || !pendingResultTexts.length) return;
+	if (searchResult.linesBelowViewport >= RESULT_LINES_AHEAD) return;
 
 	const schedule =
 		window.requestAnimationFrame || ((callback) => setTimeout(callback, 16));
 	pendingResultFlush = schedule(() => {
-		searchResult.insert(pendingResultText);
-		pendingResultText = "";
 		pendingResultFlush = 0;
+		insertPendingResultText(
+			RESULT_LINES_AHEAD - searchResult.linesBelowViewport,
+		);
+		schedulePendingResultText();
 	});
 }
 
-function clearPendingResultText() {
-	if (!pendingResultFlush) return;
+function insertPendingResultText(maxLines) {
+	let lines = 0;
+	let count = 0;
+	while (count < pendingResultTexts.length && lines < maxLines) {
+		lines += pendingResultTexts[count++].lineCount;
+	}
+	const inserted = pendingResultTexts.splice(0, count);
+	searchResult.insert(inserted.map(({ text }) => text).join(""));
+}
 
-	const cancel = window.cancelAnimationFrame || clearTimeout;
-	cancel(pendingResultFlush);
-	pendingResultText = "";
-	pendingResultFlush = 0;
+function clearPendingResultText() {
+	cancelPendingResultFlush();
+	pendingResultTexts = [];
 }
 
 function flushPendingResultText() {
+	cancelPendingResultFlush();
+	insertPendingResultText(Number.POSITIVE_INFINITY);
+}
+
+function cancelPendingResultFlush() {
 	if (!pendingResultFlush) return;
 
 	const cancel = window.cancelAnimationFrame || clearTimeout;
 	cancel(pendingResultFlush);
 	pendingResultFlush = 0;
-	if (pendingResultText) {
-		searchResult.insert(pendingResultText);
-		pendingResultText = "";
-	}
 }
 
 const TIMEOUT = Symbol("timeout");

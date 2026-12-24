@@ -262,24 +262,26 @@
 
     .cm-line.cm-fileName {
       font-weight: 600;
-      padding: 10px 9px 8px 18px !important;
+      padding: 11px 9px 8px 18px !important;
       color: var(--primary-text-color);
       background-color: rgba(0, 0, 0, 0.14); // Fallback for old webviews
       background-color: color-mix(in srgb, var(--secondary-color) 28%, transparent);
-      border-top: 1px solid rgba(0, 0, 0, 0.08);
-      border-top: 1px solid color-mix(in srgb, var(--border-color) 40%, transparent);
+      // CodeMirror ignores line margins, so the gap above a file is a border.
+      border-top: 4px solid transparent;
+      background-clip: padding-box;
+      box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.08);
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--border-color) 40%, transparent);
       border-bottom: 1px solid rgba(0, 0, 0, 0.08);
       border-bottom: 1px solid color-mix(in srgb, var(--border-color) 40%, transparent);
       display: flex;
       align-items: center;
       gap: 0;
-      margin-top: 4px;
       cursor: pointer;
       white-space: nowrap;
       overflow: hidden;
 
       &:first-child {
-        margin-top: 0;
+        border-top-width: 0;
       }
     }
 

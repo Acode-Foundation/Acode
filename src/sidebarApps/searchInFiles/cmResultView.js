@@ -18,10 +18,11 @@ const NO_GROUPS = { decos: Decoration.none, lastHeader: 0, files: new Map() };
  * @param {(lineIndex:number)=>void} opts.onLineClick
  * @param {()=>string[]} opts.getWords - returns list of words to highlight
  * @param {(lineIndex:number)=>object} opts.getFileInfo - file metadata for a result row
+ * @param {()=>void} [opts.onViewportChange] - called after the visible rows change
  */
 export function createSearchResultView(
 	container,
-	{ onLineClick, getWords, getFileInfo, getRegex },
+	{ onLineClick, getWords, getFileInfo, getRegex, onViewportChange },
 ) {
 	let view;
 	let isGhostText = false;
@@ -434,6 +435,9 @@ export function createSearchResultView(
 			foldState,
 			groupDecoField,
 			decorationsPlugin,
+			EditorView.updateListener.of((update) => {
+				if (update.viewportChanged) onViewportChange?.();
+			}),
 		],
 	});
 
@@ -518,6 +522,10 @@ export function createSearchResultView(
 			if (!scroller) return;
 			scroller.scrollTop = top;
 			scroller.scrollLeft = left;
+		},
+		get linesBelowViewport() {
+			const { doc } = view.state;
+			return doc.lines - doc.lineAt(view.viewport.to).number;
 		},
 		get view() {
 			return view;

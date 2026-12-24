@@ -156,3 +156,52 @@ it("shows as many native results per frame as the time budget allows", () => {
 	expect(shown).toHaveLength(8);
 	expect(context.scheduleNativeResultDrain).toHaveBeenCalledOnce();
 });
+
+it("loads results only a limited distance below the visible rows", () => {
+	const source = readFileSync(
+		`${process.cwd()}/src/sidebarApps/searchInFiles/index.js`,
+		"utf8",
+	);
+	const frames = [];
+	const inserted = [];
+	const context = vm.createContext({
+		RESULT_LINES_AHEAD: 2000,
+		pendingResultTexts: [],
+		pendingResultFlush: 0,
+		searchResult: {
+			linesBelowViewport: 0,
+			insert(text) {
+				if (!text) return;
+				inserted.push(text);
+				this.linesBelowViewport += text.length * 1500;
+			},
+		},
+		window: { requestAnimationFrame: (callback) => frames.push(callback) },
+	});
+	vm.runInContext(
+		source.slice(
+			source.indexOf("function appendSearchResultText("),
+			source.indexOf("const TIMEOUT = Symbol"),
+		),
+		context,
+	);
+	const runFrames = () => {
+		while (frames.length) frames.shift()();
+	};
+	for (const text of ["a", "b", "c", "d", "e"]) {
+		vm.runInContext(`appendSearchResultText("${text}", 1500)`, context);
+	}
+	runFrames();
+	expect(inserted).toEqual(["ab"]);
+
+	vm.runInContext("schedulePendingResultText()", context);
+	expect(frames).toHaveLength(0);
+
+	context.searchResult.linesBelowViewport = 1000;
+	vm.runInContext("schedulePendingResultText()", context);
+	runFrames();
+	expect(inserted).toEqual(["ab", "c"]);
+
+	vm.runInContext("flushPendingResultText()", context);
+	expect(inserted.join("")).toBe("abcde");
+});
