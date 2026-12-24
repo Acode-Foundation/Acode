@@ -65,6 +65,7 @@ import Logger from "lib/logger";
 import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
+import getPromotionsURL from "lib/promotions";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
 import requestStoragePermissions from "lib/requestStoragePermissions";
 import restoreFiles from "lib/restoreFiles";
@@ -581,7 +582,7 @@ async function onLogin() {
 
 async function fetchPromotions() {
 	try {
-		const res = await fetch(`${config.API_BASE}/promotions`);
+		const res = await fetch(getPromotionsURL());
 		if (res.ok) {
 			const data = await res.json();
 			if (Array.isArray(data)) {
