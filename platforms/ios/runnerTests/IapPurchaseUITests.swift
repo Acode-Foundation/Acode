@@ -35,6 +35,12 @@ final class IapPurchaseUITests: BridgeTestCase {
             if(!row||row.hidden)throw Error('Remove ads not available before purchase');
             try {
                 row.click();
+                for(let n=0;n<100&&!document.querySelector('#pro-page .pro-buy');n++)
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                const buy=document.querySelector('#pro-page .pro-buy');
+                if(!buy)throw Error('Pro page did not open');
+                if(document.querySelector('#__loader:not(.hide)'))throw Error('Checkout started before the buy button was pressed');
+                buy.click();
                 await Promise.resolve();
                 const loading=!!document.querySelector('#__loader:not(.hide)');
                 for(let n=0;n<200;n++) {
@@ -74,16 +80,22 @@ final class IapPurchaseUITests: BridgeTestCase {
             if(!row||row.hidden)throw Error('Stale cache blocked purchasing after history reset');
             try {
                 row.click();
+                for(let n=0;n<100&&!document.querySelector('#pro-page .pro-buy');n++)
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                const buy=document.querySelector('#pro-page .pro-buy');
+                if(!buy)throw Error('Pro page did not open');
+                if(document.querySelector('#__loader:not(.hide)'))throw Error('Checkout started before the buy button was pressed');
+                buy.click();
                 await Promise.resolve();
                 for(let n=0;n<200;n++) {
-                    if(!document.querySelector('#__loader:not(.hide)')) {
-                        return !acode.require('config').HAS_PRO&&row.isConnected&&
+                    if(!buy.disabled&&!document.querySelector('#__loader:not(.hide)')) {
+                        return !acode.require('config').HAS_PRO&&buy.isConnected&&
                             !document.querySelector('.prompt.alert:not(#__loader):not(.hide)');
                     }
                     await new Promise(resolve=>setTimeout(resolve,50));
                 }
                 return false;
-            } finally {page.hide();}
+            } finally {document.querySelector('#pro-page')?.closest('wc-page').hide();page.hide();}
             """, arguments: [:], in: nil, contentWorld: .page) as? Bool
         XCTAssertEqual(cancelled, true)
         XCTAssertFalse(session.allTransactions().contains { $0.state == .purchased || $0.state == .restored })

@@ -8,12 +8,27 @@ import config from "./config";
 import customTab from "./customTab";
 import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "./startAd";
 
+export const PRO_PRODUCT_ID = "acode_pro_new";
+
+const proListeners = new Set();
 let activePurchase = null;
 let activeRequest = null;
 
-function enablePro() {
+/** Turn on Pro for this session, however it was obtained. */
+export function enablePro() {
 	config.HAS_PRO = true;
 	setBannerSuppressed(BANNER_SUPPRESSION_REASON.PRO, true);
+	for (const listener of [...proListeners]) listener();
+}
+
+/**
+ * Native, restored and website purchases can all finish after checkout returns.
+ * @param {() => void} listener
+ * @returns {() => void} Unsubscribe
+ */
+export function onProEnabled(listener) {
+	proListeners.add(listener);
+	return () => proListeners.delete(listener);
 }
 
 /** Purchase Pro through native billing. Resolves only after purchase confirmation. */
@@ -53,12 +68,12 @@ export default function removeAds({ signal } = {}) {
 		signal?.addEventListener("abort", cancel, { once: true });
 		try {
 			iap.getProducts(
-				["acode_pro_new"],
+				[PRO_PRODUCT_ID],
 				(products) => {
 					if (settled) return;
 					try {
 						const product = products?.find(
-							({ productId }) => productId === "acode_pro_new",
+							({ productId }) => productId === PRO_PRODUCT_ID,
 						);
 						if (!product) return fail(strings["no-product-info"]);
 						iap.setPurchaseUpdatedListener(
@@ -139,15 +154,19 @@ export function requestProPurchase({ signal } = {}) {
 	return activeRequest;
 }
 
+/** Stores also return plugin purchases and payments that are still pending. */
+export function isProPurchase({ purchaseState, productIds }) {
+	return (
+		purchaseState === iap.PURCHASE_STATE_PURCHASED &&
+		productIds.includes(PRO_PRODUCT_ID)
+	);
+}
+
 export async function restorePurchases() {
 	const purchases = await new Promise((resolve, reject) =>
 		iap.restorePurchases(resolve, reject),
 	);
-	const pro = purchases.find(
-		(purchase) =>
-			purchase.purchaseState === iap.PURCHASE_STATE_PURCHASED &&
-			purchase.productIds.includes("acode_pro_new"),
-	);
+	const pro = purchases.find(isProPurchase);
 	if (pro) {
 		if (!pro.isAcknowledged) {
 			await new Promise((resolve, reject) =>

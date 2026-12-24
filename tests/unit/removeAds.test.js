@@ -27,7 +27,12 @@ vi.mock("lib/startAd", () => ({
 	setBannerSuppressed: mocks.suppress,
 }));
 
-import removeAds, { requestProPurchase, restorePurchases } from "lib/removeAds";
+import removeAds, {
+	enablePro,
+	onProEnabled,
+	requestProPurchase,
+	restorePurchases,
+} from "lib/removeAds";
 
 let purchaseUpdated;
 let purchaseError;
@@ -324,5 +329,25 @@ describe("shared Pro purchase flow", () => {
 			requestProPurchase({ signal: controller.signal }),
 		).resolves.toBe(false);
 		expect(mocks.customTab).not.toHaveBeenCalled();
+	});
+});
+
+describe("Pro activation listeners", () => {
+	it("notifies until unsubscribed, including for purchases confirmed late", async () => {
+		const listener = vi.fn();
+		const unsubscribe = onProEnabled(listener);
+		const result = requestProPurchase();
+		purchaseUpdated([
+			{
+				productIds: ["acode_pro_new"],
+				purchaseState: 1,
+				isAcknowledged: true,
+			},
+		]);
+		await result;
+		expect(listener).toHaveBeenCalledOnce();
+		unsubscribe();
+		enablePro();
+		expect(listener).toHaveBeenCalledOnce();
 	});
 });

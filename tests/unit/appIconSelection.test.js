@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
 	settings: { value: { appIcon: "default" }, update: vi.fn() },
 	confirm: vi.fn(),
 	reward: vi.fn(),
-	purchase: vi.fn(),
 	toast: vi.fn(),
 	error: vi.fn(),
 	pass: false,
@@ -21,7 +20,6 @@ vi.mock("lib/adRewards", () => ({
 	default: { canShowAds: () => !mocks.config.HAS_PRO && !mocks.pass },
 }));
 vi.mock("lib/rewardedAd", () => ({ default: mocks.reward }));
-vi.mock("lib/removeAds", () => ({ requestProPurchase: mocks.purchase }));
 vi.mock("utils/helpers", () => ({
 	default: {
 		error: mocks.error,
@@ -38,17 +36,20 @@ function harness() {
 	const onBusy = vi.fn();
 	const onLoading = vi.fn();
 	const onChange = vi.fn();
+	const onRequirePro = vi.fn();
 	return {
 		controller,
 		onBusy,
 		onLoading,
 		onChange,
+		onRequirePro,
 		select(iconId) {
 			return selectAppIcon(iconId, {
 				signal: controller.signal,
 				onBusy,
 				onLoading,
 				onChange,
+				onRequirePro,
 			});
 		},
 	};
@@ -65,7 +66,6 @@ beforeEach(() => {
 	});
 	mocks.confirm.mockResolvedValue(true);
 	mocks.reward.mockResolvedValue(true);
-	mocks.purchase.mockResolvedValue(false);
 	vi.stubGlobal("strings", {
 		"app icon": "App icon",
 		"app icon change warning":
@@ -91,23 +91,17 @@ describe("icon selection", () => {
 		expect(system.setAppIcon).toHaveBeenCalledOnce();
 		expect(mocks.settings.value.appIcon).toBe("pixel_party");
 	});
-	it.each([
-		false,
-		true,
-	])("opens Pro purchase with external checkout %s", async (external) => {
-		mocks.external = external;
+	it("asks for Pro without the app-exit warning, then applies the icon once owned", async () => {
 		mocks.pass = true;
 		const h = harness();
-		mocks.purchase.mockImplementation(async () => {
-			expect(h.onLoading).not.toHaveBeenCalled();
-			mocks.config.HAS_PRO = true;
-		});
 		await h.select("pro");
-		expect(mocks.purchase).toHaveBeenCalledOnce();
-		expect(mocks.reward).not.toHaveBeenCalled();
+		expect(h.onRequirePro).toHaveBeenCalledOnce();
+		expect(h.onBusy).not.toHaveBeenCalled();
+		expect(mocks.confirm).not.toHaveBeenCalled();
 		expect(system.setAppIcon).not.toHaveBeenCalled();
-		expect(h.onLoading.mock.calls).toEqual([[false]]);
+		mocks.config.HAS_PRO = true;
 		await h.select("pro");
+		expect(h.onRequirePro).toHaveBeenCalledOnce();
 		expect(system.setAppIcon).toHaveBeenCalledWith(
 			"pro",
 			expect.any(Function),

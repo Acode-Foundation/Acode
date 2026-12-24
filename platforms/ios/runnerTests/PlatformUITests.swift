@@ -132,7 +132,14 @@ final class PlatformUITests: BridgeTestCase {
                 if(rating&&!rating.hidden)throw Error('Google Play rating is visible on iOS');
                 if(settingsPage.search('rate').some(item=>item.dataset.key==='rateapp'))throw Error('Search reveals unavailable rating action');
                 const pro=document.querySelector('.main-settings-page [data-key="removeads"]');
-                if(pro&&(pro.textContent.includes(strings['iap-pro-purchase-warning'])||!pro.textContent.includes('Apple Account')))throw Error('Pro restoration instructions target the wrong store');
+                if(pro&&!pro.hidden) {
+                    pro.click();
+                    await wait(()=>document.querySelector('#pro-page .pro-note'));
+                    const note=document.querySelector('#pro-page .pro-note').textContent;
+                    if(note.includes(strings['iap-pro-purchase-warning'])||!note.includes('Apple Account'))throw Error('Pro restoration instructions target the wrong store');
+                    await stack.pop();
+                    await wait(()=>!document.querySelector('#pro-page')&&document.querySelector('.main-settings-page'));
+                }
                 rating?.click();
                 const settingsElement=document.querySelector('.main-settings-page');
                 const body=settingsPage.getListElement();

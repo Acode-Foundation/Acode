@@ -939,5 +939,13 @@
 	"settings-info-app-cursor-controller": "Egy mutatópálcát jelenít meg a „Gyorseszközök” sorai között. Húzza a pálcát az ujjával a kurzor pontos mozgatásához; szöveg kijelöléséhez először tartsa nyomva.",
 	"settings-info-app-cursor-controller-haptics": "Minden alkalommal rezgést kelt, amikor elmozdul a kurzor. Követi a „Rezgés koppintáskor” és a rendszer érintési visszajelzési beállítását is.",
 	"show welcome on startup": "Üdvözlőképernyő megjelenítése indításkor",
-	"settings applied": "Beállítások alkalmazva"
+	"settings applied": "Beállítások alkalmazva",
+	"settings-info-main-pro": "Unlock more app themes and the Pro app icon.",
+	"pro get": "Get Acode Pro",
+	"pro one time": "One-time payment. No subscription.",
+	"pro price unknown": "You will see the price before you pay.",
+	"pro theme included": "{theme} is included in Acode Pro.",
+	"pro benefit themes": "{count} more app themes, plus your own custom theme",
+	"pro benefit icon": "The Acode Pro app icon, and all other icons without ads",
+	"pro benefit open source": "Support the open source Acode project"
 }

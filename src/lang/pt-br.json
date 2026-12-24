@@ -939,5 +939,13 @@
 	"settings-info-app-cursor-controller": "Mostra um botão direcional entre as linhas das Ferramentas Rápidas. Arraste-o para mover o cursor com precisão usando o dedo; mantenha-o parado primeiro para selecionar texto.",
 	"settings-info-app-cursor-controller-haptics": "Sinta uma pequena vibração toda vez que o controlador do cursor mover o cursor. Também segue a opção Vibrar ao tocar e a configuração de resposta tátil do sistema.",
 	"show welcome on startup": "Show welcome page on startup",
-	"settings applied": "Settings applied"
+	"settings applied": "Settings applied",
+	"settings-info-main-pro": "Unlock more app themes and the Pro app icon.",
+	"pro get": "Get Acode Pro",
+	"pro one time": "One-time payment. No subscription.",
+	"pro price unknown": "You will see the price before you pay.",
+	"pro theme included": "{theme} is included in Acode Pro.",
+	"pro benefit themes": "{count} more app themes, plus your own custom theme",
+	"pro benefit icon": "The Acode Pro app icon, and all other icons without ads",
+	"pro benefit open source": "Support the open source Acode project"
 }
