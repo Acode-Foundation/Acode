@@ -130,19 +130,19 @@
     }
   }
 
+  // Themes are stacked while a new one spreads over the last.
+  .mock-stage {
+    display: grid;
+  }
+
   .mock-screen {
+    grid-area: 1 / 1;
+    min-width: 0;
     overflow: hidden;
     border: 1px solid var(--border-color);
     border-radius: 14px;
     color: var(--mock-text);
     background-color: var(--mock-body);
-
-    &,
-    * {
-      transition:
-        color 200ms,
-        background-color 200ms;
-    }
   }
 
   .mock-header {
@@ -161,73 +161,93 @@
     }
   }
 
-  .mock-file {
+  .mock-title {
     flex: 1;
     margin-inline-start: 6px;
     font-size: 0.9rem;
     font-weight: 600;
   }
 
-  .mock-body {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 16px 14px;
+  .mock-label {
+    padding: 12px 14px 2px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-align: start;
+    color: var(--mock-active);
   }
 
-  .mock-line {
+  .mock-row {
     display: flex;
-    gap: 8px;
-    height: 8px;
+    align-items: center;
+    height: 46px;
+    margin: 0 14px;
 
-    span {
-      border-radius: 4px;
+    + .mock-row {
+      border-top: 1px solid color-mix(in srgb, var(--mock-text), transparent 80%);
     }
+  }
 
-    .text {
+  .mock-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.95rem;
+    text-align: start;
+
+    &::first-letter {
+      text-transform: uppercase;
+    }
+  }
+
+  .mock-switch {
+    display: flex;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 42px;
+    height: 24px;
+    padding: 2px;
+    border: 1px solid color-mix(in srgb, var(--mock-text), transparent 80%);
+    border-radius: 12px;
+
+    &::before {
+      content: "";
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
       background-color: var(--mock-text);
-      opacity: 0.45;
     }
 
-    .link {
-      background-color: var(--mock-link);
-    }
+    &.on {
+      justify-content: flex-end;
+      border-color: var(--mock-button);
+      background-color: var(--mock-button);
 
-    .active {
-      background-color: var(--mock-active);
+      &::before {
+        background-color: var(--mock-button-text);
+      }
     }
-  }
-
-  .mock-button {
-    position: absolute;
-    right: 14px;
-    bottom: 14px;
-    padding: 6px 16px;
-    border-radius: 6px;
-    font-size: 0.9rem;
-    color: var(--mock-button-text);
-    background-color: var(--mock-button);
   }
 
   .theme-previews .carousel {
     margin-top: 8px;
   }
 
-  .theme-swatch {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-color: var(--border-color);
-    border-radius: 50%;
-    background-clip: padding-box;
+  .theme-tile {
+    border-radius: 20px;
+    background: none;
+  }
 
-    span {
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      pointer-events: none;
-    }
+  .tile-colors {
+    display: block;
+    height: 100%;
+    border-radius: 15px;
+    background: linear-gradient(
+      135deg,
+      var(--mock-header) 36%,
+      var(--mock-body) 36% 60%,
+      var(--mock-active) 60%
+    );
+    box-shadow: 0 0 0 1px var(--border-color);
+    pointer-events: none;
   }
 
   // Keep the price and button in view while the rest scrolls.

@@ -16,6 +16,18 @@ function swipe(row, left) {
 	row.dispatchEvent(new Event("scroll"));
 }
 
+/** @returns {boolean} Whether the carousel kept the event from the page */
+function wheel(row, deltaY, timeStamp) {
+	const event = new Event("wheel", { cancelable: true });
+	Object.defineProperties(event, {
+		deltaX: { value: 0 },
+		deltaY: { value: deltaY },
+		timeStamp: { value: timeStamp },
+	});
+	row.dispatchEvent(event);
+	return event.defaultPrevented;
+}
+
 describe("Pro page", () => {
 	it("shows benefits and the store price without starting a purchase", async () => {
 		const h = setup();
@@ -105,6 +117,63 @@ describe("Pro page", () => {
 		swipe(row, 0);
 		swipe(row, -40);
 		expect(h.playFeedback.mock.calls).toEqual([["tick"]]);
+	});
+
+	it("springs one item per wheel notch and leaves the ends to the page", () => {
+		const h = setup();
+		const { page } = h.open();
+		const row = page.querySelector(".pro-icons .carousel");
+		h.layout();
+		const start = row.scrollLeft / 88;
+
+		expect(wheel(row, 100, 1000)).toBe(true);
+		expect(row.style.scrollSnapType).toBe("none");
+		// Too soon after the first to count, but the page must not scroll either.
+		expect(wheel(row, 100, 1050)).toBe(true);
+		expect(h.settle()).toBeLessThan(90);
+		expect(row.scrollLeft).toBe(88 * (start + 1));
+		expect(row.style.scrollSnapType).toBe("");
+
+		swipe(row, 88 * (row.children.length - 1));
+		expect(wheel(row, 100, 2000)).toBe(false);
+		expect(wheel(row, -100, 3000)).toBe(true);
+	});
+
+	it("jumps without a spring or sweep when animations are off", () => {
+		const h = setup();
+		document.body.classList.add("no-animation");
+		try {
+			const { page } = h.open({ theme: h.themes[1] });
+			const row = page.querySelector(".theme-previews .carousel");
+			h.layout();
+			row.children[0].click();
+			row.dispatchEvent(new Event("scroll"));
+			expect(h.settle()).toBe(0);
+			expect(previewed(page)).toBe("Glass");
+			expect(h.sweeps).toHaveLength(0);
+			expect(page.querySelectorAll(".mock-screen")).toHaveLength(1);
+		} finally {
+			document.body.classList.remove("no-animation");
+		}
+	});
+
+	it("drops the theme shown before once the new one covers it", () => {
+		const h = setup();
+		const { page } = h.open({ theme: h.themes[1] });
+		swipe(page.querySelector(".theme-previews .carousel"), 0);
+		expect(page.querySelectorAll(".mock-screen")).toHaveLength(2);
+		h.sweeps.at(-1).onfinish();
+		expect(page.querySelectorAll(".mock-screen")).toHaveLength(1);
+	});
+
+	it("takes focus from the field the user was typing in", () => {
+		const h = setup();
+		const input = document.createElement("input");
+		document.body.append(input);
+		input.focus();
+		h.open();
+		expect(document.activeElement).not.toBe(input);
+		input.remove();
 	});
 
 	it("keeps its place while other pages cover and detach it", () => {

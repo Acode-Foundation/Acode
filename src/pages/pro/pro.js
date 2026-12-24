@@ -1,5 +1,6 @@
 import "./style.scss";
 import Page from "components/page";
+import dismissKeyboard from "dialogs/dismissKeyboard";
 import actionStack from "lib/actionStack";
 import { APP_ICONS } from "lib/appIcons";
 import config from "lib/config";
@@ -99,6 +100,8 @@ export default function ProPage({ theme } = {}) {
 			actionStack.remove(ACTION_ID);
 			resolve(config.HAS_PRO);
 		};
+		// The page can open by itself while the user is typing.
+		dismissKeyboard();
 		app.append($page);
 		void showPrice();
 	});

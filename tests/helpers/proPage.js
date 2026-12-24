@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import dismissKeyboard from "dialogs/dismissKeyboard";
 import tag from "html-tag-js";
 import { APP_ICONS } from "lib/appIcons";
 import { vi } from "vitest";
@@ -45,6 +46,13 @@ export default function setup({ external = false, isIOS = false } = {}) {
 	};
 	const restoreProPurchase = vi.fn(async () => {});
 	const playFeedback = vi.fn();
+	const frames = [];
+	const sweeps = [];
+	Element.prototype.animate = vi.fn(() => {
+		const sweep = {};
+		sweeps.push(sweep);
+		return sweep;
+	});
 	const resizeCallbacks = new Set();
 	class ResizeObserver {
 		constructor(callback) {
@@ -64,6 +72,10 @@ export default function setup({ external = false, isIOS = false } = {}) {
 		iap,
 		fetch,
 		app: document.body,
+		document,
+		performance: { now: () => 0 },
+		requestAnimationFrame: (callback) => frames.push(callback),
+		cancelAnimationFrame: () => frames.splice(0),
 		AbortController,
 		console: { warn: vi.fn() },
 	};
@@ -73,6 +85,7 @@ export default function setup({ external = false, isIOS = false } = {}) {
 			{
 				"./style.scss": {},
 				"components/page": createPage,
+				"dialogs/dismissKeyboard": dismissKeyboard,
 				"lib/actionStack": actionStack,
 				"lib/appIcons": { APP_ICONS },
 				"lib/config": config,
@@ -110,6 +123,13 @@ export default function setup({ external = false, isIOS = false } = {}) {
 		playFeedback,
 		unsubscribe,
 		resizeCallbacks,
+		sweeps,
+		/** Runs animation frames until none are left, at 60 per second. */
+		settle() {
+			let frame = 0;
+			while (frames.length && frame < 600) frames.shift()(++frame * 16);
+			return frame;
+		},
 		layout(width = 400) {
 			for (const row of document.querySelectorAll(".carousel")) {
 				Object.defineProperty(row, "clientWidth", {

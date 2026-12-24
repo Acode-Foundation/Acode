@@ -5,32 +5,10 @@ const MOCK_COLORS = {
 	"--mock-header-text": "primaryTextColor",
 	"--mock-body": "secondaryColor",
 	"--mock-text": "secondaryTextColor",
-	"--mock-link": "linkTextColor",
 	"--mock-active": "activeColor",
 	"--mock-button": "buttonBackgroundColor",
 	"--mock-button-text": "buttonTextColor",
 };
-
-/** Lines of code as [color, width in percent] */
-const MOCK_CODE = [
-	[
-		["active", 14],
-		["text", 20],
-		["link", 26],
-	],
-	[
-		["indent", 6],
-		["link", 18],
-		["text", 30],
-	],
-	[
-		["indent", 6],
-		["active", 12],
-		["text", 16],
-		["link", 12],
-	],
-	[["text", 8]],
-];
 
 /**
  * @param {object} options
@@ -39,25 +17,16 @@ const MOCK_CODE = [
  * @param {AbortSignal} options.signal Aborts when the page closes
  */
 export default function ThemePreview({ themes, selected, signal }) {
-	const $screen = <MockScreen />;
-	const $swatches = themes.map((theme) => (
-		<button
-			type="button"
-			className="theme-swatch"
-			aria-label={theme.name}
-			style={{ backgroundColor: theme.primaryColor }}
-		>
-			<span style={{ backgroundColor: theme.activeColor }}></span>
-		</button>
-	));
+	const $stage = <div className="mock-stage" aria-hidden="true"></div>;
+	const $tiles = themes.map((theme) => <ThemeTile theme={theme} />);
 	const index = themes.indexOf(selected);
 
 	return (
 		<div className="theme-previews">
-			{$screen}
+			{$stage}
 			<Carousel
-				items={$swatches}
-				size={52}
+				items={$tiles}
+				size={64}
 				selected={index < 0 ? Math.floor(themes.length / 2) : index}
 				signal={signal}
 				onSelect={select}
@@ -66,33 +35,73 @@ export default function ThemePreview({ themes, selected, signal }) {
 	);
 
 	function select(index) {
-		for (const [name, key] of Object.entries(MOCK_COLORS)) {
-			$screen.style.setProperty(name, themes[index][key]);
-		}
-		$swatches.forEach(($swatch, swatchIndex) => {
-			$swatch.setAttribute("aria-pressed", String(swatchIndex === index));
+		showTheme($stage, themes[index]);
+		$tiles.forEach(($tile, tileIndex) => {
+			$tile.setAttribute("aria-pressed", String(tileIndex === index));
 		});
 	}
 }
 
+/** Spreads the theme over the one shown before, from the tile in the middle. */
+function showTheme($stage, theme) {
+	const $screen = <MockScreen />;
+	paint($screen, theme);
+
+	if (
+		!$stage.childElementCount ||
+		document.body.classList.contains("no-animation")
+	) {
+		$stage.replaceChildren($screen);
+		return;
+	}
+
+	$stage.append($screen);
+	const sweep = $screen.animate(
+		[
+			{ clipPath: "circle(0% at 50% 100%)" },
+			{ clipPath: "circle(120% at 50% 100%)" },
+		],
+		{ duration: 450, easing: "ease-out" },
+	);
+	sweep.onfinish = () => {
+		while ($screen.previousSibling) $screen.previousSibling.remove();
+	};
+}
+
+function paint($element, theme) {
+	for (const [name, key] of Object.entries(MOCK_COLORS)) {
+		$element.style.setProperty(name, theme[key]);
+	}
+}
+
+/** The colors of the theme, split diagonally */
+function ThemeTile({ theme }) {
+	const $tile = (
+		<button type="button" className="theme-tile" aria-label={theme.name}>
+			<span className="tile-colors"></span>
+		</button>
+	);
+	paint($tile, theme);
+	return $tile;
+}
+
+/** The app's settings, which are colored by the app theme. The code is not. */
 function MockScreen() {
 	return (
-		<div className="mock-screen" aria-hidden="true">
+		<div className="mock-screen">
 			<div className="mock-header">
-				<span className="icon menu"></span>
-				<span className="mock-file">index.js</span>
-				<span className="icon play_arrow"></span>
-				<span className="icon more_vert"></span>
+				<span className="icon arrow_back"></span>
+				<span className="mock-title">{strings["app settings"]}</span>
+				<span className="icon search"></span>
 			</div>
-			<div className="mock-body">
-				{MOCK_CODE.map((line) => (
-					<div className="mock-line">
-						{line.map(([kind, width]) => (
-							<span className={kind} style={{ width: `${width}%` }}></span>
-						))}
-					</div>
-				))}
-				<span className="mock-button">{strings.save}</span>
+			<div className="mock-label">{strings["settings-category-interface"]}</div>
+			<div className="mock-row">
+				<span className="mock-text">{strings.fullscreen}</span>
+				<span className="mock-switch on"></span>
+			</div>
+			<div className="mock-row">
+				<span className="mock-text">{strings["vibrate on tap"]}</span>
+				<span className="mock-switch"></span>
 			</div>
 		</div>
 	);
