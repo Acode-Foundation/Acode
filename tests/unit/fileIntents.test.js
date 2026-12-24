@@ -9,9 +9,17 @@ function setup({ pluginHandled = [] } = {}) {
 	let restored = false,
 		pluginsReady = false;
 	const open = vi.fn(async () => {});
-	const select = vi.fn(async () => "close");
+	const confirm = vi.fn(async () => false);
+	const searchModePlugins = vi.fn(async () => {});
 	const exec = vi.fn();
 	const reportError = vi.fn();
+	const browser = vi.fn(async () => {});
+	const showPlugin = vi.fn();
+	const webLink = loadSourceModule(
+		"src/handlers/webLink.js",
+		{ "lib/customTab": browser, "pages/plugin": showPlugin },
+		{ URL },
+	);
 	const handler = loadSourceModule(
 		"src/handlers/intent.js",
 		{
@@ -37,8 +45,10 @@ function setup({ pluginHandled = [] } = {}) {
 				EXTERNAL_DOCUMENT_PATTERN: /\.(pdf|docx)$/i,
 			},
 			"lib/loadPlugins": { isInitialPluginLoadComplete: () => pluginsReady },
-			"dialogs/select": select,
+			"dialogs/confirm": confirm,
+			"lib/languageModeRecommendations": { searchModePlugins },
 			"utils/helpers": { error: reportError },
+			"./webLink": { __esModule: true, default: webLink.default },
 		},
 		{
 			document,
@@ -51,9 +61,12 @@ function setup({ pluginHandled = [] } = {}) {
 	return {
 		...handler,
 		open,
-		select,
+		confirm,
+		searchModePlugins,
 		exec,
 		reportError,
+		browser,
+		showPlugin,
 		ready(files = true, plugins = true) {
 			restored = files;
 			pluginsReady = plugins;
@@ -89,6 +102,59 @@ it("queues cold-start and in-startup batches until both files and plugins are re
 		persistInSession: false,
 		external: true,
 	});
+});
+
+it.each([
+	"http",
+	"https",
+])("opens %s plugin links without installing or treating them as files", async (scheme) => {
+	const f = setup();
+	f.ready();
+	await f.default({
+		action: "android.intent.action.VIEW",
+		data: `${scheme}://acode.app/plugin/acode.python`,
+		uris: [],
+	});
+	expect(f.showPlugin).toHaveBeenCalledExactlyOnceWith({
+		id: "acode.python",
+		install: false,
+	});
+	expect(f.browser).not.toHaveBeenCalled();
+	expect(f.open).not.toHaveBeenCalled();
+	expect(f.confirm).not.toHaveBeenCalled();
+});
+
+it.each([
+	"https://acode.app/login?redirect=%2Fplugin%2Facode.python",
+	"http://acode.app/",
+	"https://acode.app/plugin/acode.python?callback=app",
+	"https://acode.app/plugin/acode.python#reviews",
+	"https://acode.app/plugin/acode.python/comments",
+	"https://acode.app:8443/plugin/acode.python",
+	"https://user:secret@acode.app/plugin/acode.python",
+])("preserves website-only navigation for %s", async (url) => {
+	const f = setup();
+	f.ready();
+	await f.default({ action: "android.intent.action.VIEW", data: url });
+	expect(f.browser).toHaveBeenCalledExactlyOnceWith(url);
+	expect(f.showPlugin).not.toHaveBeenCalled();
+	expect(f.open).not.toHaveBeenCalled();
+	expect(f.confirm).not.toHaveBeenCalled();
+});
+
+it("reports browser failures without retrying as a file or re-opening the app", async () => {
+	const f = setup();
+	f.ready();
+	f.browser.mockRejectedValueOnce(new Error("No browser available"));
+	await expect(
+		f.default({
+			action: "android.intent.action.VIEW",
+			data: "https://acode.app/login",
+		}),
+	).rejects.toThrow("No browser available");
+	expect(f.browser).toHaveBeenCalledOnce();
+	expect(f.open).not.toHaveBeenCalled();
+	expect(f.confirm).not.toHaveBeenCalled();
 });
 
 it("serializes warm batches and deduplicates stream/ClipData URIs without losing order", async () => {
@@ -145,10 +211,10 @@ it("accepts legacy single streams and VIEW/EDIT data and leaves deep links on th
 	});
 	await f.default({ action: "android.intent.action.MAIN" });
 	expect(f.open).toHaveBeenCalledTimes(3);
-	expect(f.select).not.toHaveBeenCalled();
+	expect(f.confirm).not.toHaveBeenCalled();
 });
 
-it("continues after failures and offers Plugins once per batch, escaping provider names", async () => {
+it("continues after failures and offers a plugin search for the document once per batch, escaping provider names", async () => {
 	const f = setup();
 	f.ready();
 	vi.spyOn(console, "error").mockImplementation(() => {});
@@ -157,7 +223,7 @@ it("continues after failures and offers Plugins once per batch, escaping provide
 		filename: "<img src=x>.pdf",
 	});
 	f.open.mockRejectedValueOnce(new Error("Provider denied access"));
-	f.select.mockResolvedValueOnce("plugins");
+	f.confirm.mockResolvedValueOnce(true);
 	await f.send([
 		"content://docs/1",
 		"content://docs/2",
@@ -167,16 +233,60 @@ it("continues after failures and offers Plugins once per batch, escaping provide
 		"https://not-a-file.test",
 	]);
 	expect(f.open).toHaveBeenCalledTimes(3);
-	expect(f.select).toHaveBeenCalledOnce();
-	const items = f.select.mock.calls[0][1];
-	expect(items[0].text).toContain("&lt;img src=x&gt;.pdf");
-	expect(items[0].text).toContain("content://docs/2");
-	expect(items.map((item) => item.value)).toEqual([
-		undefined,
-		"plugins",
-		"close",
+	expect(f.confirm).toHaveBeenCalledOnce();
+	const [title, message, isHTML, options] = f.confirm.mock.calls[0];
+	expect(title).toBe(strings["unable to open file"]);
+	expect(message).toContain(strings["document plugin required"]);
+	expect(message).toContain("&lt;img src=x&gt;.pdf");
+	expect(message).toContain("content://docs/2");
+	expect(isHTML).toBe(true);
+	expect(options.confirmText).toBe(strings["search plugins"]);
+	expect(f.searchModePlugins).toHaveBeenCalledWith("pdf");
+	expect(f.exec).not.toHaveBeenCalled();
+});
+
+it.each([
+	["100% complete.PDF", "pdf"],
+	["notes?draft.docx", "docx"],
+])("searches plugins by the extension of %s without decoding it", async (filename, extension) => {
+	const f = setup();
+	f.ready();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	f.open.mockRejectedValueOnce({
+		code: "DOCUMENT_HANDLER_UNAVAILABLE",
+		filename,
+	});
+	f.confirm.mockResolvedValueOnce(true);
+	await f.send(["content://docs/1"]);
+	expect(f.searchModePlugins).toHaveBeenCalledWith(extension);
+	expect(f.reportError).not.toHaveBeenCalled();
+	expect(f.exec).not.toHaveBeenCalled();
+});
+
+it("reports files that need no plugin in an awaited OK-only dialog", async () => {
+	const f = setup();
+	f.ready();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	f.open.mockRejectedValueOnce(new Error("Provider denied access"));
+	let dismiss;
+	f.confirm.mockImplementationOnce(
+		() => new Promise((resolve) => (dismiss = resolve)),
+	);
+	const first = f.send(["content://docs/denied"]);
+	const queued = f.send(["content://docs/queued"]);
+	await vi.waitFor(() => expect(f.confirm).toHaveBeenCalledOnce());
+	const [, message, isHTML, options] = f.confirm.mock.calls[0];
+	expect(message).toContain(strings["shared files unavailable"]);
+	expect(isHTML).toBe(true);
+	expect(options.hideCancel).toBe(true);
+	expect(f.open).toHaveBeenCalledOnce();
+	dismiss(true);
+	await Promise.all([first, queued]);
+	expect(f.open.mock.calls.map(([uri]) => uri)).toEqual([
+		"content://docs/denied",
+		"content://docs/queued",
 	]);
-	expect(f.exec).toHaveBeenCalledWith("open", "plugins");
+	expect(f.searchModePlugins).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -190,10 +300,9 @@ it.each([
 		code: "DOCUMENT_HANDLER_UNAVAILABLE",
 		filename: "missing.docx",
 	});
-	f.select.mockImplementationOnce((_title, _items, options) => {
-		if (outcome === "reject") return Promise.reject(Error("Dialog failed"));
-		options.onCancel();
-		return new Promise(() => {});
+	f.confirm.mockImplementationOnce(async () => {
+		if (outcome === "reject") throw Error("Dialog failed");
+		return false;
 	});
 	await Promise.all([
 		f.send(["content://docs/missing"]),
@@ -206,6 +315,7 @@ it.each([
 		"content://docs/next",
 	]);
 	expect(f.reportError).toHaveBeenCalledTimes(outcome === "reject" ? 1 : 0);
+	expect(f.searchModePlugins).not.toHaveBeenCalled();
 	expect(f.exec).not.toHaveBeenCalled();
 });
 

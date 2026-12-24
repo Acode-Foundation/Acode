@@ -12,6 +12,7 @@ typedef size_t (*node_binary_read)(void *context, uint8_t *buffer, size_t capaci
 
 size_t node_runtime_args(const char *path, const char **args);
 size_t node_runtime_args_for(uint32_t v8_version, const char **args);
+void node_filter_options(char *options, const char **args, size_t count);
 uint32_t node_v8_version_scan(node_binary_read read, void *context, uint64_t size);
 
 #endif

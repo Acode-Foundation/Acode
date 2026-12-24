@@ -7,83 +7,130 @@ import { expect, test, vi } from "vitest";
 const require = createRequire(import.meta.url);
 const filename = path.resolve(import.meta.dirname, "../../dev/scripts/ios.js");
 const source = fs.readFileSync(filename, "utf8");
+const simulator = {
+	udid: "simulator",
+	name: "iPhone",
+	physical: false,
+	booted: false,
+};
+const phone = { udid: "phone", name: "iPhone", physical: true, booted: true };
 
-test.each([
-	{ args: [] },
-	{ args: ["--device"] },
-])("iOS run $args opens Xcode without requiring a booted simulator", ({
-	args,
-}) => {
-	const result = runScript(["run", ...args]);
+test("an explicit simulator target builds, boots, installs and launches", async () => {
+	const result = await runScript(["run", "--target=simulator", "--skip-web"]);
 	expect(result.process.exitCode).toBeUndefined();
-	expect(result.spawn.mock.calls.map(([command]) => command)).toEqual([
-		process.execPath,
-		"open",
-	]);
-	expect(result.spawn.mock.calls[1][1]).toEqual([
-		"-b",
-		"com.apple.dt.Xcode",
-		expect.stringMatching(/runner\.xcodeproj$/),
-	]);
-	expect(result.log.mock.calls.flat().join("\n")).toContain("Xcode");
-});
-
-test("iPhone development always prepares advertising metadata before opening Xcode", () => {
-	const result = runScript(["run", "--device", "--skip-web"]);
-	expect(result.process.exitCode).toBeUndefined();
-	expect(result.prepareAds).toHaveBeenCalledWith("Debug");
-	expect(result.spawn.mock.calls.map(([command]) => command)).toEqual(["open"]);
-	expect(result.log.mock.calls.flat().join("\n")).toContain("runner scheme");
-});
-
-test("preparing native files syncs package identity before opening Xcode", () => {
-	const result = runScript(["run", "--device", "--skip-web"]);
-	expect(result.process.exitCode).toBeUndefined();
-	expect(result.sync).toHaveBeenCalledOnce();
-});
-
-test("an explicit simulator target still builds, boots, installs and launches", () => {
-	const result = runScript(["run", "--target=simulator", "--skip-web"]);
-	expect(result.process.exitCode).toBeUndefined();
-	const calls = result.spawn.mock.calls;
-	expect(calls.find(([command]) => command === "xcodebuild")[1]).toContain(
-		"iphonesimulator",
+	expect(result.findDevice).toHaveBeenCalledWith("simulator");
+	expect(result.selectDevice).not.toHaveBeenCalled();
+	const xcodebuild = commandArgs(result, "xcodebuild");
+	expect(xcodebuild).toEqual(
+		expect.arrayContaining(["iphonesimulator", "id=simulator", "build"]),
 	);
-	expect(calls.some(([command]) => command === "open")).toBe(false);
-	expect(calls.map(([, args]) => args)).toContainEqual([
-		"simctl",
-		"boot",
-		"simulator",
-	]);
-	expect(calls.map(([, args]) => args)).toContainEqual([
+	const calls = result.spawn.mock.calls.map(([, args]) => args);
+	expect(calls).toContainEqual(["simctl", "boot", "simulator"]);
+	expect(calls).toContainEqual([
 		"simctl",
 		"install",
 		"simulator",
 		expect.stringMatching(/Debug-iphonesimulator\/runner\.app$/),
 	]);
-	expect(calls.map(([, args]) => args)).toContainEqual([
-		"simctl",
-		"launch",
-		"simulator",
-		"app.acode",
-	]);
+	expect(calls).toContainEqual(["simctl", "launch", "simulator", "app.acode"]);
 });
 
-test("a device build remains unsigned until the user runs it through Xcode", () => {
-	const result = runScript(["--device", "--skip-web"]);
+test.each([
+	["DeviceHub on Xcode 27", ["Simulator"], 0],
+	["no simulator window", ["Simulator", "DeviceHub"], 1],
+])("a simulator launch continues with %s", async (_, missingApps, warnings) => {
+	const result = await runScript(["run", "--target=simulator", "--skip-web"], {
+		missingApps,
+	});
 	expect(result.process.exitCode).toBeUndefined();
-	expect(result.spawn).toHaveBeenCalledOnce();
-	expect(result.spawn.mock.calls[0][0]).toBe("xcodebuild");
-	expect(result.spawn.mock.calls[0][1]).toEqual(
-		expect.arrayContaining(["iphoneos", "CODE_SIGNING_ALLOWED=NO"]),
+	const calls = result.spawn.mock.calls.map(([, args]) => args);
+	expect(calls).toContainEqual([
+		"-a",
+		"DeviceHub",
+		"--args",
+		"-CurrentDeviceUDID",
+		"simulator",
+	]);
+	expect(calls).toContainEqual(["simctl", "launch", "simulator", "app.acode"]);
+	expect(result.warn).toHaveBeenCalledTimes(warnings);
+});
+
+test("run without a target asks which device to use and installs on an iPhone", async () => {
+	const result = await runScript(["run", "--skip-web"], { device: phone });
+	expect(result.process.exitCode).toBeUndefined();
+	expect(result.selectDevice).toHaveBeenCalledOnce();
+	expect(commandArgs(result, "xcodebuild")).toEqual(
+		expect.arrayContaining([
+			"iphoneos",
+			"id=phone",
+			"-allowProvisioningUpdates",
+			"-allowProvisioningDeviceRegistration",
+		]),
+	);
+	const calls = result.spawn.mock.calls.map(([, args]) => args);
+	expect(calls).toContainEqual([
+		"devicectl",
+		"device",
+		"install",
+		"app",
+		"--device",
+		"phone",
+		expect.stringMatching(/Debug-iphoneos\/runner\.app$/),
+	]);
+	expect(calls).toContainEqual(
+		expect.arrayContaining(["process", "launch", "phone", "app.acode"]),
 	);
 });
 
-test("a simulator selector cannot silently override physical-device mode", () => {
-	const result = runScript(["run", "--device", "--target=phone", "--skip-web"]);
+test("an iPhone build requires a development team", async () => {
+	const result = await runScript(["run", "--skip-web"], {
+		device: phone,
+		config: "DEVELOPMENT_TEAM =\n",
+	});
 	expect(result.process.exitCode).toBe(1);
 	expect(result.spawn).not.toHaveBeenCalled();
-	expect(result.error.mock.calls.flat().join("\n")).toMatch(/select.*Xcode/i);
+	expect(result.error.mock.calls.flat().join("\n")).toContain(
+		"DEVELOPMENT_TEAM",
+	);
+});
+
+test("running prepares package identity, advertising and terminal files", async () => {
+	const result = await runScript(["run", "--target=simulator", "--skip-web"]);
+	expect(result.sync).toHaveBeenCalledOnce();
+	expect(result.prepareAds).toHaveBeenCalledWith("Debug");
+	expect(result.prepareWebTerminal).toHaveBeenCalledOnce();
+});
+
+test("a build without run creates a signed archive", async () => {
+	const result = await runScript(["--skip-web"]);
+	expect(result.process.exitCode).toBeUndefined();
+	expect(result.findDevice).not.toHaveBeenCalled();
+	expect(result.selectDevice).not.toHaveBeenCalled();
+	const args = commandArgs(result, "xcodebuild");
+	expect(args.at(-1)).toBe("archive");
+	expect(args).toEqual(
+		expect.arrayContaining([
+			"generic/platform=iOS",
+			"-allowProvisioningUpdates",
+			expect.stringMatching(
+				/Xcode\/Archives\/\d{4}-\d{2}-\d{2}\/Acode-1\.0\.0-1-debug-\d{6}\.xcarchive$/,
+			),
+		]),
+	);
+	expect(result.rmSync).not.toHaveBeenCalled();
+	expect(result.spawn.mock.calls.at(-1)).toEqual([
+		"open",
+		["-b", "com.apple.dt.Xcode", args[args.indexOf("-archivePath") + 1]],
+		expect.anything(),
+	]);
+});
+
+test("tests reject a physical device", async () => {
+	const result = await runScript(["test", "--target=phone", "--skip-web"], {
+		device: phone,
+	});
+	expect(result.process.exitCode).toBe(1);
+	expect(result.spawn).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -92,36 +139,42 @@ test.each([
 		"-skip-testing:runnerTests/AlpineSignalTests",
 		"-skip-testing:runnerTests/InAppRunnerTests",
 	],
-])("iOS tests forward only explicit exclusions: %j", (...filters) => {
-	const result = runScript([
+])("iOS tests forward only explicit exclusions: %j", async (...filters) => {
+	const result = await runScript([
 		"test",
 		"--target=simulator",
 		"--skip-web",
 		...filters,
 	]);
 	expect(result.process.exitCode).toBeUndefined();
-	const args = result.spawn.mock.calls.find(
-		([command]) => command === "xcodebuild",
-	)[1];
+	const args = commandArgs(result, "xcodebuild");
 	expect(args.at(-1)).toBe("test");
 	expect(args.filter((arg) => arg.startsWith("-skip-testing:"))).toEqual(
 		filters,
 	);
 });
 
-function runScript(args) {
-	const spawn = vi.fn(() => ({ status: 0, stdout: "", stderr: "" }));
-	spawn.mockImplementation((command, args) => ({
-		status: 0,
-		stdout:
-			command === "xcrun" && args[1] === "list"
-				? JSON.stringify({
-						devices: { iOS: [{ udid: "simulator", state: "Shutdown" }] },
-					})
-				: "",
+function commandArgs(result, name) {
+	return result.spawn.mock.calls.find(([command]) => command === name)[1];
+}
+
+async function runScript(
+	args,
+	{
+		device = simulator,
+		config = "DEVELOPMENT_TEAM = TEAM123\n",
+		missingApps = [],
+	} = {},
+) {
+	const spawn = vi.fn((command, args) => ({
+		status: command === "open" && missingApps.includes(args[1]) ? 1 : 0,
+		stdout: "",
 		stderr: "",
 	}));
+	const findDevice = vi.fn(() => device);
+	const selectDevice = vi.fn(async () => device);
 	const prepareAds = vi.fn();
+	const prepareWebTerminal = vi.fn();
 	const sync = vi.fn();
 	const module = { exports: {} };
 	const scriptProcess = {
@@ -130,30 +183,56 @@ function runScript(args) {
 		platform: "darwin",
 		env: {},
 	};
+	const scriptFs = {
+		existsSync: () => true,
+		readFileSync: () => config,
+		rmSync: vi.fn(),
+	};
 	const scriptRequire = (name) => {
 		if (name === "node:child_process") return { spawnSync: spawn };
+		if (name === "node:fs") return scriptFs;
 		if (name === "../config")
 			return {
 				getAppConfig: () => ({ variant: "free", targetId: "app.acode" }),
+				getRequestedMode: () => "dev",
 			};
 		if (name === "../sync") return { sync };
+		if (name === "./iosDevices") return { findDevice, selectDevice };
 		if (name === "./iosAds") return { prepareAds };
+		if (name === "../../platforms/ios/WebTerminal/prepare.cjs")
+			return { prepareWebTerminal };
+		if (name === "../../package.json")
+			return { version: "1.0.0", versionCode: 1 };
 		return require(name);
 	};
 	scriptRequire.main = module;
 	scriptRequire.resolve = require.resolve;
 	const log = vi.fn();
 	const error = vi.fn();
+	const warn = vi.fn();
 	vm.runInNewContext(
 		source,
 		{
 			require: scriptRequire,
 			module,
 			process: scriptProcess,
-			console: { log, error },
+			console: { log, error, warn },
 			__dirname: path.dirname(filename),
 		},
 		{ filename },
 	);
-	return { spawn, prepareAds, sync, process: scriptProcess, log, error };
+	await new Promise((resolve) => setImmediate(resolve));
+	return {
+		spawn,
+		rmSync: scriptFs.rmSync,
+		findDevice,
+		selectDevice,
+		prepareAds,
+		prepareWebTerminal,
+		sync,
+		process: scriptProcess,
+		log,
+		error,
+		warn,
+	};
 }

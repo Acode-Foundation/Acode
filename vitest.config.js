@@ -26,6 +26,7 @@ export default defineConfig({
 		// inside the WebView (launched from the app commands) and depends on
 		// Bridge/editorManager globals, so it must never be collected here.
 		include: ["tests/**/*.test.{js,ts}"],
+		setupFiles: ["tests/setup.js"],
 		exclude: [
 			...configDefaults.exclude,
 			"src/test/**",

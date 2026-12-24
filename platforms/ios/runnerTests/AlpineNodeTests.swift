@@ -99,6 +99,12 @@ final class AlpineNodeTests: BridgeTestCase {
                 assert.equal(message, 'object:42');
                 await worker.terminate();
                 console.log('WORKER_PASS');
+                // Next.js passes the parent's V8 flags to its child this way.
+                const child = require('node:child_process').execFileSync(process.execPath, ['-p', 'typeof WebAssembly'], {
+                    env: {...process.env, NODE_OPTIONS: process.execArgv.join(' ')},
+                    encoding: 'utf8',
+                });
+                assert.equal(child.trim(), 'object');
                 const server = http.createServer((req, res) => res.end('loopback π'));
                 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
                 try {

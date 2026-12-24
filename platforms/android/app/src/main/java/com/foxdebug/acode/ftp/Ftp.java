@@ -18,9 +18,9 @@ import java.util.HashMap;
 import org.apache.commons.net.ftp.*;
 import org.apache.commons.net.ftp.parser.ParserInitializationException;
 
-import com.foxdebug.acode.Acode;
 import com.foxdebug.acode.runtime.BridgeContext;
 import com.foxdebug.acode.runtime.Callback;
+import com.foxdebug.acode.runtime.RuntimeBaseApplication;
 import com.foxdebug.acode.runtime.Service;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -75,8 +75,7 @@ public class Ftp extends Service {
     Callback callback,
     boolean isRetry
   ) {
-    Acode.getInstance()
-      .getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -195,8 +194,7 @@ public class Ftp extends Service {
   }
 
   public void listDirectory(JSONArray args, Callback callback) {
-    Acode.getInstance()
-      .getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -309,7 +307,7 @@ public class Ftp extends Service {
 
   public void exists(JSONArray args, Callback callback) {
     
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -358,7 +356,7 @@ public class Ftp extends Service {
   }
 
   public void sendNoOp(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -380,7 +378,7 @@ public class Ftp extends Service {
   }
 
   public void deleteFile(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -419,7 +417,7 @@ public class Ftp extends Service {
   }
 
   public void deleteDirectory(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -461,7 +459,7 @@ public class Ftp extends Service {
   }
 
   public void rename(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -547,7 +545,7 @@ public class Ftp extends Service {
   }
 
   public void downloadFile(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -633,7 +631,7 @@ public class Ftp extends Service {
   }
 
   public void uploadFile(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -710,7 +708,7 @@ public class Ftp extends Service {
   }
 
   public void getKeepAlive(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -738,7 +736,7 @@ public class Ftp extends Service {
   }
 
   public void execCommand(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -776,7 +774,7 @@ public class Ftp extends Service {
   }
 
   public void isConnected(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -806,7 +804,7 @@ public class Ftp extends Service {
   }
 
   public void disconnect(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -829,7 +827,7 @@ public class Ftp extends Service {
   }
 
   public void createDirectory(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -866,7 +864,7 @@ public class Ftp extends Service {
   }
 
   public void changeDirectory(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -906,7 +904,7 @@ public class Ftp extends Service {
     JSONArray args,
     Callback callback
   ) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -937,7 +935,7 @@ public class Ftp extends Service {
   }
 
   public void getWorkingDirectory(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {
@@ -968,7 +966,7 @@ public class Ftp extends Service {
   }
 
   public void getStat(JSONArray args, Callback callback) {
-    Acode.getInstance().getThreadPool()
+    RuntimeBaseApplication.getThreadPool()
       .execute(
         new Runnable() {
           public void run() {

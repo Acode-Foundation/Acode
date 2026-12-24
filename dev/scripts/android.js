@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { getAppConfig } = require("../config");
+const { getAppConfig, getRequestedMode } = require("../config");
 const { sync } = require("../sync");
 const root = path.resolve(__dirname, "../..");
 
@@ -30,7 +30,7 @@ function parseOptions(args) {
 	}
 	return {
 		...getAppConfig("android"),
-		mode: args.some((arg) => ["p", "prod"].includes(arg)) ? "p" : "d",
+		mode: getRequestedMode(args) === "prod" ? "p" : "d",
 		channel: args.includes("fdroid") ? "fdroid" : "store",
 		bundle: args.includes("bundle"),
 		skipWeb: args.includes("--skip-web"),

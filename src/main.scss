@@ -6,6 +6,7 @@
 @use "./styles/markdown.scss";
 @use "./styles/codemirror.scss";
 @use "./styles/notification.scss";
+@use "./styles/safeArea.scss";
 
 :root {
   --scrollbar-width: 4px;
@@ -845,8 +846,8 @@ input[type="search"]::-webkit-search-results-decoration {
 .tab-page-content {
   position: absolute;
   top: 0;
-  left: 0;
-  right: 0;
+  left: var(--safe-area-left);
+  right: var(--safe-area-right);
   bottom: 0;
   overflow: auto;
 }

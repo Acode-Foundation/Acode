@@ -69,6 +69,7 @@ export default function formatterSettings(languageName) {
 		notePosition: "top",
 	});
 	page.show(languageName);
+	return page;
 
 	function callback(key, value) {
 		if (value === null) {

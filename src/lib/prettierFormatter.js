@@ -100,6 +100,7 @@ export async function formatActiveFileWithPrettier() {
 		});
 
 		if (formatted === source) return true;
+		if (editor.state.doc !== doc) return false;
 
 		editor.dispatch({
 			changes: {

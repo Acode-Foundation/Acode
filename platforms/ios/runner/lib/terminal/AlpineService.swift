@@ -12,13 +12,25 @@ final class AlpineService: BaseService {
                 case "isAxsRunning":
                     try runtime.shareFiles()
                     callback.success(TerminalServer.shared.isRunning)
+                case "getRestorableSessionIds":
+                    guard let ids = args.first as? [String] else { callback.error("Invalid terminal sessions"); return }
+                    try runtime.shareFiles()
+                    callback.success(TerminalServer.shared.restorableSessionIDs(ids))
+                case "terminateSession":
+                    guard let id = args.first as? String, let pid = Int32(id), pid > 0 else {
+                        callback.error("Invalid terminal session")
+                        return
+                    }
+                    TerminalServer.shared.terminateSession(pid)
+                    callback.success()
                 case "install": try install(callback)
                 case "backup", "restore", "uninstall", "clearBackup": try AlpineMaintenance.perform(action, callback: callback)
                 case "startAxs":
                     try runtime.shareFiles()
                     let failsafe = args[safe: 0] as? Bool == true
                     let start = {
-                        TerminalServer.shared.start(shell: failsafe ? "exec sh" : "exec bash --rcfile /initrc -i") { error in
+                        TerminalServer.shared.start(shell: failsafe ? "exec sh" : "exec bash --rcfile /acode-assets/initrc -i",
+                                                    accelerated: !failsafe) { error in
                             if let error { callback.error(error.localizedDescription) } else { callback.success() }
                         }
                     }

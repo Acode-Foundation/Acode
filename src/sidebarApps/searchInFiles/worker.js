@@ -134,17 +134,16 @@ async function searchInFile({ file, content, search }) {
 		});
 		self.postMessage({ action: "processing" });
 	}
-	let cursor = 0;
 	let row = 0;
-	let column = 0;
+	let lineStart = 0;
+	let lineEnd = content.indexOf("\n");
 	function positionAt(offset) {
-		while (cursor < offset) {
-			if (content[cursor++] === "\n") {
-				row++;
-				column = 0;
-			} else column++;
+		while (lineEnd !== -1 && lineEnd < offset) {
+			row++;
+			lineStart = lineEnd + 1;
+			lineEnd = content.indexOf("\n", lineStart);
 		}
-		return { row, column };
+		return { row, column: offset - lineStart };
 	}
 	search.lastIndex = 0;
 	let match;
@@ -255,13 +254,8 @@ function done(ratio, mode) {
  * @param {string} arg.include - The inclusion patterns separated by commas.
  */
 function Skip({ exclude, include }) {
-	const userExcludes = (exclude ? exclude.split(",") : [])
-		.map((p) => p.trim())
-		.filter(Boolean);
-	const excludeFiles = userExcludes;
-	const includeFiles = (include ? include.split(",") : ["**"]).map((p) =>
-		p.trim(),
-	);
+	const isExcluded = compilePatterns(exclude);
+	const isIncluded = compilePatterns(include || "**");
 
 	/**
 	 * Tests whether a file should be skipped based on exclusion and inclusion patterns.
@@ -273,14 +267,30 @@ function Skip({ exclude, include }) {
 	function test(file) {
 		if (!file.path) return false;
 		if (isBinaryFile(file)) return true;
-		const match = (pattern) =>
-			picomatch.isMatch(file.path, pattern, { matchBase: true });
-		return excludeFiles.some(match) || !includeFiles.some(match);
+		return isExcluded(file.path) || !isIncluded(file.path);
 	}
 
 	return {
 		test,
 	};
+}
+
+/**
+ * Match like native search: patterns with a slash apply to the whole path,
+ * others to the file name, and hidden files are not special.
+ *
+ * @param {string} [patterns] - Glob patterns separated by commas.
+ * @returns {(path: string) => boolean}
+ */
+function compilePatterns(patterns) {
+	const matchers = (patterns || "")
+		.split(",")
+		.map((pattern) => pattern.trim())
+		.filter(Boolean)
+		.map((pattern) =>
+			picomatch(pattern, { dot: true, matchBase: !pattern.includes("/") }),
+		);
+	return (path) => matchers.some((matches) => matches(path));
 }
 
 /**

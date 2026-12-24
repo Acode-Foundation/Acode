@@ -11,6 +11,7 @@ import confirm from "dialogs/confirm";
 import EditorFile from "lib/editorFile";
 import openFile from "lib/openFile";
 import openFolder from "lib/openFolder";
+import platform from "lib/platform";
 import appSettings from "lib/settings";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
@@ -143,23 +144,28 @@ class TerminalManager {
 	async getPersistedSessions() {
 		try {
 			const { sessions, changed } = this.readPersistedSessions();
-			if (!sessions.length) {
-				if (changed) {
-					this.savePersistedSessions([]);
+			if (sessions.length && platform.isIOS) {
+				// A detached shell may have an exit frame waiting for its saved tab.
+				const checked = new Set(sessions.map(({ pid }) => pid));
+				const restorable = new Set(
+					await Terminal.getRestorableSessionIds([...checked]),
+				);
+				// Only prune IDs checked above. Tabs may change during the native call.
+				const current = this.readPersistedSessions();
+				const kept = current.sessions.filter(
+					({ pid }) => !checked.has(pid) || restorable.has(pid),
+				);
+				if (current.changed || kept.length !== current.sessions.length) {
+					this.savePersistedSessions(kept);
 				}
-				return [];
+				return kept.filter(({ pid }) => checked.has(pid));
 			}
 
-			if (!(await Terminal.isAxsRunning())) {
-				// Once the backend is gone, previously persisted PIDs are invalid.
+			if (sessions.length && !(await Terminal.isAxsRunning())) {
 				this.savePersistedSessions([]);
 				return [];
 			}
-
-			if (changed) {
-				this.savePersistedSessions(sessions);
-			}
-
+			if (changed) this.savePersistedSessions(sessions);
 			return sessions;
 		} catch (error) {
 			console.error("Failed to read persisted terminal sessions:", error);
@@ -339,8 +345,15 @@ class TerminalManager {
 						// Mount terminal component
 						terminalComponent.mount(terminalContainer);
 
-						// Connect to session if in server mode
-						if (terminalComponent.serverMode) {
+						if (
+							isReconnecting &&
+							terminalComponent.usesNativeSession &&
+							terminalOptions.pid
+						) {
+							// A failed first attach must not dispose a surviving shell.
+							terminalComponent.pid = terminalOptions.pid;
+							void terminalComponent.reconnectToSession();
+						} else if (terminalComponent.serverMode) {
 							await terminalComponent.connectToSession(terminalOptions.pid);
 						} else {
 							// For local mode, just write a welcome message

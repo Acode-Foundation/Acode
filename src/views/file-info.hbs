@@ -34,7 +34,7 @@
     <div class="path-section">
       <div class="info-item">
         <span class="info-label">{{lang.path}}</span>
-        <span class="info-value path-value" action="copy">{{showUri}}</span>
+        <span class="info-value path-value"{{#canCopyUri}} action="copy"{{/canCopyUri}}>{{showUri}}</span>
       </div>
     </div>
 </div>

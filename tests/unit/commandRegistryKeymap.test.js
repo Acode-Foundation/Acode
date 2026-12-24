@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
-async function loadRegistry() {
+async function loadRegistry(overrides = {}) {
 	const keyBindingUtils = await import("cm/keyBindingUtils");
 	const stubs = Object.fromEntries(
 		[
@@ -9,6 +9,7 @@ async function loadRegistry() {
 			"@codemirror/commands",
 			"@codemirror/language",
 			"@codemirror/lint",
+			"@codemirror/search",
 			"cm/editorReadOnly",
 			"cm/foldAwareLineCommands",
 			"cm/foldingCommands",
@@ -44,6 +45,7 @@ async function loadRegistry() {
 				APP_KEY_BINDING_NAMES: new Set(),
 				CODEMIRROR_COMMAND_NAMES: new Set(),
 			},
+			...overrides,
 		},
 		{ editorManager: {} },
 	);
@@ -119,4 +121,73 @@ it("reports a shortcut conflict with the earlier registered command", async () =
 			shadowedBy: "pluginOwner",
 		},
 	]);
+});
+
+it("runs selectMoreAfter and findAll with CodeMirror's occurrence selection", async () => {
+	const state = await import("@codemirror/state");
+	const { EditorState, EditorSelection } = state;
+	const registry = await loadRegistry({
+		"@codemirror/search": await import("@codemirror/search"),
+		"@codemirror/state": state,
+	});
+	const createView = (selection = EditorSelection.single(0, 3)) => {
+		const view = {
+			state: EditorState.create({
+				doc: "foo bar foo baz foo",
+				selection,
+				extensions: EditorState.allowMultipleSelections.of(true),
+			}),
+			dispatch(transaction) {
+				view.state = (
+					transaction.state ? transaction : view.state.update(transaction)
+				).state;
+			},
+		};
+		return view;
+	};
+	const ranges = (view) =>
+		view.state.selection.ranges.map(({ from, to }) => [from, to]);
+
+	const next = createView();
+	expect(registry.executeCommand("selectMoreAfter", next)).toBe(true);
+	expect(ranges(next)).toEqual([
+		[0, 3],
+		[8, 11],
+	]);
+
+	const everyFoo = [
+		[0, 3],
+		[8, 11],
+		[16, 19],
+	];
+	const all = createView();
+	expect(registry.executeCommand("findAll", all)).toBe(true);
+	expect(ranges(all)).toEqual(everyFoo);
+
+	const fromCursor = createView(EditorSelection.single(9));
+	expect(registry.executeCommand("findAll", fromCursor)).toBe(true);
+	expect(ranges(fromCursor)).toEqual(everyFoo);
+
+	expect(registry.executeCommand("findAll", next)).toBe(true);
+	expect(ranges(next)).toEqual(everyFoo);
+});
+
+it("leaves the selection alone when findAll has no word to search", async () => {
+	const state = await import("@codemirror/state");
+	const { EditorState, EditorSelection } = state;
+	const registry = await loadRegistry({
+		"@codemirror/search": await import("@codemirror/search"),
+		"@codemirror/state": state,
+	});
+	const dispatch = vi.fn();
+	const view = {
+		state: EditorState.create({
+			doc: "foo   foo",
+			selection: EditorSelection.single(5),
+		}),
+		dispatch,
+	};
+
+	expect(registry.executeCommand("findAll", view)).toBe(false);
+	expect(dispatch).not.toHaveBeenCalled();
 });

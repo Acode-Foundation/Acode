@@ -353,6 +353,20 @@ const APP_BINDING_CONFIG = [
 		editorOnly: true,
 	},
 	{
+		name: "selectMoreAfter",
+		description: "Select next occurrence",
+		key: null,
+		readOnly: true,
+		editorOnly: true,
+	},
+	{
+		name: "findAll",
+		description: "Select all occurrences",
+		key: null,
+		readOnly: true,
+		editorOnly: true,
+	},
+	{
 		name: "openLogFile",
 		description: "Open log file",
 		key: null,
@@ -402,6 +416,13 @@ const APP_BINDING_CONFIG = [
 		description: "Change editor theme",
 		key: null,
 		action: "change-editor-theme",
+		readOnly: true,
+	},
+	{
+		name: "reloadSettings",
+		description: "Reload settings",
+		key: null,
+		action: "reload-settings",
 		readOnly: true,
 	},
 	{

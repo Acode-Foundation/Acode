@@ -53,6 +53,11 @@
 	}
 }
 
+.settings-section-card>.list-item.disabled {
+	opacity: 0.5;
+	pointer-events: none;
+}
+
 wc-page.main-settings-page {
 	background: var(--secondary-color);
 	@include settings-page-shell(".main-settings-list");
@@ -417,6 +422,11 @@ wc-page.detail-settings-page {
 	.detail-settings-list>.list-item,
 	.settings-section-card>.list-item {
 		display: flex;
+
+		&[hidden] {
+			display: none;
+		}
+
 		width: 100%;
 		margin: 0;
 		padding: 0.75rem 1rem;

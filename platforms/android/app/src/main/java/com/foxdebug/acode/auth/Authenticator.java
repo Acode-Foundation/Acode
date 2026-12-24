@@ -76,6 +76,9 @@ public class Authenticator extends Service {
                 host.getActivity().runOnUiThread(() -> clearTokenCookie());
                 if (callbackContext != null) callbackContext.success();
                 return true;
+            case "isLoggedIn":
+                callbackContext.success(!prefManager.getString(KEY_TOKEN, "").isEmpty());
+                return true;
             case "saveToken":
                 String token = args.getString(0);
                 Log.d(TAG, "Saving new token...");

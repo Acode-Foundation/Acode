@@ -91,6 +91,64 @@ test("command execution bypasses Alpine package setup", () => {
 	expect(result.configured).toBe(false);
 });
 
+test("iOS optimizes only the stock Bash prompt and preserves shortened paths", () => {
+	const initrc = readFileSync(
+		new URL("../../platforms/ios/Alpine/initrc", import.meta.url),
+		"utf8",
+	)
+		.replace("source /initrc", "")
+		.replace("/initrc", "/dev/stdin");
+	const helper = source.match(/^_shorten_path\(\) \{[\s\S]*?^\}/m)[0];
+	const command = source.match(/^PROMPT_COMMAND=.*/m)[0];
+	const prompt = source.match(/echo '(PS1=.*)' >> "\$ALPINE_ROOT\/initrc"/)[1];
+	const result = spawnSync(
+		"/bin/bash",
+		[
+			"-ec",
+			`
+load_prompt() {
+${initrc}
+}
+source /dev/stdin <<'BASH'
+${helper}
+BASH
+${command}
+${prompt}
+PROMPT_COMMAND+=("custom_hook")
+load_prompt
+[[ \${PROMPT_COMMAND[1]} == custom_hook ]]
+unset PROMPT_COMMAND
+${command}
+load_prompt
+[[ $PS1 != *'$('* ]]
+false || "$PROMPT_COMMAND"
+[[ $acodePromptColor == $'\x1b[31m' ]]
+for PWD in / /public '/public/my project/src/main file'; do
+    true
+    "$PROMPT_COMMAND"
+    [[ -z $acodePromptColor ]]
+    echo "$acodePromptPath"
+done
+unset -f acode_prompt
+${command}
+PS1=custom
+load_prompt
+echo "$PS1"
+PROMPT_COMMAND=custom
+${prompt}
+load_prompt
+echo "$PROMPT_COMMAND"
+${command}
+_shorten_path() { echo custom; }
+load_prompt
+[[ $PROMPT_COMMAND == *'_shorten_path'* ]]`,
+		],
+		{ encoding: "utf8", env: { HOME: "/public" } },
+	);
+	expect(result.status, result.stderr).toBe(0);
+	expect(result.stdout).toBe("/\n~\n~/m/s/main file\ncustom\ncustom\n");
+});
+
 test("iOS npm defaults also reach existing installations during preparation", () => {
 	const result = runSetup({ flag: "--prepare", installed: iosPackages });
 	expect(result.status).toBe(0);

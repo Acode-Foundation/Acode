@@ -13,6 +13,7 @@ final class PreviewViewController: UIViewController {
     let progress = UIActivityIndicatorView(style: .medium)
     let menuButton = UIButton(type: .system)
     var consoleVisible = false
+    var swipeNavigatesBack = false
     var consoleAvailable = false
     var disableCache = false
     var showTools = true
@@ -32,6 +33,7 @@ final class PreviewViewController: UIViewController {
     private(set) var isClosed = false
     private var observations: [NSKeyValueObservation] = []
     private var contextMenu: WebContextMenu?
+    private var touchEnd: WebTouchEnd?
     private var contentBottom: NSLayoutConstraint?
     private var contentFollowsKeyboard = true
 
@@ -46,7 +48,10 @@ final class PreviewViewController: UIViewController {
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
         contextMenu = WebContextMenu(webView: webView)
-        modalPresentationStyle = .fullScreen
+        touchEnd = WebTouchEnd(webView: webView)
+        // Over full screen keeps the app visible behind a swipe back.
+        modalPresentationStyle = .overFullScreen
+        modalPresentationCapturesStatusBarAppearance = true
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -92,6 +97,7 @@ final class PreviewViewController: UIViewController {
             },
         ]
         updateMenu()
+        installSwipeBack()
         load(initialURL)
     }
 
@@ -144,13 +150,15 @@ final class PreviewViewController: UIViewController {
         }
     }
 
-    @objc func close() {
+    @objc func close() { dismissPreview(animated: true) }
+
+    func dismissPreview(animated: Bool) {
         isClosed = true
         pendingDialog?(); pendingDialog = nil
         let dialog = activeDialog; activeDialog = nil
         webView.stopLoading()
         let completion = onClose; onClose = nil
-        if let presenter = presentingViewController { presenter.dismiss(animated: true) { completion?() } }
+        if let presenter = presentingViewController { presenter.dismiss(animated: animated) { completion?() } }
         else if let dialog, dialog.presentingViewController != nil { dialog.dismiss(animated: false) { completion?() } }
         else { completion?() }
     }

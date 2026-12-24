@@ -4,6 +4,7 @@ import com.foxdebug.acode.auth.Authenticator
 import com.foxdebug.acode.browser.Plugin
 import com.foxdebug.acode.buildinfo.BuildInfo
 import com.foxdebug.acode.crashhandler.CrashHandler
+import com.foxdebug.acode.cursor.CursorController
 import com.foxdebug.acode.customtabs.CustomTabsPlugin
 import com.foxdebug.acode.device.Device
 import com.foxdebug.acode.file.FileUtils
@@ -28,6 +29,7 @@ object ServiceRegistry {
         ServiceDefinition(ServiceName.NATIVE_HTTP) { NativeHttpPlugin() },
         ServiceDefinition(ServiceName.BUILD_INFO) { BuildInfo() },
         ServiceDefinition(ServiceName.CRASH_HANDLER, loadOnStart = true) { CrashHandler() },
+        ServiceDefinition(ServiceName.CURSOR_CONTROLLER) { CursorController() },
         ServiceDefinition(ServiceName.CUSTOM_TABS) { CustomTabsPlugin() },
         ServiceDefinition(ServiceName.DEVICE) { Device() },
         ServiceDefinition(ServiceName.FILE, loadOnStart = true) { FileUtils() },

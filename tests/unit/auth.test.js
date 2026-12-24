@@ -4,6 +4,7 @@ let auth;
 let loginEvents;
 let exec;
 let request;
+let hasToken;
 
 beforeEach(async () => {
 	vi.resetModules();
@@ -23,7 +24,13 @@ beforeEach(async () => {
 	});
 	exec = vi.fn();
 	request = vi.fn();
-	vi.stubGlobal("Bridge", { exec });
+	hasToken = true;
+	vi.stubGlobal("Bridge", {
+		exec(resolve, reject, service, action, args) {
+			if (action === "isLoggedIn") return resolve(hasToken);
+			return exec(resolve, reject, service, action, args);
+		},
+	});
 	vi.stubGlobal("fetch", request);
 	({ default: auth, loginEvents } = await import("../../src/lib/auth"));
 });
@@ -159,4 +166,25 @@ test("closing account settings offline skips refresh without reporting a signed-
 	const pending = auth.openAccount();
 	exec.mock.calls[0][0]();
 	await expect(pending).resolves.toBeUndefined();
+});
+
+test("skips the account request when no sign-in token is stored", async () => {
+	hasToken = false;
+	localStorage.setItem("cached-logged-in-user", JSON.stringify({ id: 7 }));
+	await expect(auth.getLoggedInUser()).resolves.toBeNull();
+	await expect(auth.getLoggedInUser(true)).resolves.toBeNull();
+	expect(request).not.toHaveBeenCalled();
+	expect(localStorage["cached-logged-in-user"]).toBeUndefined();
+});
+
+test("falls back to the account request when the sign-in state is unreadable", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	vi.stubGlobal("Bridge", {
+		exec(resolve, reject) {
+			reject(new Error("Unsupported action"));
+		},
+	});
+	request.mockResolvedValueOnce(new Response(JSON.stringify({ id: 7 })));
+	await expect(auth.getLoggedInUser()).resolves.toEqual({ id: 7 });
+	expect(request).toHaveBeenCalledOnce();
 });

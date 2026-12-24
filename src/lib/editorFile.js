@@ -23,17 +23,19 @@ import { detectEol, normalizeEol } from "utils/eol";
 import haptic from "utils/haptic";
 import helpers from "utils/helpers";
 import loadMimeTypes from "utils/mimeTypes";
-import Path from "utils/Path";
 import { readRemoteFilePreview } from "utils/remoteFilePreview";
 import Url from "utils/Url";
 import config from "./config";
-import { isInitialPluginLoadComplete } from "./loadPlugins";
 import openFolder from "./openFolder";
+import recommendModePlugin from "./recommendModePlugin";
 import runLazily from "./runLazily";
 import saveFile from "./saveFile";
 import appSettings from "./settings";
 
 let mainCSSStyleSheet = null;
+// Read main.css once at startup: parsing its text for the first tab page is
+// much cheaper than serializing every rule of the document's sheet.
+const mainCSSText = preloadMainCSSText();
 // Internal save origin; plugin save events keep their existing shape.
 export const AUTO_SAVE = Symbol("auto-save");
 
@@ -54,6 +56,21 @@ function restoreSessionSelection(state, selection) {
 	return state.update({
 		selection: EditorSelection.create(ranges, mainIndex),
 	}).state;
+}
+
+function preloadMainCSSText() {
+	const preload = { value: null };
+	const href = document.querySelector(
+		'link[rel="stylesheet"][href$="main.css"]',
+	)?.href;
+	if (!href) return preload;
+	fetch(href)
+		.then((response) => (response.ok ? response.text() : null))
+		.then((text) => {
+			if (!mainCSSStyleSheet) preload.value = text;
+		})
+		.catch((error) => console.warn("Failed to preload main.css", error));
+	return preload;
 }
 
 function getMainCSSStyleSheet() {
@@ -148,6 +165,34 @@ function createSessionProxy(state, file) {
 		editorManager.emit("file-content-changed", file);
 		editorManager.onupdate("file-changed");
 		editorManager.emit("update", "file-changed");
+		editorManager.scheduleAutosave?.(file);
+	}
+
+	/**
+	 * The view showing this file, focused or not. Editing only the stored state
+	 * of a file shown in a pane would be undone when that pane syncs back.
+	 */
+	function getLiveView() {
+		const pane = editorManager.getFilePane?.(file);
+		if (pane?.editor && pane.activeFile?.id === file.id) return pane.editor;
+		const { activeFile, editor } = editorManager;
+		return activeFile?.id === file.id ? editor : null;
+	}
+
+	/**
+	 * @param {EditorState} state
+	 * @param {(doc: import("@codemirror/state").Text) => import("@codemirror/state").ChangeSpec} createChanges
+	 */
+	function applyChanges(state, createChanges) {
+		const view = getLiveView();
+		if (view) {
+			view.dispatch({ changes: createChanges(view.state.doc) });
+			return;
+		}
+		file._setRawSession(
+			state.update({ changes: createChanges(state.doc) }).state,
+		);
+		recordInactiveEdit();
 	}
 
 	return new Proxy(state, {
@@ -164,26 +209,8 @@ function createSessionProxy(state, file) {
 			// Ace-compatible method: setValue(text)
 			if (prop === "setValue") {
 				return (text) => {
-					const newText = String(text ?? "");
-					const { activeFile, editor } = editorManager;
-					if (activeFile?.id === file.id && editor) {
-						// Active file: dispatch to live EditorView
-						editor.dispatch({
-							changes: {
-								from: 0,
-								to: editor.state.doc.length,
-								insert: newText,
-							},
-						});
-					} else {
-						// Inactive file: update stored state
-						file._setRawSession(
-							target.update({
-								changes: { from: 0, to: target.doc.length, insert: newText },
-							}).state,
-						);
-						recordInactiveEdit();
-					}
+					const insert = String(text ?? "");
+					applyChanges(target, (doc) => ({ from: 0, to: doc.length, insert }));
 				};
 			}
 
@@ -220,20 +247,11 @@ function createSessionProxy(state, file) {
 			// Ace-compatible method: insert(position, text)
 			if (prop === "insert") {
 				return (position, text) => {
-					const { activeFile, editor } = editorManager;
-					const offset = positionToOffset(position, target.doc);
-					if (activeFile?.id === file.id && editor) {
-						editor.dispatch({
-							changes: { from: offset, insert: String(text ?? "") },
-						});
-					} else {
-						file._setRawSession(
-							target.update({
-								changes: { from: offset, insert: String(text ?? "") },
-							}).state,
-						);
-						recordInactiveEdit();
-					}
+					const insert = String(text ?? "");
+					applyChanges(target, (doc) => ({
+						from: positionToOffset(position, doc),
+						insert,
+					}));
 				};
 			}
 
@@ -244,15 +262,7 @@ function createSessionProxy(state, file) {
 					const from = positionToOffset(range.start, target.doc);
 					const to = positionToOffset(range.end, target.doc);
 					const removed = target.doc.sliceString(from, to);
-					const { activeFile, editor } = editorManager;
-					if (activeFile?.id === file.id && editor) {
-						editor.dispatch({ changes: { from, to, insert: "" } });
-					} else {
-						file._setRawSession(
-							target.update({ changes: { from, to, insert: "" } }).state,
-						);
-						recordInactiveEdit();
-					}
+					applyChanges(target, () => ({ from, to, insert: "" }));
 					return removed;
 				};
 			}
@@ -261,21 +271,12 @@ function createSessionProxy(state, file) {
 			if (prop === "replace") {
 				return (range, text) => {
 					if (!range) return;
-					const from = positionToOffset(range.start, target.doc);
-					const to = positionToOffset(range.end, target.doc);
-					const { activeFile, editor } = editorManager;
-					if (activeFile?.id === file.id && editor) {
-						editor.dispatch({
-							changes: { from, to, insert: String(text ?? "") },
-						});
-					} else {
-						file._setRawSession(
-							target.update({
-								changes: { from, to, insert: String(text ?? "") },
-							}).state,
-						);
-						recordInactiveEdit();
-					}
+					const insert = String(text ?? "");
+					applyChanges(target, (doc) => ({
+						from: positionToOffset(range.start, doc),
+						to: positionToOffset(range.end, doc),
+						insert,
+					}));
 				};
 			}
 
@@ -302,22 +303,6 @@ function createSessionProxy(state, file) {
 			return value;
 		},
 	});
-}
-
-function maybeRecommendLanguageModeExtension(file, modeInfo) {
-	if (appSettings.value.recommendExtensions === false) return;
-	if (!isInitialPluginLoadComplete()) return;
-	if (modeInfo?.name !== "text" || modeInfo.supportsFile(file.filename)) return;
-	if (helpers.isBinary(file.filename || file.uri)) return;
-
-	void import("./languageModeRecommendations").then(
-		({ default: recommend }) => {
-			recommend(file, modeInfo);
-		},
-		(error) => {
-			console.warn("Failed to load language mode recommendations.", error);
-		},
-	);
 }
 
 /**
@@ -602,11 +587,16 @@ export default class EditorFile {
 								CSSStyleSheet.prototype.replaceSync
 							) {
 								try {
-									const cssText = Array.from(sharedSheet.cssRules)
-										.map((rule) => rule.cssText)
-										.join("\n");
-									const constructedSheet = new CSSStyleSheet();
+									const cssText =
+										mainCSSText.value ??
+										Array.from(sharedSheet.cssRules)
+											.map((rule) => rule.cssText)
+											.join("\n");
+									const constructedSheet = new CSSStyleSheet({
+										baseURL: sharedSheet.href,
+									});
 									constructedSheet.replaceSync(cssText);
+									mainCSSText.value = null;
 									shadow.adoptedStyleSheets = [constructedSheet];
 									adopted = true;
 									mainCSSStyleSheet = constructedSheet;
@@ -800,7 +790,10 @@ export default class EditorFile {
 			this.#setupSession();
 		}
 
-		if (options?.render ?? true) this.render();
+		const render = options?.render ?? true;
+		// A shown file's language loads while its text is read, not after.
+		if (render && this.#type === "editor") this.preloadLanguage();
+		if (render) this.render();
 		if (this.loaded) void this.scheduleCacheWrite(0);
 	}
 
@@ -1552,27 +1545,38 @@ export default class EditorFile {
 	}
 
 	/**
-	 * Start loading the file's language before the editor needs it (a file
-	 * restored at startup, while its text loads). The editor takes the result
-	 * synchronously if it's in by then (`__cmPreloadedLanguage`), so the text
-	 * is drawn with colors from its first frame.
+	 * Start loading the file's language before the editor needs it, while the
+	 * text of a file being opened or restored is read. The editor takes the
+	 * result synchronously if it's in by then, or waits for this load rather
+	 * than starting another (`__cmPreloadedLanguage`), so the text is drawn
+	 * with colors from its first frame, or as soon as the language is in. On
+	 * a slow phone the text was drawn without colors for up to a second.
 	 */
 	preloadLanguage() {
 		const loader = this.currentLanguageExtension;
 		const mode = this.currentMode;
 		if (typeof loader !== "function") return;
 		try {
-			const result = loader();
-			if (typeof result?.then !== "function") return;
-			result.then(
+			const promise = loader();
+			if (typeof promise?.then !== "function") return;
+			this.__cmPreloadedLanguage = { loader, mode, promise, ext: null };
+			promise.then(
 				(ext) => {
 					if (
 						this.currentLanguageExtension === loader &&
 						this.currentMode === mode
 					)
-						this.__cmPreloadedLanguage = { loader, mode, ext: ext || [] };
+						this.__cmPreloadedLanguage = {
+							loader,
+							mode,
+							promise,
+							ext: ext || [],
+						};
 				},
-				() => {},
+				() => {
+					if (this.__cmPreloadedLanguage?.promise === promise)
+						this.__cmPreloadedLanguage = null;
+				},
 			);
 		} catch (_) {
 			// The editor reports language errors when it applies the file.
@@ -1590,13 +1594,7 @@ export default class EditorFile {
 		this.#emit("changemode", event);
 		if (event.defaultPrevented) return;
 
-		if (!mode) {
-			const ext = Path.extname(this.filename);
-			const modes = helpers.parseJSON(localStorage.modeassoc);
-			if (modes?.[ext]) {
-				mode = modes[ext];
-			}
-		}
+		if (!mode) mode = helpers.getAssociatedMode(this.filename);
 
 		let modeInfo = mode ? getMode(mode) : null;
 		if (!modeInfo) {
@@ -1618,7 +1616,7 @@ export default class EditorFile {
 			this.__cmCachedLanguageSignature = null;
 		}
 		if (options.recommend !== false) {
-			maybeRecommendLanguageModeExtension(this, modeInfo);
+			recommendModePlugin(this.filename, modeInfo);
 		}
 
 		// sets file icon

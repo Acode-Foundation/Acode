@@ -53,6 +53,11 @@ vi.mock("lib/settings", () => ({
 }));
 vi.mock("lib/editorFile", () => ({ syncQuickToolsVisibility: vi.fn() }));
 vi.mock("components/quickTools/items", () => ({ description: {} }));
+vi.mock("components/cursorController", () => ({
+	default: class {
+		mount() {}
+	},
+}));
 vi.mock("components/tooltip", () => ({
 	hideTooltip: vi.fn(),
 	showTooltip: vi.fn(),
@@ -129,6 +134,7 @@ function hostCommands(manager, exec) {
 			"@codemirror/commands",
 			"@codemirror/language",
 			"@codemirror/lint",
+			"@codemirror/search",
 			"@codemirror/view",
 			"cm/editorReadOnly",
 			"cm/foldAwareLineCommands",

@@ -1,28 +1,40 @@
 import Foundation
 import Network
 
+protocol LocalHTTPListener: AnyObject {
+    var port: NWEndpoint.Port? { get }
+    var newConnectionHandler: (@Sendable (NWConnection) -> Void)? { get set }
+    var stateUpdateHandler: (@Sendable (NWListener.State) -> Void)? { get set }
+    func start(queue: DispatchQueue)
+    func cancel()
+}
+
+extension NWListener: LocalHTTPListener {}
+
 final class LocalHTTPServer {
-    private let listener: NWListener
+    typealias ListenerFactory = (NWParameters) throws -> LocalHTTPListener
+    static let makeListener: ListenerFactory = { try NWListener(using: $0) }
+    // NWListener.newConnectionLimit counts down over the listener's lifetime.
+    private static let maxConcurrentHTTPClients = 64
+
+    private enum State { case active, stopping, stopped }
+    private let listener: LocalHTTPListener
     private let queue: DispatchQueue
     private var connections: [String: LocalHTTPConnection] = [:]
     private var ready: ((Result<Int, Error>) -> Void)?
-    private var stopped = false
+    private var state = State.active
     private var stopCallbacks: [() -> Void] = []
     var onRequest: ((LocalHTTPRequest, LocalHTTPConnection) -> Void)?
+    var onFailure: (() -> Void)?
 
-    init(port: Int, loopback: Bool = false, queue: DispatchQueue) throws {
+    init(port: Int, queue: DispatchQueue, makeListener: ListenerFactory = LocalHTTPServer.makeListener) throws {
         guard (0...65535).contains(port), let endpoint = NWEndpoint.Port(rawValue: UInt16(port)) else { throw LocalHTTPError(400) }
         self.queue = queue
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
         // A port passed to `on:` as well as in requiredLocalEndpoint fails with EINVAL.
-        if loopback {
-            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: endpoint)
-            listener = try NWListener(using: parameters)
-        } else {
-            listener = try NWListener(using: parameters, on: endpoint)
-        }
-        listener.newConnectionLimit = 64
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: endpoint)
+        listener = try makeListener(parameters)
     }
 
     func start(_ completion: @escaping (Result<Int, Error>) -> Void) {
@@ -30,16 +42,29 @@ final class LocalHTTPServer {
         listener.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
             switch state {
-            case .ready:
-                self.ready?(.success(Int(self.listener.port!.rawValue)))
+            case .ready where self.state == .active:
+                let startup = self.ready
                 self.ready = nil
-            case .failed(let error):
-                self.ready?(.failure(error)); self.ready = nil; self.stop()
+                startup?(.success(Int(self.listener.port!.rawValue)))
+            case .failed(let error) where self.state == .active:
+                let startup = self.ready
+                self.ready = nil
+                if let startup { startup(.failure(error)) }
+                else { self.onFailure?() }
+                self.stop()
+            case .cancelled:
+                self.state = .stopped
+                let callbacks = self.stopCallbacks
+                self.stopCallbacks.removeAll()
+                for callback in callbacks { callback() }
             default: break
             }
         }
         listener.newConnectionHandler = { [weak self] transport in
-            guard let self, self.connections.count < 64 else { transport.cancel(); return }
+            guard let self, self.state == .active, self.connections.count < Self.maxConcurrentHTTPClients else {
+                transport.cancel()
+                return
+            }
             let client = LocalHTTPConnection(transport, queue: self.queue)
             self.connections[client.id] = client
             client.onClose = { [weak self, weak client] in if let client { self?.connections.removeValue(forKey: client.id) } }
@@ -52,18 +77,12 @@ final class LocalHTTPServer {
         listener.start(queue: queue)
     }
 
-    func stop(_ completion: @escaping () -> Void = {}) {
-        if stopped { completion(); return }
-        stopCallbacks.append(completion)
+    func stop(_ completion: (() -> Void)? = nil) {
+        if state == .stopped { completion?(); return }
+        if let completion { stopCallbacks.append(completion) }
+        guard state == .active else { return }
+        state = .stopping
         ready?(.failure(URLError(.cancelled))); ready = nil
-        listener.stateUpdateHandler = { state in
-            guard case .cancelled = state else { return }
-            self.stopped = true
-            self.listener.stateUpdateHandler = nil
-            let callbacks = self.stopCallbacks
-            self.stopCallbacks.removeAll()
-            for callback in callbacks { callback() }
-        }
         listener.cancel()
         let active = Array(connections.values)
         connections.removeAll()

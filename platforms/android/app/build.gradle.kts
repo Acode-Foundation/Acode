@@ -40,7 +40,6 @@ android {
         }
         create("fdroid") {
             dimension = "channel"
-            targetSdk = 28
             buildConfigField("boolean", "FDROID", "true")
         }
     }
@@ -124,11 +123,13 @@ dependencies {
     implementation(libs.maverick.synergy.client)
     implementation(libs.nanohttpd)
     implementation(libs.okhttp)
+    implementation(project(":proot"))
 
     //check product flavours
     "freeImplementation"(libs.play.services.ads)
     "freeImplementation"(libs.user.messaging.platform)
     "storeImplementation"(libs.billing.client)
+    "storeImplementation"(libs.play.review)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }

@@ -26,7 +26,7 @@ export default class Hex {
 	 */
 	static fromRgb(rgb) {
 		const { r, g, b, a } = rgb;
-		return new Hex(r, g, b, a * 255);
+		return new Hex(r, g, b, Math.round(a * 255));
 	}
 
 	/**

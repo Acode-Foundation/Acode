@@ -43,7 +43,6 @@ final class AppService: BaseService {
                 WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache], modifiedSince: .distantPast) {
                     callback.success(action == "clear-cache" ? "Cache cleared" : nil)
                 }
-            case "exitApp": exit(0)
             default: callback.error("\(action) is unavailable on iOS")
             }
         }
@@ -57,7 +56,6 @@ final class SystemBarService: BaseService {
             switch action {
             case "setStatusBarVisible":
                 controller.statusBarHidden = !(args[safe: 0] as? Bool ?? true)
-                controller.setNeedsStatusBarAppearanceUpdate()
             case "setStatusBarBackgroundColor":
                 if args.count >= 3 {
                     let color = UIColor(red: (args[0] as? Double ?? 0) / 255, green: (args[1] as? Double ?? 0) / 255, blue: (args[2] as? Double ?? 0) / 255, alpha: args[safe: 3] as? Double ?? 1)

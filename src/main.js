@@ -42,6 +42,7 @@ import intentHandler, {
 } from "handlers/intent";
 import keyboardHandler, { keydownState } from "handlers/keyboard";
 import quickToolsInit from "handlers/quickToolsInit";
+import installSwipeBack from "handlers/swipeBack";
 import windowResize from "handlers/windowResize";
 import acode from "lib/acode";
 import parseAcodeAPIURL from "lib/acodeApi";
@@ -54,6 +55,7 @@ import { canSaveFile } from "lib/commands";
 import config from "lib/config";
 import EditorFile from "lib/editorFile";
 import EditorManager from "lib/editorManager";
+import ensurePermission from "lib/ensurePermission";
 import fileIcons from "lib/fileIcons";
 import { initFileList } from "lib/fileList";
 import fonts from "lib/fonts";
@@ -64,7 +66,9 @@ import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
+import requestStoragePermissions from "lib/requestStoragePermissions";
 import restoreFiles from "lib/restoreFiles";
+import reviewPrompt from "lib/reviewPrompt";
 import settings from "lib/settings";
 import { migrateLegacySftpProfiles } from "lib/sftpProfiles";
 import startAd, {
@@ -120,20 +124,7 @@ document.addEventListener("keydown", keyboardHandler);
 document.addEventListener("deviceready", onDeviceReady);
 document.addEventListener("backbutton", backButtonHandler);
 document.addEventListener("menubutton", menuButtonHandler);
-
-async function ensurePermission(permission) {
-	try {
-		const granted = await helpers.promisify(system.hasPermission, permission);
-		if (!granted) {
-			await helpers.promisify(system.requestPermission, permission);
-		}
-	} catch (error) {
-		logger.log(
-			"error",
-			`Failed to request permission ${permission}: ${error.message || error}`,
-		);
-	}
-}
+if (platform.isIOS) installSwipeBack();
 
 async function onDeviceReady() {
 	const isFreePackage = platform.isIOS
@@ -207,7 +198,7 @@ async function onDeviceReady() {
 	window.addEventListener("unhandledrejection", (event) => {
 		window.log(
 			"error",
-			`Unhandled rejection: ${event.reason ? event.reason.message : "Unknown reason"}\nStack: ${event.reason ? event.reason.stack : "No stack available"}`,
+			`Unhandled rejection: ${event.reason ? (event.reason.message ?? event.reason) : "Unknown reason"}\nStack: ${event.reason?.stack ?? "No stack available"}`,
 		);
 	});
 
@@ -249,8 +240,7 @@ async function onDeviceReady() {
 			Number.isInteger(window.ANDROID_SDK_INT) &&
 			window.ANDROID_SDK_INT < 33
 		) {
-			await ensurePermission("android.permission.READ_EXTERNAL_STORAGE");
-			await ensurePermission("android.permission.WRITE_EXTERNAL_STORAGE");
+			await requestStoragePermissions(system, logger);
 		}
 		await ensurePermission("android.permission.POST_NOTIFICATIONS");
 	}
@@ -298,17 +288,6 @@ async function onDeviceReady() {
 		oldResolveURL.call(this, Url.safe(url), ...args);
 	};
 
-	setTimeout(async () => {
-		if (document.body.classList.contains("loading")) {
-			window.log("warn", "App is taking unexpectedly long time!");
-			document.body.setAttribute(
-				"data-small-msg",
-				"This is taking unexpectedly long time!",
-			);
-		}
-	}, 1000 * 10);
-
-	acode.setLoadingMessage("Loading settings...");
 	await settings.init();
 	fileIcons.bindSettings(settings);
 	fileIcons.syncFromSettings();
@@ -476,6 +455,7 @@ async function getAndroidSdkInt() {
  * @param {Promise<void>} proPurchaseCheck
  */
 async function onAppRendered(proPurchaseCheck) {
+	reviewPrompt.recordLaunch();
 	document.body.removeAttribute("data-small-msg");
 	app.classList.remove("loading", "splash");
 	if (typeof iap !== "undefined") {
@@ -807,6 +787,9 @@ async function loadApp() {
 		const activeFile = editorManager.activeFile;
 		if (activeFile) editorManager.editor.contentDOM.blur();
 	};
+	editorManager.on("save-file", (file) => {
+		if (file.uri === settings.settingsFile) acode.exec("reload-settings");
+	});
 	sdcard.watchFile(KEYBINDING_FILE, async () => {
 		const conflicts = await setKeyBindings(editorManager.editor);
 		if (conflicts.length) {
@@ -825,10 +808,14 @@ async function loadApp() {
 	window.log("info", "Started app and its services...");
 
 	if (!files.length) {
-		const { default: openWelcomeTab } = await import(
-			/* webpackChunkName: "welcome" */ "pages/welcome"
-		);
-		openWelcomeTab();
+		if (settings.value.showWelcomeOnStart) {
+			const { default: openWelcomeTab } = await import(
+				/* webpackChunkName: "welcome" */ "pages/welcome"
+			);
+			openWelcomeTab();
+		} else {
+			new EditorFile();
+		}
 	}
 
 	// Plugins read Pro status while initializing, so let it settle first.
@@ -1004,7 +991,7 @@ function createMainMenu({ top, bottom, toggler }) {
 			return mustache.render($_menu, {
 				...strings,
 				local_execution: platform.localExecution,
-				app_exit: platform.appExit || platform.isIOS,
+				app_exit: platform.appExit,
 				"running processes":
 					strings["running processes"] || "Running processes",
 				can_save_file: canSaveFile(window.editorManager?.activeFile),
@@ -1052,6 +1039,7 @@ function createFileMenu({ top, bottom, toggler }) {
 				file_encoding: isEditorFile ? encoding : "",
 				file_read_only: !file.editable,
 				file_on_disk: !!file.uri,
+				file_info: !!file.uri || isEditorFile,
 				android_intents: platform.androidIntents,
 				file_eol: isEditorFile ? file.eol : "",
 				copy_text: isEditorFile ? hasSelection : false,

@@ -61,6 +61,10 @@ import {
 	openLintPanel,
 	previousDiagnostic,
 } from "@codemirror/lint";
+import {
+	selectNextOccurrence,
+	selectSelectionMatches,
+} from "@codemirror/search";
 import { Compartment, EditorSelection } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { focusEditorIfEditable } from "cm/editorReadOnly";
@@ -550,6 +554,24 @@ function registerCoreCommands() {
 		readOnly: false,
 		requiresView: true,
 		run: selectWordCommand,
+	});
+	addCommand({
+		name: "selectMoreAfter",
+		description: "Select next occurrence",
+		readOnly: true,
+		requiresView: true,
+		run(view) {
+			const resolvedView = resolveView(view);
+			if (!resolvedView) return false;
+			return selectNextOccurrence(resolvedView);
+		},
+	});
+	addCommand({
+		name: "findAll",
+		description: "Select all occurrences",
+		readOnly: true,
+		requiresView: true,
+		run: findAllCommand,
 	});
 	addCommand({
 		name: "openLogFile",
@@ -1353,7 +1375,14 @@ function copyCommand(view) {
 	});
 	const textToCopy = texts.join("\n");
 	Bridge.clipboard.copy(textToCopy);
+	notifyCopied();
 	return true;
+}
+
+// Android shows its own clipboard confirmation; iOS shows nothing.
+function notifyCopied() {
+	if (!platform.isIOS) return;
+	toast(globalThis.strings?.["copied to clipboard"] || "Copied to clipboard");
 }
 
 function cutCommand(view) {
@@ -1374,6 +1403,7 @@ function cutCommand(view) {
 		changes.push({ from: range.from, to: range.to, insert: "" });
 	});
 	Bridge.clipboard.copy(segments.join("\n"));
+	notifyCopied();
 	resolvedView.dispatch({
 		changes,
 		selection: EditorSelection.single(
@@ -1436,6 +1466,26 @@ function selectWordCommand(view) {
 		selection: EditorSelection.create(ranges, state.selection.mainIndex),
 	});
 	return true;
+}
+
+/**
+ * Like Ace's findAll: search for the main selection, or the word at the
+ * cursor when nothing is selected. CodeMirror's selectSelectionMatches does
+ * nothing for an empty selection or several ranges.
+ */
+function findAllCommand(view) {
+	const resolvedView = resolveView(view);
+	if (!resolvedView) return false;
+	const { state } = resolvedView;
+	const { main } = state.selection;
+	const needle = main.empty ? state.wordAt(main.head) : main;
+	if (!needle) return false;
+	if (main.empty || state.selection.ranges.length > 1) {
+		resolvedView.dispatch({
+			selection: EditorSelection.single(needle.from, needle.to),
+		});
+	}
+	return selectSelectionMatches(resolvedView);
 }
 
 async function openInAppBrowserCommand() {

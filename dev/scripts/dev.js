@@ -21,7 +21,7 @@ const https = require("node:https");
 const net = require("node:net");
 const { WebSocketServer } = require("ws");
 const os = require("node:os");
-const { getWebBundlePath } = require("../config");
+const { getRequestedPlatform, getWebBundlePath } = require("../config");
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -253,7 +253,6 @@ async function launchApp(target, platform, emulator) {
 		"--skip-web",
 	];
 	if (currentOptions.channel === "fdroid") args.push("fdroid");
-	if (currentOptions.device) args.push("--device");
 	if (target) args.push(`--target=${target}`);
 	if (emulator && platform === "android") args.push("--emulator");
 	await spawnAsync(process.execPath, args, { cwd: ROOT });
@@ -334,16 +333,33 @@ function startRspackWatch(host, port, proto, onCompiled) {
 	return proc;
 }
 
-function watchNative(platform, target, emulator) {
-	if (platform === "ios" && !target) return;
+function createRelauncher(launch) {
+	let running = false;
+	let pending = false;
+	return async function relaunch() {
+		pending = true;
+		if (running) return;
+		running = true;
+		while (pending) {
+			pending = false;
+			try {
+				await launch();
+			} catch (error) {
+				log("warn", `Launch failed: ${error.message}`);
+			}
+		}
+		running = false;
+	};
+}
+
+function watchNative(platform, relaunch) {
 	const chokidar = require("chokidar");
 	let timer;
-	let building = false;
-	let pending = false;
 	const sources =
 		platform === "ios"
 			? [
 					"platforms/ios/runner",
+					"platforms/ios/WebTerminal",
 					"platforms/ios/ads",
 					"dev/ios",
 					"dev/scripts/iosAds.js",
@@ -355,44 +371,36 @@ function watchNative(platform, target, emulator) {
 		sources.map((source) => path.join(ROOT, source)),
 		{
 			ignoreInitial: true,
-			ignored: (file) => file.split(path.sep).includes("bundle"),
+			ignored: (file) =>
+				file
+					.split(path.sep)
+					.some((name) => name === "bundle" || name === "node_modules"),
 			awaitWriteFinish: { stabilityThreshold: 500, pollInterval: 100 },
 		},
 	);
 	watcher.on("all", () => {
-		pending = true;
 		clearTimeout(timer);
-		timer = setTimeout(rebuild, 1000);
+		timer = setTimeout(relaunch, 1000);
 	});
-	async function rebuild() {
-		if (building || !pending) return;
-		building = true;
-		pending = false;
-		try {
-			await launchApp(target, platform, emulator);
-		} catch (error) {
-			log("warn", `${platform} rebuild failed: ${error.message}`);
-		} finally {
-			building = false;
-			if (pending) void rebuild();
-		}
-	}
 }
 
 // ─── main ────────────────────────────────────────────────────────────────────
 
 async function main() {
 	const args = process.argv.slice(2);
-	const platform = (
-		args.find((a) => /^(android|ios|browser)$/i.test(a)) || "android"
-	).toLowerCase();
-	if (platform === "browser")
-		throw new Error("Choose android or ios for native development.");
+	const platform = getRequestedPlatform(args, "dev");
 	if (platform === "ios" && process.platform !== "darwin")
 		throw new Error("iOS development requires macOS and Xcode.");
-	currentOptions = { ...require(`./${platform}`).parseOptions(args), platform };
+	const platformScript = require(`./${platform}`);
+	currentOptions = { ...platformScript.parseOptions(args), platform };
+	const iosDevice =
+		platform === "ios"
+			? await platformScript.resolveDevice(currentOptions)
+			: null;
 	const target =
-		args.find((a) => a.startsWith("--target="))?.split("=")[1] || null;
+		iosDevice?.udid ||
+		args.find((a) => a.startsWith("--target="))?.split("=")[1] ||
+		null;
 	const emulator = args.includes("--emulator") || args.includes("-e");
 
 	console.log("\n  ⚡ Acode Dev Mode\n");
@@ -402,7 +410,7 @@ async function main() {
 		`Configuring ${currentOptions.targetId} (${currentOptions.variant})...`,
 	);
 
-	const simulator = platform === "ios" && !!target;
+	const simulator = iosDevice && !iosDevice.physical;
 	const host = simulator ? "127.0.0.1" : getLocalIP();
 	const port = await getFreePort();
 
@@ -422,23 +430,20 @@ async function main() {
 
 	// 3. Start rspack --watch
 	let appLaunched = false;
+	const relaunch = createRelauncher(() =>
+		launchApp(target, platform, emulator),
+	);
 
 	startRspackWatch(host, port, protocol, () => {
 		broadcast("reload");
 
 		if (!appLaunched) {
 			appLaunched = true;
-			setTimeout(async () => {
-				try {
-					await launchApp(target, platform, emulator);
-				} catch (err) {
-					log("warn", `Launch failed: ${err.message}`);
-				}
-			}, 3000);
+			setTimeout(relaunch, 3000);
 		}
 	});
 
-	watchNative(platform, target, emulator);
+	watchNative(platform, relaunch);
 
 	// Graceful shutdown
 	process.on("SIGINT", () => {
@@ -453,6 +458,7 @@ async function main() {
 	});
 }
 
+module.exports = { createRelauncher };
 if (require.main === module) {
 	main().catch((err) => {
 		console.error(err);

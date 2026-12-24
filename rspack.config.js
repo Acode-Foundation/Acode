@@ -179,7 +179,7 @@ module.exports = (env, options) => {
     ignoreWarnings: [
       {
         module: /typescript[\\/]lib[\\/]typescript\.js$/,
-        message: /Critical dependency/,
+        message: /Critical dependency|Dynamic module path/,
       },
     ],
     module: {
@@ -205,8 +205,20 @@ module.exports = (env, options) => {
       new StripSourceMapCommentsPlugin(),
       new rspack.CopyRspackPlugin({
         patterns: [
-          { from: 'src/index.html', to: 'index.html' },
-          { from: 'src/res/logo.svg', to: 'logo.svg' },
+          {
+            from: 'src/index.html',
+            to: 'index.html',
+            // iOS needs viewport-fit=cover to expose the landscape cutout insets.
+            ...(platform === 'ios' && {
+              transform: (content) => {
+                const html = content.toString();
+                const viewport = /(<meta name="viewport" content="[^"]*)"/;
+                if (!viewport.test(html)) throw new Error('src/index.html needs a viewport meta for viewport-fit=cover');
+                return html.replace(viewport, '$1, viewport-fit=cover"');
+              },
+            }),
+          },
+          { from: 'src/res/splash/*.svg', to: 'splash/[name][ext]' },
           { from: 'src/res/favicon.ico', to: 'favicon.ico' },
           { from: 'src/res/icons/*.svg', to: 'icons/[name][ext]' },
         ],

@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || targetEnvironment(simulator)
 import WebKit
 
 @MainActor

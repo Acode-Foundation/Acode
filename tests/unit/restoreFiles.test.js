@@ -12,12 +12,7 @@ vi.mock("lib/editorFile", () => ({
 			this.loaded = new Promise((resolve) => {
 				this.resolveLoad = resolve;
 			});
-			this.preloads = 0;
 			runtime.instances.push(this);
-		}
-
-		preloadLanguage() {
-			this.preloads++;
 		}
 
 		load() {
@@ -47,8 +42,6 @@ describe("restored file loading", () => {
 			false,
 			true,
 		]);
-		// Only the shown tab's language starts loading with its text.
-		expect(runtime.instances.map((file) => file.preloads)).toEqual([0, 1]);
 		expect(completed).toBe(false);
 
 		runtime.instances[0].resolveLoad();

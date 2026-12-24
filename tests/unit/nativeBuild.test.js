@@ -14,12 +14,48 @@ const { getAdConfig } = require("../../dev/config.js");
 const ads = require("../../ads.json");
 
 test.each([
-	[[], "android", "Release"],
+	[],
+	["run"],
+	["dev"],
+])("native command %j without a platform prints usage and exits", (...args) => {
+	const spawn = vi.fn(() => ({ status: 0 }));
+	const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+		throw new Error("exit");
+	});
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	expect(() =>
+		vm.runInNewContext(
+			source,
+			{
+				require: (name) =>
+					name === "node:child_process"
+						? { spawnSync: spawn }
+						: require(
+								name.startsWith(".")
+									? path.resolve(path.dirname(filename), name)
+									: name,
+							),
+				process: { argv: [process.execPath, filename, ...args] },
+				__dirname: path.dirname(filename),
+			},
+			{ filename },
+		),
+	).toThrow("exit");
+	expect(exit).toHaveBeenCalledWith(1);
+	expect(error.mock.calls.flat().join("\n")).toContain("<android|ios>");
+	expect(spawn).not.toHaveBeenCalled();
+	exit.mockRestore();
+	error.mockRestore();
+});
+
+test.each([
 	[["android", "bundle"], "android", "Release"],
 	[["ios"], "ios", "Release"],
-	[["ios", "--device"], "ios", "Release"],
 	[["android", "dev"], "android", "Debug"],
+	[["android", "debug"], "android", "Debug"],
+	[["android", "release"], "android", "Release"],
 	[["ios", "d"], "ios", "Debug"],
+	[["ios", "debug"], "ios", "Debug"],
 	[["run", "ios"], "ios", "Debug"],
 	[["run", "android"], "android", "Debug"],
 	[["test", "ios", "--target=simulator"], "ios", "Debug"],
@@ -35,7 +71,13 @@ test.each([
 		source,
 		{
 			require: (name) =>
-				name === "node:child_process" ? { spawnSync: spawn } : require(name),
+				name === "node:child_process"
+					? { spawnSync: spawn }
+					: require(
+							name.startsWith(".")
+								? path.resolve(path.dirname(filename), name)
+								: name,
+						),
 			process: scriptProcess,
 			__dirname: path.dirname(filename),
 		},

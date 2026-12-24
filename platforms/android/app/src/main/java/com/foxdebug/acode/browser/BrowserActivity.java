@@ -11,7 +11,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.webkit.WebChromeClient;
+import com.foxdebug.acode.runtime.webview.FileChooserResult;
 import com.foxdebug.acode.system.Ui;
 import org.json.JSONObject;
 
@@ -80,6 +80,12 @@ public class BrowserActivity extends Activity {
     if (!didGoBack) {
       browser.exit();
     }
+  }
+
+  @Override
+  protected void onDestroy() {
+    browser.downloads.cancelAll();
+    super.onDestroy();
   }
 
   private void setSystemTheme(int systemBarColor) {
@@ -166,7 +172,7 @@ public class BrowserActivity extends Activity {
       }
 
       browser.filePathCallback.onReceiveValue(
-        WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+        FileChooserResult.parse(resultCode, data)
       );
 
       browser.filePathCallback = null;

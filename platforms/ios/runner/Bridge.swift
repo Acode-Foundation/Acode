@@ -40,6 +40,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             "Sftp":            SFTPService(bridge: self),
             "Ftp":             FTPService(bridge: self),
             "Iap":             IapService(bridge: self),
+            "Review":          ReviewService(bridge: self),
             "Alpine":          AlpineService(bridge: self),
             "Executor":        ExecutorService(bridge: self),
             "BackgroundExecutor": BackgroundExecutorService(bridge: self),

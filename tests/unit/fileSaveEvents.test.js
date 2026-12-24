@@ -41,7 +41,6 @@ function setup() {
 			"utils/Path",
 			"utils/remoteFilePreview",
 			"utils/Url",
-			"./loadPlugins",
 			"./openFolder",
 			"./runLazily",
 			"cm/editorReadOnly",
@@ -52,6 +51,7 @@ function setup() {
 		{
 			...defaults,
 			"utils/haptic": vi.fn(),
+			"./recommendModePlugin": vi.fn(),
 			"components/sidebar": { hide: vi.fn() },
 			"@codemirror/state": { EditorState, EditorSelection },
 			"cm/editorUtils": { getDocText: (doc) => doc.toString() },

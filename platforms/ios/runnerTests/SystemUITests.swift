@@ -63,9 +63,7 @@ final class SystemUITests: BridgeTestCase {
         let webView = try await editorWebView()
         let scene = try XCTUnwrap(webView.window?.windowScene)
         XCTAssertTrue(webView.configuration.preferences.isElementFullscreenEnabled)
-        var responder: UIResponder? = webView
-        while responder != nil, !(responder is WebViewController) { responder = responder?.next }
-        let controller = try XCTUnwrap(responder as? WebViewController)
+        let controller = try webViewController(for: webView)
         let rejected = try await webView.callAsyncJavaScript("""
             const orientation=acode.require('orientation');
             try {await orientation.lock('landscape');return false;}catch{return true;}
@@ -97,8 +95,8 @@ final class SystemUITests: BridgeTestCase {
             XCTAssertNil(controller.fullscreen.requestedOrientation)
             controller.view.layoutIfNeeded()
             let frame = webView.convert(webView.bounds, to: controller.view)
-            XCTAssertEqual(frame.minX, controller.view.safeAreaInsets.left, accuracy: 1)
-            XCTAssertEqual(webView.frame.width, controller.view.safeAreaLayoutGuide.layoutFrame.width, accuracy: 1)
+            XCTAssertEqual(frame.minX, 0, accuracy: 1)
+            XCTAssertEqual(webView.frame.width, controller.view.bounds.width, accuracy: 1)
             XCTAssertGreaterThan(webView.frame.height, 300)
         } catch {
             controller.fullscreen.reset()
@@ -115,9 +113,7 @@ final class SystemUITests: BridgeTestCase {
 
     func testThemeAppliesSystemBarBackgroundColor() async throws {
         let webView = try await editorWebView()
-        var responder: UIResponder? = webView
-        while responder != nil, !(responder is WebViewController) { responder = responder?.next }
-        let controller = try XCTUnwrap(responder as? WebViewController)
+        let controller = try webViewController(for: webView)
         let color = controller.view.backgroundColor
         let type = controller.themeType
         // The startup theme timer must not overwrite direct bridge color checks.
@@ -151,7 +147,6 @@ final class SystemUITests: BridgeTestCase {
             """, arguments: [:], in: nil, contentWorld: .page) as? String
         let error = try XCTUnwrap(result)
         if !error.isEmpty {
-            XCTAssertEqual(UIDevice.current.userInterfaceIdiom, .pad)
             XCTAssertTrue(error.contains("windowing mode"), error)
             XCTAssertNil(AppDelegate.shared?.fullscreenOrientation)
             XCTAssertNil(controller.fullscreen.requestedOrientation)

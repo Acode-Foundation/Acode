@@ -1,8 +1,8 @@
 package com.foxdebug.acode.terminal;
 
 import android.content.Context;
-import android.content.pm.PackageManager;
 import android.os.Build;
+import com.foxdebug.acode.BuildConfig;
 import java.io.*;
 import java.util.Map;
 import java.util.TimeZone;
@@ -64,21 +64,11 @@ public class ProcessManager {
     }
 
     private boolean isFdroidBuild() {
-        // F-Droid builds are intentionally pinned to targetSdkVersion 28.
-        // This convention is also exposed to scripts through the FDROID env var.
-        return getTargetSdkVersion() <= 28;
+        // The channel flavor defines this; it is also exposed to scripts through
+        // the FDROID env var. Do not infer it from targetSdkVersion.
+        return BuildConfig.FDROID;
     }
 
-    private int getTargetSdkVersion() {
-        try {
-            return context.getPackageManager()
-                .getPackageInfo(context.getPackageName(), 0)
-                .applicationInfo.targetSdkVersion;
-        } catch (PackageManager.NameNotFoundException e) {
-            return Build.VERSION_CODES.P;
-        }
-    }
-    
     /**
      * Sets up common environment variables
      */

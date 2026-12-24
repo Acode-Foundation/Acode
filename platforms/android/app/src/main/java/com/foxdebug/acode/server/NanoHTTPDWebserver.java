@@ -28,7 +28,7 @@ public class NanoHTTPDWebserver extends NanoHTTPD {
   Context context;
 
   public NanoHTTPDWebserver(int port, Context context) {
-    super(port);
+    super("127.0.0.1", port);
     this.context = context;
     this.responses = new HashMap<String, Object>();
   }

@@ -81,9 +81,10 @@ export function keyBindingsConflict(left, right) {
 }
 
 function toCodeMirrorKeyStroke(stroke) {
-	const parts = stroke.endsWith("-")
-		? [...stroke.slice(0, -1).split("-").filter(Boolean), "-"]
-		: stroke
+	const normalizedStroke = normalizeLegacyModifierSeparators(stroke);
+	const parts = normalizedStroke.endsWith("-")
+		? [...normalizedStroke.slice(0, -1).split("-").filter(Boolean), "-"]
+		: normalizedStroke
 				.split("-")
 				.map((part) => part.trim())
 				.filter(Boolean);
@@ -120,4 +121,8 @@ function toCodeMirrorKeyStroke(stroke) {
 		modifiers.has(modifier),
 	);
 	return orderedModifiers.length ? `${orderedModifiers.join("-")}-${key}` : key;
+}
+
+function normalizeLegacyModifierSeparators(stroke) {
+	return stroke.replace(/\+(?!$)/g, "-");
 }

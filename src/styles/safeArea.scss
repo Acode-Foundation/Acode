@@ -1,0 +1,94 @@
+// The iOS web view spans the full width in landscape: bands keep their
+// background to the screen edges while their content clears the camera cutout.
+:root {
+  --safe-area-left: 0px;
+  --safe-area-right: 0px;
+}
+
+// Inside a custom property, env() loses its fallback where it is unsupported.
+// The Android WebView reports the cutout and navigation bar as insets too, but
+// the native side already keeps the web view clear of them.
+@supports (left: env(safe-area-inset-left)) {
+  html[data-platform="ios"] {
+    --safe-area-left: env(safe-area-inset-left, 0px);
+    --safe-area-right: env(safe-area-inset-right, 0px);
+  }
+}
+
+// A docked sidebar covers the left edge.
+body:has(> #sidebar.tab) > #root {
+  --safe-area-left: 0px;
+}
+
+// Side-by-side panes only reach the screen edges on their outer sides; narrower
+// screens show the active pane alone at full width.
+@media (min-width: 721px) {
+  .editor-pane-split[data-direction="horizontal"] > :not(:first-child) {
+    --safe-area-left: 0px;
+  }
+
+  .editor-pane-split[data-direction="horizontal"] > :not(:last-child) {
+    --safe-area-right: 0px;
+  }
+}
+
+wc-page:not(#root) {
+  padding-left: var(--safe-area-left);
+  padding-right: var(--safe-area-right);
+
+  // A sticky `left: 0` would hold the header inside the page padding.
+  > header.tile {
+    left: auto;
+    width: auto;
+    margin-left: calc(-1 * var(--safe-area-left));
+    margin-right: calc(-1 * var(--safe-area-right));
+  }
+}
+
+wc-page > header.tile,
+#root .editor-pane-tabs,
+#root .cm-editor,
+#search-bar,
+.symbols-panel,
+.references-panel {
+  padding-left: var(--safe-area-left);
+  padding-right: var(--safe-area-right);
+}
+
+#root .editor-pane-tabs {
+  width: auto;
+  scroll-padding-inline: var(--safe-area-left) var(--safe-area-right);
+}
+
+#root .scrollbar-container.right {
+  right: var(--safe-area-right);
+}
+
+#search-bar {
+  box-sizing: border-box;
+}
+
+body.fullscreen-mode #root > header.tile {
+  padding-left: 0;
+  padding-right: 0;
+  margin-right: var(--safe-area-right);
+}
+
+#sidebar {
+  padding-left: var(--safe-area-left);
+
+  > .file-selection-bar,
+  > .user-menu {
+    margin-left: var(--safe-area-left);
+  }
+}
+
+.floating.icon,
+.notification-item-container {
+  margin-right: var(--safe-area-right);
+}
+
+#sidebar-toggler,
+.notification-item-container {
+  margin-left: var(--safe-area-left);
+}

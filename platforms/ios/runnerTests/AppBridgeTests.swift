@@ -48,6 +48,8 @@ final class AppBridgeTests: BridgeTestCase {
             return await Promise.all([
                 attempt(Bridge, 'App', 'overrideButton', ['menubutton', true]),
                 attempt(Bridge, 'App', 'clearHistory'),
+                attempt(Bridge, 'App', 'exitApp'),
+                attempt(Bridge, 'Native', 'exitApp'),
                 attempt(cordova, 'CoreAndroid', 'overrideBackbutton', [true]),
                 attempt(cordova, 'CoreAndroid', 'overrideButton', ['volumeup', true]),
                 attempt(cordova, 'CoreAndroid', 'clearHistory'),
@@ -56,6 +58,8 @@ final class AppBridgeTests: BridgeTestCase {
         XCTAssertEqual(errors, [
             "overrideButton is unavailable on iOS",
             "clearHistory is unavailable on iOS",
+            "exitApp is unavailable on iOS",
+            "exitApp is unavailable on iOS",
             "overrideButton is unavailable on iOS",
             "overrideButton is unavailable on iOS",
             "clearHistory is unavailable on iOS",
@@ -83,13 +87,23 @@ final class AppBridgeTests: BridgeTestCase {
         XCTAssertEqual(opened, true)
     }
 
-    func testEditorAvoidsSystemSafeAreas() async throws {
+    func testEditorUsesSpaceAroundSystemBars() async throws {
         let webView = try await appWebView()
+        let controller = try webViewController(for: webView)
         let window = try XCTUnwrap(webView.window)
         window.layoutIfNeeded()
         let frame = webView.convert(webView.bounds, to: window)
-        XCTAssertGreaterThanOrEqual(frame.minY, window.safeAreaInsets.top)
-        XCTAssertLessThanOrEqual(frame.maxY, window.bounds.height - window.safeAreaInsets.bottom)
+        let safe = window.safeAreaInsets
+        XCTAssertLessThanOrEqual(frame.minY - 1, safe.top + controller.bannerInsets.top)
+        let statusBar = window.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
+        let systemTop = statusBar > 0 ? min(safe.top, statusBar) : safe.top
+        XCTAssertEqual(frame.minY, systemTop + controller.bannerInsets.top, accuracy: 1)
+
+        let banner = controller.bannerInsets.bottom
+        let keyboard = controller.view.convert(controller.keyboardAvoidingGuide.layoutFrame, to: window).maxY
+        let resting = window.bounds.maxY - (banner > 0 ? safe.bottom : min(safe.bottom, 21))
+        let bottom = controller.isKeyboardVisible ? min(resting, keyboard) : resting
+        XCTAssertEqual(frame.maxY, bottom - banner, accuracy: 1)
     }
     func testEditorReadsEditsAndSavesAFile() async throws {
         let webView = try await appWebView()

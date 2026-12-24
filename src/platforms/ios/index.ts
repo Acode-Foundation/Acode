@@ -1,5 +1,5 @@
 import { fromArrayBuffer } from "../../native/base64";
-import type { NativeExec } from "../../native/bridge";
+import type { NativeExec, NativeTransport } from "../../native/bridge";
 import { createTransport } from "../../native/bridge";
 import installAPITransport from "./api";
 import installFullscreen from "./fullscreen";
@@ -15,7 +15,7 @@ export interface IOSReply {
 	length?: number;
 }
 
-export default function setup() {
+export default function setup(): NativeTransport {
 	installAPITransport();
 	const transport = createTransport((service, action, args, id) => {
 		window.webkit.messageHandlers.exec.postMessage({
@@ -59,5 +59,5 @@ export default function setup() {
 				transport.exec(resolve, reject, "System", "set-fullscreen", [active]),
 			),
 	);
-	return exec;
+	return { exec, pendingCalls: transport.pendingCalls };
 }

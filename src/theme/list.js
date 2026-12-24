@@ -10,6 +10,7 @@ import themes, { updateSystemTheme } from "./preInstalled";
 const appThemes = new Map();
 let themeApplied = false;
 let firstTime = true;
+let systemBarRetry;
 
 const darkModeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 let systemThemeWatcherActive = false;
@@ -95,9 +96,6 @@ export async function apply(id, init) {
 
 	themeApplied = true;
 	const theme = get(id);
-	const $style = document.head.get("style#app-theme") ?? (
-		<style id="app-theme"></style>
-	);
 	const update = {
 		appTheme: id,
 	};
@@ -133,6 +131,22 @@ export async function apply(id, init) {
 		}
 	}
 
+	render(theme);
+}
+
+/** Show the app theme from the settings without saving them. */
+export function refresh() {
+	const id = DOES_SUPPORT_THEME ? settings.value.appTheme : "default";
+	themeApplied = true;
+	render(get(id) ?? get("dark"));
+}
+
+/** @param {ThemeBuilder} theme */
+function render(theme) {
+	const $style = document.head.get("style#app-theme") ?? (
+		<style id="app-theme"></style>
+	);
+
 	localStorage.__primary_color = theme.primaryColor;
 	document.body.setAttribute("theme-type", theme.type);
 	$style.textContent = theme.css;
@@ -141,11 +155,12 @@ export async function apply(id, init) {
 	const primaryColor = color(theme.primaryColor).hex.toString();
 	const scheme = theme.toJSON("hex");
 	// Set status bar and navigation bar color
+	clearTimeout(systemBarRetry);
 	system.setUiTheme(primaryColor, scheme);
 
 	if (firstTime) {
-		// To make sure system bars are updated
-		setTimeout(() => {
+		// Retry at startup only if no newer theme has replaced this one.
+		systemBarRetry = setTimeout(() => {
 			system.setUiTheme(primaryColor, scheme);
 		}, 1000);
 		firstTime = false;
@@ -220,6 +235,7 @@ export default {
 	get,
 	add,
 	apply,
+	refresh,
 	update,
 	updateSystemThemeWatcher,
 };

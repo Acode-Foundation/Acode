@@ -24,6 +24,7 @@ import com.foxdebug.acode.BuildConfig
 import com.foxdebug.acode.runtime.webview.AppWebView
 import com.foxdebug.acode.runtime.webview.AcodeChromeClient
 import com.foxdebug.acode.runtime.webview.AcodeWebViewClient
+import com.foxdebug.acode.settings.AppPreferences
 import org.json.JSONException
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
@@ -42,6 +43,7 @@ open class BaseWebActivity : AppCompatActivity() {
     public override fun onCreate(state: Bundle?) {
         installSplashScreen()
         super.onCreate(state)
+        AppPreferences.initialize(this)
         context = WeakReference<Context?>(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         host = Host(this)

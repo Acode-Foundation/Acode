@@ -1,46 +1,57 @@
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { getAppConfig } = require("../config");
+const { getAppConfig, getRequestedMode } = require("../config");
 const { sync } = require("../sync");
+const { findDevice, selectDevice } = require("./iosDevices");
 const { prepareAds } = require("./iosAds");
+const {
+	prepareWebTerminal,
+} = require("../../platforms/ios/WebTerminal/prepare.cjs");
 const root = path.resolve(__dirname, "../..");
 
-module.exports = { parseOptions, build, launch };
+module.exports = { parseOptions, resolveDevice };
 if (require.main === module) {
-	try {
-		const args = process.argv.slice(2);
-		const options = parseOptions(args);
-		const artifact =
-			args.includes("run") && (!options.target || options.device)
-				? prepare(options)
-				: build(options);
-		if (args.includes("run")) launch(options, artifact);
-	} catch (error) {
+	main().catch((error) => {
 		console.error(error.message);
 		process.exitCode = 1;
-	}
+	});
+}
+
+async function main() {
+	const options = parseOptions(process.argv.slice(2));
+	if (options.action === "archive") return archive(options);
+	if (options.action === "test" && !options.target)
+		throw new Error("iOS tests require --target=<simulator UUID>.");
+	const device = await resolveDevice(options);
+	if (options.action === "test" && device.physical)
+		throw new Error("iOS tests require --target=<simulator UUID>.");
+	prepare(options);
+	const artifact = build(options, device);
+	if (options.action === "run") launch(options, device, artifact);
 }
 
 function parseOptions(args) {
 	if (args.some((arg) => /^(free|paid|fdroid|apk|bundle)$/i.test(arg))) {
 		throw new Error("iOS has one free edition; use ios dev or ios prod.");
 	}
-	if (
-		args.includes("--device") &&
-		args.some((arg) => arg.startsWith("--target="))
-	)
-		throw new Error(
-			"For an iPhone, omit --target and select the device in Xcode.",
-		);
 	return {
 		...getAppConfig("ios"),
-		mode: args.some((arg) => ["p", "prod"].includes(arg)) ? "Release" : "Debug",
-		action: args.includes("test") ? "test" : "build",
+		mode: getRequestedMode(args) === "prod" ? "Release" : "Debug",
+		action: args.includes("test")
+			? "test"
+			: args.includes("run")
+				? "run"
+				: "archive",
 		skipWeb: args.includes("--skip-web"),
 		skipTests: args.filter((arg) => arg.startsWith("-skip-testing:")),
-		device: args.includes("--device"),
 		target: args.find((arg) => arg.startsWith("--target="))?.slice(9),
 	};
+}
+
+async function resolveDevice(options) {
+	return options.target ? findDevice(options.target) : await selectDevice();
 }
 
 function prepare(options) {
@@ -62,34 +73,20 @@ function prepare(options) {
 		);
 	}
 	prepareAds(options.mode);
+	prepareWebTerminal();
 }
 
-function build(options) {
-	if (options.action === "test" && (!options.target || options.device))
-		throw new Error("iOS tests require --target=<simulator UUID>.");
-	prepare(options);
-	const sdk = options.device ? "iphoneos" : "iphonesimulator";
+function build(options, device) {
+	if (device.physical) requireTeam();
+	const sdk = device.physical ? "iphoneos" : "iphonesimulator";
 	run("xcodebuild", [
-		"-project",
-		"platforms/ios/runner.xcodeproj",
-		"-scheme",
-		"runner",
-		"-configuration",
-		options.mode,
+		...projectArgs(options),
 		"-sdk",
 		sdk,
 		"-destination",
-		options.action === "test"
-			? `platform=iOS Simulator,id=${options.target}`
-			: options.device
-				? "generic/platform=iOS"
-				: "generic/platform=iOS Simulator",
-		"-derivedDataPath",
-		".ios-build",
-		"-clonedSourcePackagesDirPath",
-		".ios-build/SourcePackages",
-		...(options.device
-			? ["CODE_SIGNING_ALLOWED=NO"]
+		`id=${device.udid}`,
+		...(device.physical
+			? ["-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration"]
 			: ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-"]),
 		...(options.action === "test"
 			? [
@@ -101,10 +98,10 @@ function build(options) {
 					...(process.env.CI
 						? ["-retry-tests-on-failure", "-test-iterations", "3"]
 						: []),
-					...(options.skipTests || []),
+					...options.skipTests,
+					"test",
 				]
-			: []),
-		options.action,
+			: ["build"]),
 	]);
 	const artifact = path.join(
 		root,
@@ -116,43 +113,110 @@ function build(options) {
 	return artifact;
 }
 
-function launch(options, artifact) {
-	if (options.device || !options.target) {
-		run("open", [
-			"-b",
-			"com.apple.dt.Xcode",
-			path.join(root, "platforms/ios/runner.xcodeproj"),
+function archive(options) {
+	requireTeam();
+	prepare(options);
+	const { version, versionCode } = require("../../package.json");
+	const [day, time] = localTimestamp(new Date());
+	const archivePath = path.join(
+		os.homedir(),
+		"Library/Developer/Xcode/Archives",
+		day,
+		`Acode-${version}-${versionCode}${options.mode === "Debug" ? "-debug" : ""}-${time}.xcarchive`,
+	);
+	run("xcodebuild", [
+		...projectArgs(options),
+		"-destination",
+		"generic/platform=iOS",
+		"-archivePath",
+		archivePath,
+		"-allowProvisioningUpdates",
+		"archive",
+	]);
+	console.log(`Archived ${archivePath}`);
+	if (process.env.CI) return;
+	run("open", ["-b", "com.apple.dt.Xcode", archivePath]);
+}
+
+function launch(options, device, artifact) {
+	if (device.physical) {
+		run("xcrun", [
+			"devicectl",
+			"device",
+			"install",
+			"app",
+			"--device",
+			device.udid,
+			artifact,
 		]);
-		console.log(
-			"In Xcode, select the runner scheme and your iPhone, then press Cmd+R to build and install.",
-		);
-		if (options.mode === "Release")
-			console.log("Set the scheme's Run build configuration to Release.");
+		run("xcrun", [
+			"devicectl",
+			"device",
+			"process",
+			"launch",
+			"--device",
+			device.udid,
+			"--terminate-existing",
+			options.targetId,
+		]);
 		return;
 	}
-	const target = options.target;
-	const devices = JSON.parse(
-		run(
-			"xcrun",
-			["simctl", "list", "devices", "available", "--json"],
-			{},
-			true,
-		),
-	);
-	const device = Object.values(devices.devices)
-		.flat()
-		.find((device) => device.udid === target);
-	if (!device)
-		throw new Error(
-			`Simulator ${target} not found. For an iPhone, omit --target and select the device in Xcode.`,
-		);
-	if (device.state !== "Booted") run("xcrun", ["simctl", "boot", target]);
-	run("xcrun", ["simctl", "bootstatus", target, "-b"]);
-	spawnSync("xcrun", ["simctl", "terminate", target, options.targetId], {
+	if (!device.booted) run("xcrun", ["simctl", "boot", device.udid]);
+	showSimulator(device);
+	run("xcrun", ["simctl", "bootstatus", device.udid, "-b"]);
+	spawnSync("xcrun", ["simctl", "terminate", device.udid, options.targetId], {
 		stdio: "ignore",
 	});
-	run("xcrun", ["simctl", "install", target, artifact]);
-	run("xcrun", ["simctl", "launch", target, options.targetId]);
+	run("xcrun", ["simctl", "install", device.udid, artifact]);
+	run("xcrun", ["simctl", "launch", device.udid, options.targetId]);
+}
+
+function showSimulator(device) {
+	// Xcode 27 replaced Simulator.app with DeviceHub.app.
+	const opened = ["Simulator", "DeviceHub"].some(
+		(app) =>
+			spawnSync(
+				"open",
+				["-a", app, "--args", "-CurrentDeviceUDID", device.udid],
+				{ stdio: "ignore" },
+			).status === 0,
+	);
+	if (!opened)
+		console.warn("Could not open the simulator window; launching anyway.");
+}
+
+function localTimestamp(date) {
+	const pad = (value) => String(value).padStart(2, "0");
+	return [
+		`${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+		`${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`,
+	];
+}
+
+function projectArgs(options) {
+	return [
+		"-project",
+		"platforms/ios/runner.xcodeproj",
+		"-scheme",
+		"runner",
+		"-configuration",
+		options.mode,
+		"-derivedDataPath",
+		".ios-build",
+		"-clonedSourcePackagesDirPath",
+		".ios-build/SourcePackages",
+	];
+}
+
+function requireTeam() {
+	const config = path.join(root, "platforms/ios/Config.xcconfig");
+	const team = fs.existsSync(config)
+		? fs.readFileSync(config, "utf8").match(/^\s*DEVELOPMENT_TEAM\s*=\s*(\S+)/m)
+		: null;
+	if (!team)
+		throw new Error(
+			"Set DEVELOPMENT_TEAM in platforms/ios/Config.xcconfig (copy Config.xcconfig.example) to sign for an iPhone.",
+		);
 }
 
 function run(command, args, env = {}, capture = false) {

@@ -343,10 +343,10 @@ function isPointerOrTouchSelection(update: ViewUpdate): boolean {
 	);
 }
 
-function closeHoverIfNeeded(view: EditorView): void {
-	if (hasHoverTooltips(view.state)) {
-		view.dispatch({ effects: closeHoverTooltips });
-	}
+function closeHoverIfNeeded(view: EditorView): boolean {
+	if (!hasHoverTooltips(view.state)) return false;
+	view.dispatch({ effects: closeHoverTooltips });
+	return true;
 }
 
 // Matches `#12`, `#L12`, `#L12,5`, `#12:5` style line/column fragments.
@@ -481,6 +481,12 @@ const closeHoverOnInteraction = ViewPlugin.fromClass(
 			},
 		},
 	},
+);
+
+// Without a hover open, Escape falls through to the next binding
+// (simplifySelection). Quick tools' Esc reaches it through the keymap too.
+const closeHoverOnEscape = Prec.high(
+	keymap.of([{ key: "Escape", run: closeHoverIfNeeded }]),
 );
 
 function getSignatureHelp(
@@ -899,6 +905,7 @@ export const signatureKeymap: readonly KeyBinding[] = [
 const defaultHoverTooltipsExtension: Extension = [
 	hoverTooltip(lspTooltipSource, { hideOnChange: true }),
 	closeHoverOnInteraction,
+	closeHoverOnEscape,
 ];
 
 export function hoverTooltips(config: { hoverTime?: number } = {}): Extension {
@@ -909,6 +916,7 @@ export function hoverTooltips(config: { hoverTime?: number } = {}): Extension {
 			hoverTime: config.hoverTime,
 		}),
 		closeHoverOnInteraction,
+		closeHoverOnEscape,
 	];
 }
 

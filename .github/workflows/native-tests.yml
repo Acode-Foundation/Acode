@@ -103,11 +103,18 @@ jobs:
             distribution: fdroid
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Include the Android variant in the Gradle cache key
+        run: printf '%s\n' '${{ matrix.variant }}' '${{ matrix.distribution }}' > .android-cache-variant
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '26'
           cache: gradle
+          cache-dependency-path: |
+            .android-cache-variant
+            platforms/android/**/*.gradle*
+            platforms/android/**/gradle*.properties
+            platforms/android/gradle/libs.versions.toml
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '24'
@@ -126,7 +133,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
-    timeout-minutes: 30
+    # A normal run takes about 30 minutes; slow simulator boots add 10 more.
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -168,9 +176,9 @@ jobs:
           python3 -m venv .ios-build/ssh-fixture-venv
           .ios-build/ssh-fixture-venv/bin/pip install -r tests/fixtures/ssh/requirements.txt
           # Temporarily exclude Alpine process exits on hosted runners (run 41789669396).
-          # Local runs retain these tests; InAppRunnerTests also starts Alpine.
+          # Local runs retain these tests; InAppRunnerTests and WebTerminalTests also start Alpine.
           skips=()
-          for test in AlpineInteractionTests AlpineLspTests AlpineNodeTests AlpinePackageTests AlpineSignalTests AlpineSimdTests AlpineTerminalServerTests AlpineTerminalTests InAppRunnerTests; do
+          for test in AlpineInteractionTests AlpineLspTests AlpineNodeTests AlpinePackageTests AlpineSignalTests AlpineSimdTests AlpineTerminalServerTests AlpineTerminalTests InAppRunnerTests WebTerminalTests; do
             if [[ "$test" == AlpineNodeTests && "$RUN_ALPINE_NODE_TESTS" == true ]]; then continue; fi
             skips+=("-skip-testing:runnerTests/$test")
           done

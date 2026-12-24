@@ -912,6 +912,7 @@
 	"error-not-found": "This file or folder no longer exists. It may have been moved, renamed or deleted.",
 	"error-no-space": "There isn't enough storage space left on this device.",
 	"error-network": "Couldn't reach the server. Check your connection and try again.",
+	"error-local-network": "Couldn't reach the server. If it is on your local network, allow the Nearby devices permission for Acode in Android settings and try again.",
 	"files saved count": "Files saved: {count}",
 	"files not saved count": "Files not saved: {count}",
 	"use native index": "Use native index",
@@ -932,5 +933,11 @@
 	"store network error": "The store could not connect. Check your internet connection and try again.",
 	"store error code": "The store request failed (code {code}). Please try again.",
 	"sponsor confirmation pending": "Your sponsorship is registered. Store confirmation is still pending. Acode will retry when you return to the app or reopen Sponsorship. You will not be charged again.",
-	"sponsor recovery failed": "Unable to recover sponsorship. Please try again."
+	"sponsor recovery failed": "Unable to recover sponsorship. Please try again.",
+	"cursor controller": "Cursor controller",
+	"cursor controller haptics": "Cursor controller haptics",
+	"settings-info-app-cursor-controller": "Show a pointing-stick knob between the Quick Tools rows. Drag it to move the caret exactly with your finger; hold it still first to select text.",
+	"settings-info-app-cursor-controller-haptics": "Feel a tick each time the cursor controller moves the caret. Also follows Vibrate on tap and the system touch feedback setting.",
+	"show welcome on startup": "Show welcome page on startup",
+	"settings applied": "Settings applied"
 }

@@ -936,6 +936,12 @@ declare type LangStrings = {
 	"store error code": string;
 	"sponsor confirmation pending": string;
 	"sponsor recovery failed": string;
+	"cursor controller": string;
+	"cursor controller haptics": string;
+	"settings-info-app-cursor-controller": string;
+	"settings-info-app-cursor-controller-haptics": string;
+	"show welcome on startup": string;
+	"settings applied": string;
 };
 
 declare var strings: LangStrings;

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { Text } from "@codemirror/state";
 import ts from "typescript";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isBinaryFile } from "../../src/utils/binaryExtensions";
@@ -39,6 +40,9 @@ describe("openFile cancellation", () => {
 	let controller;
 	let titleLoader;
 	let loaderVisible;
+	let languageLoads;
+	let recommendModePlugin;
+	let alert;
 
 	beforeEach(() => {
 		controller = new AbortController();
@@ -52,20 +56,31 @@ describe("openFile cancellation", () => {
 			}),
 		};
 		manager = { getFile: vi.fn(), activeFile: null };
+		languageLoads = [];
 		stat = vi.fn().mockResolvedValue({ name: "target.txt", length: 10 });
 		readFile = vi.fn().mockResolvedValue("bytes");
 		decode = vi.fn().mockResolvedValue("target text");
 		detectEncoding = vi.fn().mockResolvedValue("UTF-8");
 		handler = { getFileHandler: vi.fn() };
+		recommendModePlugin = vi.fn();
+		alert = vi.fn();
 		recents = { addFile: vi.fn() };
 		createEditor = vi.fn(function (name, options) {
 			manager.activeFile = { name, ...options };
 		});
 		const dependencies = {
 			fileSystem: { default: () => ({ stat, readFile }) },
-			"@codemirror/state": {},
+			"cm/modelist": {
+				getModeForPath: (name) => ({
+					getExtension: () => () => {
+						languageLoads.push(name);
+						return Promise.resolve([]);
+					},
+				}),
+			},
+			"@codemirror/state": { Text },
 			"components/audioPlayer": {},
-			"dialogs/alert": {},
+			"dialogs/alert": { default: alert },
 			"dialogs/confirm": {},
 			"dialogs/loader": {
 				default: titleLoader,
@@ -79,6 +94,7 @@ describe("openFile cancellation", () => {
 			"./fileSessionPersistence": { promoteSessionPersistence: vi.fn() },
 			"./fileTypeHandler": { default: handler },
 			"./recents": { default: recents },
+			"./recommendModePlugin": { default: recommendModePlugin },
 			"./settings": {
 				default: { value: { maxFileSize: 10, defaultFileEncoding: "auto" } },
 			},
@@ -101,6 +117,16 @@ describe("openFile cancellation", () => {
 		expect(createEditor).toHaveBeenCalledOnce();
 		expect(manager.activeFile.text).toBe("target text");
 		expect(recents.addFile).toHaveBeenCalledWith("target");
+	});
+
+	it("starts loading the file's language before reading it", async () => {
+		let loadsWhenRead = null;
+		readFile.mockImplementation(async () => {
+			loadsWhenRead = [...languageLoads];
+			return "bytes";
+		});
+		await openFile("target", { render: true });
+		expect(loadsWhenRead).toEqual(["target.txt"]);
 	});
 
 	it("opens supplied empty text as unsaved instead of reading the file", async () => {
@@ -129,6 +155,7 @@ describe("openFile cancellation", () => {
 		await expect(
 			openFile("content://provider/42", { external: true }),
 		).rejects.toMatchObject({ code: "DOCUMENT_HANDLER_UNAVAILABLE" });
+		expect(recommendModePlugin).not.toHaveBeenCalled();
 		expect(readFile).not.toHaveBeenCalled();
 		expect(createEditor).not.toHaveBeenCalled();
 		expect(loaderVisible).toBe(false);
@@ -192,6 +219,28 @@ describe("openFile cancellation", () => {
 		expect(decode).not.toHaveBeenCalled();
 		expect(createEditor).not.toHaveBeenCalled();
 		expect(loaderVisible).toBe(false);
+	});
+
+	it("recommends a mode plugin for binary files before rejecting their size", async () => {
+		vi.stubGlobal("strings", {
+			error: "Error",
+			"file too large": "File too large ({size})",
+		});
+		stat.mockResolvedValue({ name: "archive.zip", length: 50_000_000 });
+		await openFile("archive.zip");
+		vi.unstubAllGlobals();
+		expect(recommendModePlugin).toHaveBeenCalledWith("archive.zip");
+		expect(alert).toHaveBeenCalledOnce();
+		expect(readFile).not.toHaveBeenCalled();
+	});
+
+	it("leaves binary files from other apps to the failure dialog", async () => {
+		stat.mockResolvedValue({ name: "archive.zip", length: 50_000_000 });
+		await expect(
+			openFile("content://provider/archive", { external: true }),
+		).rejects.toThrow("File too large");
+		expect(recommendModePlugin).not.toHaveBeenCalled();
+		expect(readFile).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -358,4 +407,40 @@ describe("openFile cancellation", () => {
 		await opening;
 		expect(loaderVisible).toBe(false);
 	});
+
+	it("updates an open tab in the background without switching to it", async () => {
+		const file = openTab("foo");
+		await openFile("target", { render: false, text: "bar" });
+		expect(file.makeActive).not.toHaveBeenCalled();
+		expect(file.session.setValue).toHaveBeenCalledWith("bar");
+		expect(manager.editor.dispatch).not.toHaveBeenCalled();
+	});
+
+	it("leaves an open tab alone in the background when the text is the same", async () => {
+		const file = openTab("foo");
+		await openFile("target", { render: false, text: "foo" });
+		expect(file.makeActive).not.toHaveBeenCalled();
+		expect(file.session.setValue).not.toHaveBeenCalled();
+	});
+
+	it("still switches to an open tab when it should render", async () => {
+		const file = openTab("foo");
+		await openFile("target", { text: "bar" });
+		expect(file.makeActive).toHaveBeenCalledOnce();
+		expect(manager.editor.dispatch).toHaveBeenCalledOnce();
+	});
+
+	function openTab(text) {
+		const file = {
+			loaded: true,
+			makeActive: vi.fn(),
+			session: {
+				doc: Text.of(text.split("\n")),
+				setValue: vi.fn(),
+			},
+		};
+		manager.getFile.mockReturnValue(file);
+		manager.editor = { dispatch: vi.fn(), state: { doc: { length: 0 } } };
+		return file;
+	}
 });

@@ -170,6 +170,10 @@ describe("getModeForPath", () => {
 		expect(syntax).toContain("Table");
 	});
 
+	it.each(["page.xhtml", "page.xht"])("opens %s as HTML", (path) => {
+		expect(getModeForPath(path).name).toBe("html");
+	});
+
 	it("matches the previous sort-and-scan result for built-in modes", () => {
 		const paths = collectParityPaths();
 		expect(paths.length).toBeGreaterThan(100);

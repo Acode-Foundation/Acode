@@ -1,4 +1,5 @@
 import settings from "lib/settings";
+import withLocalNetworkPermission from "lib/withLocalNetworkPermission";
 import { decode, encode } from "utils/encodings";
 import helpers from "utils/helpers";
 import loadMimeTypes from "utils/mimeTypes";
@@ -396,7 +397,9 @@ class SftpClient {
 		}
 
 		pendingConnectionID = this.#connectionID;
-		pendingConnection = this.#connectWithRetry();
+		pendingConnection = withLocalNetworkPermission(() =>
+			this.#connectWithRetry(),
+		);
 
 		try {
 			return await pendingConnection;
@@ -413,9 +416,9 @@ class SftpClient {
 	 * @param {string} requestID Native request ID used for cancellation
 	 */
 	testConnection(requestID) {
-		return new Promise((resolve, reject) => {
-			sftp.testProfile(this.#profileID, requestID, 10000, resolve, reject);
-		});
+		return withLocalNetworkPermission(() =>
+			helpers.promisify(sftp.testProfile, this.#profileID, requestID, 10000),
+		);
 	}
 
 	/** Cancel an in-flight profile test. */

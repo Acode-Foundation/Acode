@@ -3,6 +3,7 @@ import { LanguageSupport, LRLanguage } from "@codemirror/language";
 import { styleTags, tags as t } from "@lezer/highlight";
 import { memberProperty } from "../../highlightTags";
 import { jsdocWrap } from "../jsdoc";
+import { continueCommentKeymap } from "../jsdoc/continueComment";
 
 const highlightTags = styleTags({
 	// Lezer tags class and interface method names like property definitions;
@@ -16,8 +17,8 @@ const highlightTags = styleTags({
 
 /**
  * JavaScript/TypeScript support with JSDoc highlighting inside `/** *\/`
- * comments, method names tagged as functions and property names tagged as
- * {@link memberProperty}.
+ * comments (Enter continues their ` * ` prefix), method names tagged as
+ * functions and property names tagged as {@link memberProperty}.
  */
 export function javascriptSupport(
 	config: { jsx?: boolean; typescript?: boolean } = {},
@@ -27,6 +28,6 @@ export function javascriptSupport(
 	if (!(language instanceof LRLanguage)) return support;
 	return new LanguageSupport(
 		language.configure({ props: [highlightTags], wrap: jsdocWrap }),
-		support.support,
+		[support.support, continueCommentKeymap],
 	);
 }

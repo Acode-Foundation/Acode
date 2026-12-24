@@ -110,39 +110,10 @@ internal class FileChooser(private val host: Host) {
                         resultCode: Int,
                         intent: Intent?
                     ) {
-                        // Handle result
-                        var result: Array<Uri?>? = null
-                        if (resultCode == Activity.RESULT_OK) {
-                            val uris: MutableList<Uri?> = ArrayList<Uri?>()
-
-                            if (intent != null && intent.getData() != null) {
-                                // single file
-                                Log.v(
-                                    LOG_TAG,
-                                    "Adding file (single): " + intent.getData()
-                                )
-                                uris.add(intent.getData())
-                            } else if (captureUri != null) {
-                                // camera
-                                Log.v(LOG_TAG, "Adding camera capture: " + captureUri)
-                                uris.add(captureUri)
-                            } else if (intent != null && intent.getClipData() != null) {
-                                // multiple files
-                                val clipData = intent.getClipData()
-                                val count = clipData!!.getItemCount()
-                                for (i in 0..<count) {
-                                    val uri = clipData.getItemAt(i).getUri()
-                                    Log.v(LOG_TAG, "Adding file (multiple): " + uri)
-                                    if (uri != null) {
-                                        uris.add(uri)
-                                    }
-                                }
-                            }
-
-                            if (!uris.isEmpty()) {
-                                Log.d(LOG_TAG, "Receive file chooser URL: " + uris)
-                                result = uris.toTypedArray<Uri?>()
-                            }
+                        var result = FileChooserResult.parse(resultCode, intent)
+                        if (result == null && resultCode == Activity.RESULT_OK && captureUri != null) {
+                            Log.v(LOG_TAG, "Adding camera capture: " + captureUri)
+                            result = arrayOf<Uri?>(captureUri)
                         }
                         filePathsCallback.onReceiveValue(result)
                     }

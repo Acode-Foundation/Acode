@@ -5,6 +5,7 @@ import confirm from "dialogs/confirm";
 import prompt from "dialogs/prompt";
 import select from "dialogs/select";
 import recents from "lib/recents";
+import reviewPrompt from "lib/reviewPrompt";
 import FileBrowser from "pages/fileBrowser";
 import { detectEol, getEolSeparator } from "utils/eol";
 import helpers from "utils/helpers";
@@ -180,12 +181,18 @@ async function saveFile(
 		// The format command works on the active editor, so only format when the
 		// file being saved is the one shown (bulk saves cover background tabs).
 		if (appSettings.value.formatOnSave && editorManager.activeFile === file) {
+			const docBeforeFormat = file.session?.doc;
 			file.markChanged = false;
 			try {
-				acode.exec("format", false);
+				await acode.exec("format", false);
+			} catch (error) {
+				console.error(error);
 			} finally {
 				file.markChanged = true;
 			}
+			if (!isCurrent()) return false;
+			if (file.session?.doc !== docBeforeFormat)
+				file.markEdited({ exact: true });
 		}
 
 		const savedDoc = file.session?.doc || null;
@@ -207,6 +214,8 @@ async function saveFile(
 			eol: savedEol,
 		});
 		saved = true;
+
+		if (!automatic) reviewPrompt.recordSave();
 
 		if (file.location) {
 			recents.addFolder(file.location);
@@ -281,6 +290,8 @@ async function saveFile(
 			["overwrite", strings.overwrite],
 			["newname", strings["enter file name"]],
 		]);
+
+		if (!action) return;
 
 		if (action === "newname") {
 			filename = await getfilename(url, filename);

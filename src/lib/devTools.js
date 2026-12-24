@@ -1,8 +1,6 @@
-import fsOperation from "fileSystem";
-import loader from "dialogs/loader";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
-import config from "./config";
+import downloadEruda from "./downloadEruda";
 import { discardStartupLogs, takeStartupLogs } from "./startupLogBuffer";
 
 let erudaInstance = null;
@@ -113,27 +111,9 @@ export default devTools;
 async function initEruda(showLoader, initGeneration) {
 	try {
 		const erudaPath = Url.join(DATA_STORAGE, "eruda.js");
-		const fs = fsOperation(erudaPath);
-
-		if (!(await fs.exists())) {
-			if (showLoader) {
-				loader.create(
-					strings["downloading file"]?.replace("{file}", "eruda.js") ||
-						"Downloading eruda.js...",
-					strings["downloading..."] || "Downloading...",
-				);
-			}
-
-			try {
-				const erudaScript = await fsOperation(config.ERUDA_CDN).readFile(
-					"utf-8",
-				);
-				await fsOperation(DATA_STORAGE).createFile("eruda.js", erudaScript);
-			} catch {
-			} finally {
-				if (showLoader) loader.destroy();
-			}
-		}
+		try {
+			await downloadEruda(showLoader);
+		} catch {}
 
 		const internalUri = await helpers.toInternalUri(erudaPath);
 
