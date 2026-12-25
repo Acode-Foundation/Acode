@@ -39,6 +39,11 @@ declare type LangStrings = {
 	"file is not supported": string;
 	"file not supported": string;
 	"file too large": string;
+	"open large file": string;
+	"open anyway": string;
+	"max file size": string;
+	"settings-info-editor-max-file-size": string;
+	"error-no-memory": string;
 	"file renamed": string;
 	"file saved": string;
 	"folder added": string;

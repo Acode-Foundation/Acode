@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import { Text } from "@codemirror/state";
+import { filesize } from "filesize";
 import ts from "typescript";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isBinaryFile } from "../../src/utils/binaryExtensions";
 
 // openFile contains app-specific JSX. Compile the actual module for this
@@ -43,6 +44,9 @@ describe("openFile cancellation", () => {
 	let languageLoads;
 	let recommendModePlugin;
 	let alert;
+	let confirm;
+	let showError;
+	let hasMemoryToOpen;
 
 	beforeEach(() => {
 		controller = new AbortController();
@@ -64,6 +68,9 @@ describe("openFile cancellation", () => {
 		handler = { getFileHandler: vi.fn() };
 		recommendModePlugin = vi.fn();
 		alert = vi.fn();
+		confirm = vi.fn().mockResolvedValue(true);
+		hasMemoryToOpen = vi.fn(() => true);
+		showError = vi.fn();
 		recents = { addFile: vi.fn() };
 		createEditor = vi.fn(function (name, options) {
 			manager.activeFile = { name, ...options };
@@ -81,14 +88,20 @@ describe("openFile cancellation", () => {
 			"@codemirror/state": { Text },
 			"components/audioPlayer": {},
 			"dialogs/alert": { default: alert },
-			"dialogs/confirm": {},
+			"dialogs/confirm": { default: confirm },
 			"dialogs/loader": {
 				default: titleLoader,
 			},
+			filesize: { filesize },
 			"palettes/changeEncoding": {},
 			"utils/encodings": { decode, detectEncoding },
 			"utils/helpers": {
-				default: { getStatMtime: () => 0, isBinary: isBinaryFile },
+				default: {
+					error: showError,
+					getStatMtime: () => 0,
+					hasMemoryToOpen,
+					isBinary: isBinaryFile,
+				},
 			},
 			"./editorFile": { default: createEditor },
 			"./fileSessionPersistence": { promoteSessionPersistence: vi.fn() },
@@ -221,26 +234,114 @@ describe("openFile cancellation", () => {
 		expect(loaderVisible).toBe(false);
 	});
 
-	it("recommends a mode plugin for binary files before rejecting their size", async () => {
-		vi.stubGlobal("strings", {
-			error: "Error",
-			"file too large": "File too large ({size})",
+	describe("files over the size limit", () => {
+		beforeEach(() => {
+			vi.stubGlobal("strings", {
+				error: "Error",
+				"file too large": "File too large ({size})",
+				warning: "Warning",
+				"open anyway": "Open anyway",
+				"open large file": "{name} is {size}",
+				"error-no-memory": "Not enough memory",
+			});
+			stat.mockResolvedValue({ name: "$&.txt", length: 50_000_000 });
 		});
-		stat.mockResolvedValue({ name: "archive.zip", length: 50_000_000 });
-		await openFile("archive.zip");
-		vi.unstubAllGlobals();
-		expect(recommendModePlugin).toHaveBeenCalledWith("archive.zip");
-		expect(alert).toHaveBeenCalledOnce();
-		expect(readFile).not.toHaveBeenCalled();
+		afterEach(() => vi.unstubAllGlobals());
+
+		it.each([
+			["the app", {}],
+			["another app", { external: true }],
+		])("opens them from %s once confirmed", async (source, options) => {
+			await openFile("content://provider/large", options);
+			expect(confirm).toHaveBeenCalledExactlyOnceWith(
+				"Warning",
+				"$&.txt is 50 MB",
+				false,
+				{ confirmText: "Open anyway", signal: undefined },
+			);
+			expect(createEditor).toHaveBeenCalledOnce();
+		});
+
+		it.each([
+			["the app", {}],
+			["another app", { external: true }],
+		])("does not read them from %s when declined", async (source, options) => {
+			confirm.mockResolvedValueOnce(false);
+			await openFile("content://provider/large", options);
+			expect(readFile).not.toHaveBeenCalled();
+			expect(createEditor).not.toHaveBeenCalled();
+			expect(loaderVisible).toBe(false);
+		});
+
+		it("refuses files that can't fit in a string", async () => {
+			stat.mockResolvedValue({ name: "huge.txt", length: 600_000_000 });
+			await openFile("huge");
+			expect(alert).toHaveBeenCalledExactlyOnceWith(
+				"Error",
+				"File too large (500 MB)",
+			);
+			await expect(openFile("huge", { external: true })).rejects.toThrow(
+				"File too large",
+			);
+			expect(confirm).not.toHaveBeenCalled();
+			expect(readFile).not.toHaveBeenCalled();
+		});
+
+		it("refuses them before asking when the device lacks the memory", async () => {
+			hasMemoryToOpen.mockReturnValue(false);
+			await openFile("large");
+			expect(hasMemoryToOpen).toHaveBeenCalledWith(
+				expect.objectContaining({ length: 50_000_000 }),
+			);
+			expect(alert).toHaveBeenCalledExactlyOnceWith(
+				"Error",
+				"Not enough memory",
+			);
+			await expect(openFile("large", { external: true })).rejects.toThrow(
+				"OutOfMemoryError",
+			);
+			expect(confirm).not.toHaveBeenCalled();
+			expect(readFile).not.toHaveBeenCalled();
+		});
+
+		it("does not read them when cancelled while asking", async () => {
+			const answer = deferred();
+			confirm.mockReturnValueOnce(answer.promise);
+			const opening = openFile("large", { signal: controller.signal });
+			await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+			controller.abort();
+			answer.resolve(true);
+			await opening;
+			expect(readFile).not.toHaveBeenCalled();
+		});
+
+		it("recommends a mode plugin for binary files before asking", async () => {
+			confirm.mockResolvedValueOnce(false);
+			stat.mockResolvedValue({ name: "archive.zip", length: 50_000_000 });
+			await openFile("archive.zip");
+			expect(recommendModePlugin).toHaveBeenCalledWith("archive.zip");
+			expect(confirm).toHaveBeenCalledOnce();
+			expect(readFile).not.toHaveBeenCalled();
+		});
+
+		it("leaves binary files from other apps to the failure dialog", async () => {
+			stat.mockResolvedValue({ name: "archive.zip", length: 50_000_000 });
+			await expect(
+				openFile("content://provider/archive", { external: true }),
+			).rejects.toThrow("Unsupported file");
+			expect(confirm).not.toHaveBeenCalled();
+			expect(recommendModePlugin).not.toHaveBeenCalled();
+			expect(readFile).not.toHaveBeenCalled();
+		});
 	});
 
-	it("leaves binary files from other apps to the failure dialog", async () => {
-		stat.mockResolvedValue({ name: "archive.zip", length: 50_000_000 });
-		await expect(
-			openFile("content://provider/archive", { external: true }),
-		).rejects.toThrow("File too large");
-		expect(recommendModePlugin).not.toHaveBeenCalled();
-		expect(readFile).not.toHaveBeenCalled();
+	it("shows an error when a file can't be read", async () => {
+		const error = "java.lang.OutOfMemoryError: Failed to allocate";
+		readFile.mockRejectedValueOnce(error);
+		await openFile("target", { render: true });
+		expect(showError).toHaveBeenCalledExactlyOnceWith(error);
+		expect(createEditor).not.toHaveBeenCalled();
+		expect(loaderVisible).toBe(false);
 	});
 
 	it.each([

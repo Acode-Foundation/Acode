@@ -497,7 +497,7 @@ public class SDcard extends Service {
               }
               is.close();
               callback.success(outputStream.toByteArray());
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
               callback.error(e.toString());
             }
           }
@@ -543,7 +543,7 @@ public class SDcard extends Service {
                 }
               }
               callback.success(sb.toString());
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
               callback.error(e.toString());
             }
           }
@@ -582,10 +582,11 @@ public class SDcard extends Service {
                 }
                 Charset charset = Charset.forName(charSetName);
 
+                // Opening the stream empties the file, so encode first.
+                byte[] bytes = content.getBytes(charset);
                 try (OutputStream op = context
                   .getContentResolver()
                   .openOutputStream(file.getUri(), "rwt")) {
-                  byte[] bytes = content.getBytes(charset);
                   op.write(bytes);
                   op.flush();
                 }
@@ -593,7 +594,7 @@ public class SDcard extends Service {
               } else {
                 callback.error("No write permission");
               }
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
               callback.error(e.toString());
             }
           }
@@ -621,6 +622,10 @@ public class SDcard extends Service {
                 return;
               }
               if (canWrite(file.getUri())) {
+                // Opening the stream empties the file, so decode first.
+                byte[] bytes = isArrayBuffer
+                  ? Base64.decode(content, Base64.DEFAULT)
+                  : null;
                 OutputStream op = context
                   .getContentResolver()
                   .openOutputStream(file.getUri(), "rwt");
@@ -628,7 +633,6 @@ public class SDcard extends Service {
                 PrintWriter pw = new PrintWriter(op, true);
 
                 if (isArrayBuffer) {
-                  byte[] bytes = Base64.decode(content, Base64.DEFAULT);
                   // write bytes to file
                   op.write(bytes);
                 } else {
@@ -642,7 +646,7 @@ public class SDcard extends Service {
               } else {
                 callback.error("No write permission");
               }
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
               callback.error(e.toString());
             }
           }
