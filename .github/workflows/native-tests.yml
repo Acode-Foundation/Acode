@@ -107,7 +107,7 @@ jobs:
         run: printf '%s\n' '${{ matrix.variant }}' '${{ matrix.distribution }}' > .android-cache-variant
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: '26'
           cache: gradle
           cache-dependency-path: |
