@@ -154,9 +154,26 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.absolutePath)
 }
 
+val verifyFdroidWebBundle = tasks.register("verifyFdroidWebBundle") {
+    val bundle = layout.projectDirectory.dir("src/main/assets/bundle").asFile
+    // Native unit tests also run preBuild on checkouts without web assets.
+    onlyIf { bundle.exists() }
+    doLast {
+        val entry = bundle.resolve("build/main.js")
+        val marker = "/* Acode F-Droid */".toByteArray()
+        val fdroid = entry.isFile && entry.inputStream().use { it.readNBytes(marker.size).contentEquals(marker) }
+        if (!fdroid || bundle.resolve("preinstalled").exists()) {
+            throw GradleException("Invalid F-Droid web assets. Rebuild for fdroid without --skip-web.")
+        }
+    }
+}
+
 androidComponents {
     beforeVariants(selector().all()) { variant ->
         variant.enable = variant.productFlavors.first { it.first == "edition" }.second == selectedEdition
+    }
+    onVariants(selector().withFlavor("channel" to "fdroid")) { variant ->
+        variant.lifecycleTasks.registerPreBuild(verifyFdroidWebBundle)
     }
 }
 

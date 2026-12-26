@@ -10,10 +10,10 @@ import auth, { loginEvents } from "lib/auth";
 import config from "lib/config";
 import customTab from "lib/customTab";
 import installPlugin from "lib/installPlugin";
-import InstallState from "lib/installState";
 import platform from "lib/platform";
 import settings from "lib/settings";
 import { interstitialAd } from "lib/startAd";
+import uninstallPlugin from "lib/uninstallPlugin";
 import markdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import markdownItFootnote from "markdown-it-footnote";
@@ -251,14 +251,7 @@ export default async function PluginInclude(
 
 	async function uninstall() {
 		try {
-			const pluginDir = Url.join(PLUGIN_DIR, plugin.id);
-			const state = await InstallState.new(plugin.id);
-			await Promise.all([
-				loadAd(this),
-				fsOperation(pluginDir).delete(),
-				state.delete(state.storeUrl),
-			]);
-			acode.unmountPlugin(plugin.id);
+			await Promise.all([loadAd(this), uninstallPlugin(plugin.id)]);
 			if (onUninstall) onUninstall(plugin.id);
 			installed = false;
 			update = false;

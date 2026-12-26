@@ -2,6 +2,13 @@ import fsOperation from "../fileSystem";
 import Url from "../utils/Url";
 import fileTypeHandler from "./fileTypeHandler";
 import loadPlugin from "./loadPlugin";
+import { pendingSwaps } from "./pluginStorage";
+import {
+	readState,
+	recordActivation,
+	updateState,
+	withPluginLock,
+} from "./preinstall/state";
 import settings from "./settings";
 
 // theme-related keywords for determining theme plugins
@@ -56,10 +63,17 @@ export default async function loadPlugins(loadOnlyTheme = false) {
 	}
 
 	try {
-		const plugins = await fsOperation(PLUGIN_DIR).lsDir();
+		const plugins = (await fsOperation(PLUGIN_DIR).lsDir()).filter(
+			(entry) => !pendingSwaps.has(Url.basename(entry.url)),
+		);
 		const results = [];
 
-		if (plugins.length > 0) {
+		// The early theme scan can run before a pending receipt is recovered.
+		const hasManualPlugins = plugins.some((plugin) => {
+			const state = readState(Url.basename(plugin.url));
+			return !state || state.phase === "manual";
+		});
+		if (hasManualPlugins) {
 			toast(strings["loading plugins"]);
 		}
 
@@ -141,17 +155,70 @@ export function waitForInitialPluginLoad() {
 	return new Promise((resolve) => initialPluginLoadWaiters.push(resolve));
 }
 
-export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
+function pendingRelease(id) {
+	const state = readState(id);
+	if (
+		state?.phase === "activating" ||
+		(state?.phase === "installed" && state.staged)
+	)
+		return __PREINSTALLED_PLUGINS__.find((release) => release.id === id);
+}
+
+async function activatePlugin(id, justInstalled, pin) {
+	if (!justInstalled && settings.value.pluginsDisabled?.[id]) return;
+	if (pin) {
+		const { activateDefault } = await import("./preinstall/storage");
+		const loaded = await activateDefault(pin, () =>
+			loadCandidate(id, false, pin),
+		);
+		if (!loaded) return;
+	} else {
+		await loadPlugin(id, justInstalled);
+	}
+	if (justInstalled || !settings.value.pluginsDisabled?.[id])
+		await markPluginLoaded(id, justInstalled);
+}
+
+export function setPluginEnabled(id, enabled, restart = false) {
+	if (restart)
+		return updatePluginDisabled(id, !enabled).then(() => location.reload());
+	// Save a disable immediately, even when the initializer never returns.
+	// Cleanup and a subsequent enable must run in order under the same lock.
+	const saving = !enabled && updatePluginDisabled(id, true);
+	return withPluginLock(id, async () => {
+		if (enabled) {
+			await updatePluginDisabled(id, false);
+			await activatePlugin(id, false, pendingRelease(id));
+		} else {
+			await saving;
+			// A previously queued enable or manual install may have reset it.
+			if (!settings.value.pluginsDisabled?.[id])
+				await updatePluginDisabled(id, true);
+			LOADED_PLUGINS.delete(id);
+			AUTO_DISABLED_PLUGINS.delete(id);
+			await acode.unmountPlugin(id);
+		}
+	});
+}
+
+export async function loadPluginWithTimeout(
+	pluginId,
+	justInstalled = false,
+	initialPin,
+) {
 	const pluginState = { settled: false };
-	const pluginLoadPromise = loadPlugin(pluginId, justInstalled)
+	const pin = initialPin || pendingRelease(pluginId);
+	// The editor's soft timeout must not release ownership of a pending install.
+	const pluginLoadPromise = withPluginLock(pluginId, () =>
+		activatePlugin(pluginId, justInstalled, pin),
+	)
 		.catch(async (error) => {
 			pluginState.settled = true;
-			await markPluginBroken(pluginId, error);
+			if (!pin) await markPluginBroken(pluginId, error);
 			throw error;
 		})
-		.then(async () => {
+		.then(() => {
 			pluginState.settled = true;
-			await markPluginLoaded(pluginId, justInstalled);
 		});
 
 	try {
@@ -169,7 +236,7 @@ export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 		return true;
 	} catch (error) {
 		if (error instanceof PluginLoadTimeoutError) {
-			markPluginTimedOut(pluginId, pluginState);
+			if (!pin) markPluginTimedOut(pluginId, pluginState);
 			SLOW_PLUGIN_LOADS.add(pluginId);
 			const finished = () => {
 				SLOW_PLUGIN_LOADS.delete(pluginId);
@@ -183,7 +250,32 @@ export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 	}
 }
 
-async function markPluginLoaded(pluginId, justInstalled = false) {
+// Staged installs must settle before committing, including slow initializers.
+export async function loadCandidate(pluginId, justInstalled, pin) {
+	const controller = new AbortController();
+	const timer = setTimeout(() => {
+		controller.abort();
+		// An uncooperative initializer may outlive this WebView. Don't try
+		// that same initial download again on the next launch.
+		const state = pin && readState(pluginId);
+		if (state?.phase === "activating" && state.version !== pin.version)
+			updateState(pluginId, { fallback: true });
+	}, PLUGIN_DISABLE_TIMEOUT);
+	try {
+		const plugin = await loadPlugin(pluginId, justInstalled, controller.signal);
+		clearTimeout(timer);
+		if (controller.signal.aborted) throw new PluginLoadTimeoutError();
+		if (pin && !settings.value.pluginsDisabled?.[pluginId])
+			await recordActivation(pluginId, plugin);
+	} catch (error) {
+		clearTimeout(timer);
+		document.getElementById(`${pluginId}-mainScript`)?.remove();
+		await acode.unmountPlugin(pluginId);
+		throw error;
+	}
+}
+
+export async function markPluginLoaded(pluginId, justInstalled = false) {
 	LOADED_PLUGINS.add(pluginId);
 	acode[onPluginLoadCallback](pluginId);
 

@@ -795,13 +795,16 @@ class Acode {
 	async initPlugin(id, baseUrl, $page, options) {
 		if (id in this.#pluginsInit) {
 			await this.#pluginsInit[id](baseUrl, $page, options);
+		} else if (options?.preinstalled) {
+			throw new Error(`Missing initialization for ${id}`);
 		}
 	}
 
 	unmountPlugin(id) {
+		let cleanup;
 		if (id in this.#pluginUnmount) {
 			try {
-				this.#pluginUnmount[id]();
+				cleanup = this.#pluginUnmount[id]();
 			} catch (err) {
 				console.group(
 					`Error while calling unmount callback for plugin "${id}"`,
@@ -812,8 +815,11 @@ class Acode {
 			fsOperation(Url.join(CACHE_STORAGE, id)).delete();
 		}
 
+		delete this.#pluginsInit[id];
+		delete this.#pluginUnmount[id];
 		delete appSettings.uiSettings[`plugin-${id}`];
 		fileIcons.unregisterByPlugin(id);
+		return Promise.resolve(cleanup).catch(console.warn);
 	}
 
 	registerFormatter(id, extensions, format, displayName) {

@@ -11,7 +11,7 @@ import actionStack from "lib/actionStack";
 import auth from "lib/auth";
 import config from "lib/config";
 import installPlugin from "lib/installPlugin";
-import loadPlugin from "lib/loadPlugin";
+import { setPluginEnabled } from "lib/loadPlugins";
 import settings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
 import Plugin from "pages/plugin";
@@ -231,7 +231,9 @@ export default function PluginsInclude(updates) {
 		action: $page.hide,
 	});
 
+	if (!updates) window.addEventListener("preinstall-ready", refreshInstalled);
 	$page.onhide = function () {
+		window.removeEventListener("preinstall-ready", refreshInstalled);
 		actionStack.remove("plugins");
 	};
 
@@ -645,10 +647,28 @@ export default function PluginsInclude(updates) {
 		}
 	}
 
+	function refreshInstalled({ detail }) {
+		// Re-enabling can also finish a preinstall. Keep the current rows
+		// available to the switch handler while it awaits activation.
+		if (!detail?.id || plugins.installed.some(({ id }) => id === detail.id))
+			return;
+		void addInstalledItem({ ...detail }, detail.id).catch(console.warn);
+	}
+
+	async function addInstalledItem(plugin, id) {
+		plugin.icon = await helpers.toInternalUri(getLocalRes(id, plugin.icon));
+		if (plugins.installed.some((item) => item.id === plugin.id)) return;
+		plugin.installed = true;
+		plugin.enabled = settings.value.pluginsDisabled?.[id] !== true;
+		plugin.onToggleEnabled = onToggleEnabled;
+		plugins.installed.push(plugin);
+		if (!$list.installed.get(`[data-id="${id}"]`))
+			$list.installed.append(<Item {...plugin} updates={updates} />);
+	}
+
 	async function getInstalledPlugins(updates) {
 		$list.installed.setAttribute("empty-msg", strings["loading..."]);
 		plugins.installed = [];
-		const disabledMap = settings.value.pluginsDisabled || {};
 		const installed = await fsOperation(PLUGIN_DIR).lsDir();
 		await Promise.all(
 			installed.map(async (item) => {
@@ -656,14 +676,7 @@ export default function PluginsInclude(updates) {
 				if (!((updates && updates.includes(id)) || !updates)) return;
 				const url = Url.join(item.url, "plugin.json");
 				const plugin = await fsOperation(url).readFile("json");
-				const iconUrl = getLocalRes(id, plugin.icon);
-				plugin.icon = await helpers.toInternalUri(iconUrl);
-				plugin.installed = true;
-				plugin.enabled = disabledMap[id] !== true; // default to true
-				plugin.onToggleEnabled = onToggleEnabled;
-				plugins.installed.push(plugin);
-				if ($list.installed.get(`[data-id=\"${id}\"]`)) return;
-				$list.installed.append(<Item {...plugin} updates={updates} />);
+				await addInstalledItem(plugin, id);
 			}),
 		);
 		$list.installed.setAttribute("empty-msg", strings["no plugins found"]);
@@ -799,17 +812,10 @@ export default function PluginsInclude(updates) {
 	}
 
 	async function onToggleEnabled(id, enabled) {
-		const disabledMap = settings.value.pluginsDisabled || {};
-
+		await setPluginEnabled(id, !enabled);
 		if (enabled) {
-			disabledMap[id] = true;
-			settings.update({ pluginsDisabled: disabledMap }, false);
-			window.acode.unmountPlugin(id);
 			window.toast(strings["plugin_disabled"] || "Plugin Disabled");
 		} else {
-			delete disabledMap[id];
-			settings.update({ pluginsDisabled: disabledMap }, false);
-			await loadPlugin(id);
 			window.toast(strings["plugin_enabled"] || "Plugin enabled");
 		}
 

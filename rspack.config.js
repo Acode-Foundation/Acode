@@ -1,6 +1,7 @@
 const path = require('path');
 const { rspack } = require('@rspack/core');
 const { getAppConfig, getWebBundlePath, getAdConfig } = require('./dev/config');
+const { preinstalledPlugins } = require('./dev/preinstalledPlugins');
 const StripSourceMapCommentsPlugin = require('./dev/stripSourceMapComments');
 
 module.exports = (env, options) => {
@@ -9,6 +10,8 @@ module.exports = (env, options) => {
   const platform = process.env.ACODE_PLATFORM || 'android';
   const { variant } = getAppConfig(platform);
   const ads = getAdConfig(platform, prod ? 'Release' : 'Debug');
+  const fdroid = process.env.ACODE_FDROID === 'true';
+  const defaults = preinstalledPlugins(process.env.ACODE_PREINSTALL_CONFIG, fdroid);
   const isDev = process.env.DEV_MODE === 'true';
   const devHost = process.env.DEV_HOST || '';
   const devPort = process.env.DEV_PORT || '';
@@ -172,7 +175,7 @@ module.exports = (env, options) => {
       chunkFilename: 'build/[name].chunk.js',
       assetModuleFilename: 'build/[name][ext]',
       publicPath: 'auto',
-      clean: !isDev,
+      clean: !isDev || fdroid,
     },
     // TypeScript's Node-only plugin loader uses a dynamic require. It is never
     // reached by the browser worker, but Rspack cannot prove that statically.
@@ -202,9 +205,18 @@ module.exports = (env, options) => {
       roots: [],
     },
     plugins: [
+      ...defaults.plugins,
+      // Gradle checks the actual entry point, even when --skip-web reuses assets.
+      ...(fdroid ? [new rspack.BannerPlugin({
+        include: /^build\/main\.js$/,
+        banner: '/* Acode F-Droid */',
+        raw: true,
+        stage: rspack.Compilation.PROCESS_ASSETS_STAGE_REPORT,
+      })] : []),
       new StripSourceMapCommentsPlugin(),
       new rspack.CopyRspackPlugin({
         patterns: [
+          ...defaults.patterns,
           {
             from: 'src/index.html',
             to: 'index.html',
@@ -231,6 +243,7 @@ module.exports = (env, options) => {
         },
       )] : []),
       new rspack.DefinePlugin({
+        __PREINSTALLED_PLUGINS__: JSON.stringify(defaults.releases),
         __FREE__: JSON.stringify(variant === 'free'),
         IS_IOS: JSON.stringify(platform === 'ios'),
         IS_ANDROID: JSON.stringify(platform === 'android'),
@@ -240,7 +253,7 @@ module.exports = (env, options) => {
         ADMOB_INTERSTITIAL_ID: JSON.stringify(ads.interstitial),
         ADMOB_REWARDED_ID: JSON.stringify(ads.rewarded),
         ADMOB_APP_OPEN_ID: JSON.stringify(ads.appOpen),
-        __FDROID__: JSON.stringify(process.env.ACODE_FDROID === 'true'),
+        __FDROID__: JSON.stringify(fdroid),
         __DEV_MODE__: JSON.stringify(isDev),
         __DEV_HOST__: JSON.stringify(devHost),
         __DEV_PORT__: JSON.stringify(devPort),

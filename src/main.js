@@ -65,6 +65,8 @@ import Logger from "lib/logger";
 import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
+import { recoverPluginSwaps } from "lib/pluginStorage";
+import { needsSync, readState, setupDefaults } from "lib/preinstall/state";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
 import requestStoragePermissions from "lib/requestStoragePermissions";
 import restoreFiles from "lib/restoreFiles";
@@ -274,6 +276,13 @@ async function onDeviceReady() {
 		}
 	}
 
+	if (__PREINSTALLED_PLUGINS__.length) {
+		try {
+			setupDefaults(__PREINSTALLED_PLUGINS__);
+		} catch (error) {
+			console.warn("Could not initialize plugin setup", error);
+		}
+	}
 	localStorage.versionCode = versionCode;
 
 	try {
@@ -474,6 +483,9 @@ async function onAppRendered(proPurchaseCheck) {
 			console.error("Failed to load terminal module:", error);
 		});
 		await proStatusReady;
+		if (__PREINSTALLED_PLUGINS__.length) {
+			await recoverPreinstalls().catch(console.warn);
+		}
 		await loadPlugins();
 		fileIcons.refreshRenderedIcons();
 		// Ensure at least one sidebar app is active after all plugins are loaded
@@ -503,6 +515,13 @@ async function onAppRendered(proPurchaseCheck) {
 		void processPendingIntents().catch(intentHandler.onError);
 	}
 	applySettings.afterRender();
+	if (__PREINSTALLED_PLUGINS__.some(needsSync)) {
+		void import("lib/preinstall")
+			.then(({ startPreinstalls }) =>
+				startPreinstalls(__PREINSTALLED_PLUGINS__),
+			)
+			.catch(console.warn);
+	}
 
 	// The purchase result must be applied before login can upgrade to Pro.
 	await proPurchaseCheck;
@@ -522,6 +541,22 @@ async function onAppRendered(proPurchaseCheck) {
 
 	fetchPromotions();
 	startAd();
+}
+
+async function recoverPreinstalls() {
+	const incomplete = __PREINSTALLED_PLUGINS__.filter(({ id }) => {
+		const state = readState(id);
+		return (
+			state?.phase === "pending" ||
+			state?.phase === "activating" ||
+			state?.staged
+		);
+	});
+	if (!incomplete.length) return;
+	const { recover } = await import("lib/preinstall/storage");
+	await Promise.all(
+		incomplete.map(({ id }) => recover(id).catch(console.warn)),
+	);
 }
 
 async function startDevTools() {
@@ -820,6 +855,9 @@ async function loadApp() {
 
 	// Plugins read Pro status while initializing, so let it settle first.
 	await proStatusReady;
+
+	// Restore interrupted replacements before even a theme plugin can load.
+	await recoverPluginSwaps().catch(console.warn);
 
 	// load theme plugins
 	try {

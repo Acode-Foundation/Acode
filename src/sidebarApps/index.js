@@ -18,11 +18,11 @@ let $sponsorIcon = null;
 /**
  * @param {string} icon icon of the app
  * @param {string} id id of the app
- * @param {HTMLElement} el element to show in sidebar
  * @param {string} title title of the app
  * @param {(container:HTMLElement)=>(void|Function)} initFunction
  * @param {boolean} prepend weather to show this app at the top of the sidebar or not
  * @param {(container:HTMLElement)=>void} onSelected
+ * @param {{deferUntilVisible?: boolean}} [options] Wait for the sidebar to open before notifying a restored selection.
  * @returns {void}
  */
 function add(
@@ -32,10 +32,18 @@ function add(
 	initFunction,
 	prepend = false,
 	onSelected = () => {},
+	options,
 ) {
 	currentSection ??= id;
 
-	const app = new SidebarApp(icon, id, title, initFunction, onSelected);
+	const app = new SidebarApp(
+		icon,
+		id,
+		title,
+		initFunction,
+		onSelected,
+		options,
+	);
 	apps.push(app);
 	app.install(prepend);
 
