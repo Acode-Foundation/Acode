@@ -233,6 +233,14 @@ export default class ThemeBuilder {
 		this.#theme["--danger-color"] = value;
 	}
 
+	get dangerTextColor() {
+		return this.#theme["--danger-text-color"];
+	}
+
+	set dangerTextColor(value) {
+		this.#theme["--danger-text-color"] = value;
+	}
+
 	get fileTabWidth() {
 		return this.#theme["--file-tab-width"];
 	}
@@ -249,12 +257,15 @@ export default class ThemeBuilder {
 		this.#theme["--active-text-color"] = value;
 	}
 
+	/** CSS variable declarations, for scoping the theme to one element. */
+	get cssVariables() {
+		return Object.entries(this.#theme)
+			.map(([key, value]) => `${key}: ${value};`)
+			.join("");
+	}
+
 	get css() {
-		let css = "";
-		Object.keys(this.#theme).forEach((key) => {
-			css += `${key}: ${this.#theme[key]};`;
-		});
-		return `:root {${css}}`;
+		return `:root {${this.cssVariables}}`;
 	}
 
 	/**

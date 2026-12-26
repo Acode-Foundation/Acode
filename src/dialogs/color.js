@@ -14,9 +14,10 @@ let nextColorPickerId = 0;
  * Choose color
  * @param {string} [defaultColor] Default color
  * @param {Function} [onhide] Callback function
+ * @param {string} [title] Dialog title
  * @returns {Promise<string>}
  */
-function color(defaultColor, onhide) {
+function color(defaultColor, onhide, title = strings["choose color"]) {
 	return new Promise((resolve, reject) => {
 		const actionId = `color-picker-${++nextColorPickerId}`;
 		let isReady = false;
@@ -36,7 +37,7 @@ function color(defaultColor, onhide) {
 		const $box = (
 			<div className="prompt box color-picker">
 				<div className="title">
-					<span className="title-text">{strings["choose color"]}</span>
+					<span className="title-text">{title}</span>
 					<button type="button" className="format-toggle" onclick={cycleFormat}>
 						{$formatLabel}
 						<span className="icon unfold_more"></span>

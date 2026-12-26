@@ -1,0 +1,50 @@
+@use "./previewScenes.scss";
+
+.theme-preview {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 14px 16px 10px;
+
+  p {
+    margin: 8px 0;
+    font-size: 0.75rem;
+    text-align: center;
+    opacity: 0.7;
+  }
+
+  .mock,
+  .segmented {
+    max-width: 420px;
+    margin: 0 auto;
+  }
+
+  .mock {
+    height: 188px;
+    overflow: hidden;
+    border-radius: 12px;
+    font-size: 0.8rem;
+    user-select: none;
+    box-shadow:
+      0 0 0 1px rgba(127, 127, 127, 0.35),
+      0 6px 18px rgba(0, 0, 0, 0.18);
+  }
+
+  .changed {
+    outline: 2px solid transparent;
+    outline-offset: -1px;
+    animation: preview-changed 450ms ease-in-out 2;
+  }
+
+  @media (orientation: portrait) and (max-height: 700px) {
+    p {
+      height: 0;
+      overflow: hidden;
+    }
+  }
+}
+
+@keyframes preview-changed {
+  50% {
+    outline-color: var(--active-color);
+  }
+}

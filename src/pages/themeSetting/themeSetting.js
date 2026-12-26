@@ -135,7 +135,7 @@ export default function () {
 		});
 
 		list.el.content = content;
-		$currentItem?.scrollIntoView();
+		$currentItem?.scrollIntoView({ block: "nearest" });
 	}
 
 	function renderEditorThemes() {
@@ -325,7 +325,7 @@ export default function () {
 		}
 
 		if (theme.id === "custom") {
-			CustomTheme();
+			CustomTheme({ onSave: renderAppThemes });
 			return;
 		}
 
