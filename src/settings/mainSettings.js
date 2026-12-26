@@ -124,7 +124,7 @@ export default function mainSettings() {
 		{
 			key: "sync-settings",
 			text: strings["settings sync"],
-			icon: "cloud_upload",
+			icon: "cloud_uploadbackup",
 			info: strings["settings-info-main-sync-settings"],
 			category: categories.maintenance,
 			chevron: true,
@@ -399,6 +399,7 @@ export default function mainSettings() {
 	// from pages opened outside Settings, and a Settings page opened beneath
 	// this one needs its own entries back.
 	page.onClose(() => {
+		appSettings.off("reload", refreshSubPages);
 		for (const subPage of Object.values(instantiated)) {
 			subPage?.dispose?.();
 		}
@@ -416,12 +417,14 @@ export default function mainSettings() {
 	});
 
 	appSettings.uiSettings["main-settings"] = page;
+	for (const key of Object.keys(lazyPages)) defineLazyPage(key);
+	appSettings.on("reload", refreshSubPages);
 
-	for (const [key, initializer] of Object.entries(lazyPages)) {
+	function defineLazyPage(key) {
 		delete appSettings.uiSettings[key];
 		getters[key] = () => {
 			if (!(key in instantiated)) {
-				instantiated[key] = initializer();
+				instantiated[key] = lazyPages[key]();
 				Object.defineProperty(appSettings.uiSettings, key, {
 					value: instantiated[key],
 					writable: true,
@@ -445,6 +448,24 @@ export default function mainSettings() {
 			configurable: true,
 			enumerable: false,
 		});
+	}
+
+	/** Sub-pages read the settings only when they are built. */
+	function refreshSubPages() {
+		for (const [key, subPage] of Object.entries(instantiated)) {
+			// The sync page follows the sync, and some pages rebuild themselves.
+			if (key === "sync-settings" || !subPage?.takeValues) continue;
+			if (!isOwnEntry(key)) continue;
+			if (subPage.isOpen) {
+				const newerPage = lazyPages[key]();
+				subPage.takeValues(newerPage);
+				newerPage.dispose?.();
+				continue;
+			}
+			subPage.dispose?.();
+			delete instantiated[key];
+			defineLazyPage(key);
+		}
 	}
 
 	function isOwnEntry(key) {

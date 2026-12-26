@@ -3,8 +3,9 @@ import auth, { loginEvents } from "lib/auth";
 import appSettings from "lib/settings";
 import { getErrorMessage, isAccountError } from "./accountErrors";
 import api, { type SettingsDocument, type Version } from "./api";
+import choosePreference, { type Preference } from "./choosePreference";
 import { applyToDevice, hasOwnChoices, readDevice } from "./device";
-import exchange, { getProUser, receive } from "./exchange";
+import exchange, { type Choose, getProUser, receive } from "./exchange";
 import { clearState, loadState, type SyncState, saveState } from "./state";
 
 /** The server allows 120 requests in 15 minutes. */
@@ -13,8 +14,6 @@ const RETRY_DELAY = 5 * 60_000;
 const RESUME_INTERVAL = 5 * 60_000;
 
 const NOTHING: SettingsDocument = { settings: {}, keyBindings: {} };
-
-export type Preference = "account" | "device";
 
 export interface SyncStatus {
 	state: "off" | "waiting" | "syncing" | "synced" | "failed";
@@ -32,6 +31,8 @@ class SettingsSync {
 	#checkAccount = true;
 	#checkedAt = 0;
 	#syncing = false;
+	/** Whether the user left the question about a conflict unanswered. */
+	#undecided = false;
 	#error: string | undefined;
 	#skipped = new Set<string>();
 	#listeners = new Set<() => void>();
@@ -44,7 +45,8 @@ class SettingsSync {
 		if (this.#syncing) return { state: "syncing", syncedAt, skipped };
 		if (this.#error)
 			return { state: "failed", error: this.#error, syncedAt, skipped };
-		return { state: syncedAt ? "synced" : "waiting", syncedAt, skipped };
+		const isSynced = syncedAt && !this.#undecided;
+		return { state: isSynced ? "synced" : "waiting", syncedAt, skipped };
 	}
 
 	/** Calls the listener when the status changes, until the returned function is called. */
@@ -71,22 +73,22 @@ class SettingsSync {
 	 * Turns sync on for the signed-in account.
 	 * @param choose Asks which settings to keep. Nothing changes without an answer.
 	 */
-	enable(choose: () => Promise<Preference | undefined>): Promise<boolean> {
+	enable(choose: Choose): Promise<boolean> {
 		return this.#enqueue(async () => {
 			const user = await getProUser(true);
 			const copy = await api.read();
-			const base: SyncState["base"] = { settings: {}, keyBindings: {} };
+			let preference: Preference | undefined = "device";
 			if (copy.data) {
 				const local = await readDevice(NOTHING, this.#skipped);
-				const preference = hasOwnChoices(local, copy.data)
+				preference = hasOwnChoices(local, copy.data)
 					? await choose()
 					: "account";
 				if (!preference) return false;
-				if (preference === "account") {
-					base.settings = null;
-					base.keyBindings = null;
-				}
 			}
+			const base: SyncState["base"] =
+				preference === "account"
+					? { settings: null, keyBindings: null }
+					: NOTHING;
 			const { revision } = copy;
 			saveState({ userId: user.id, revision, base, syncedAt: 0 });
 			this.#watch();
@@ -135,6 +137,7 @@ class SettingsSync {
 			this.#pendingSync = null;
 			if (!loadState()) return;
 			this.#syncing = true;
+			this.#undecided = false;
 			this.#error = undefined;
 			this.#emit();
 			try {
@@ -153,7 +156,13 @@ class SettingsSync {
 		const checkAccount = this.#checkAccount;
 		this.#checkAccount = false;
 		try {
-			const outcome = await exchange(checkAccount, this.#skipped);
+			const outcome = await exchange(checkAccount, this.#skipped, () =>
+				choosePreference(strings["sync conflict"]),
+			);
+			if (outcome === "undecided") {
+				this.#undecided = true;
+				return;
+			}
 			if (outcome === "deleted") toast(strings["sync deleted"]);
 			if (outcome !== "synced") this.#stop();
 			else if (checkAccount) this.#checkedAt = Date.now();
@@ -172,7 +181,9 @@ class SettingsSync {
 			console.error("Unable to watch key bindings to sync:", error),
 		);
 		loginEvents.addListener(() => this.sync());
-		window.addEventListener("online", () => this.sync());
+		window.addEventListener("online", () => {
+			if (!this.#undecided) this.sync();
+		});
 		document.addEventListener("pause", () => {
 			if (this.#timer) this.sync(false);
 		});
@@ -181,9 +192,12 @@ class SettingsSync {
 		});
 	}
 
-	/** Doesn't restart a running timer, or constant changes would never sync. */
+	/**
+	 * Doesn't restart a running timer, or constant changes would never sync, and
+	 * doesn't repeat an unanswered question after every change.
+	 */
 	#schedule(delay: number): void {
-		if (this.#timer || !loadState()) return;
+		if (this.#timer || this.#undecided || !loadState()) return;
 		this.#timer = setTimeout(() => this.sync(false), delay);
 	}
 
@@ -200,6 +214,7 @@ class SettingsSync {
 
 	#stop(): void {
 		this.#clearTimer();
+		this.#undecided = false;
 		this.#error = undefined;
 		this.#skipped.clear();
 		clearState();

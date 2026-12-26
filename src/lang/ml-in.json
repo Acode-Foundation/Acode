@@ -964,6 +964,7 @@
 	"settings-info-sync-delete": "Remove them from your account. Your devices keep their settings.",
 	"sync delete warning": "This deletes the synced settings and all earlier versions from your account, and turns sync off on your devices. It can't be undone.",
 	"sync choose settings": "Your account already has settings. Which do you want to keep?",
+	"sync conflict": "Settings changed on this device and in your account. Which do you want to keep?",
 	"sync keep account": "Settings from my account",
 	"sync keep device": "Settings on this device",
 	"sync signed out": "Sign in to your Acode account to sync settings.",

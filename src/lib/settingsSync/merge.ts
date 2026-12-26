@@ -20,6 +20,16 @@ export function isEmpty({ set, remove }: Changes): boolean {
 	return !remove.length && !Object.keys(set).length;
 }
 
+/** Whether `values` has everything that `changes` did. */
+export function includesChanges(values: Values, changes: Changes): boolean {
+	return (
+		changes.remove.every((key) => !(key in values)) &&
+		Object.entries(changes.set).every(([key, value]) =>
+			areEqual(value, values[key]),
+		)
+	);
+}
+
 /**
  * Combines the changes made on this device and in the account since `base`,
  * the values both had after the last sync. This device wins when both changed
@@ -38,10 +48,17 @@ export function merge(base: Values, local: Values, remote: Values): Values {
 	);
 }
 
-/** The base that makes the account's values win, keeping what only `local` has. */
-export function preferRemote(local: Values, remote: Values): Values {
+/**
+ * The base that makes the values of `winner` win in a merge with `loser`. What
+ * only `loser` has is kept, unless `winner` removed it since `base`.
+ */
+export function getBaseToPrefer(
+	winner: Values,
+	loser: Values,
+	base: Values = {},
+): Values {
 	return Object.fromEntries(
-		Object.entries(local).filter(([key]) => key in remote),
+		Object.entries(loser).filter(([key]) => key in winner || key in base),
 	);
 }
 

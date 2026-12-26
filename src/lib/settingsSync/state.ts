@@ -12,6 +12,8 @@ export interface SyncState {
 	base: { settings: Values | null; keyBindings: Values | null };
 	/** 0 before the first sync. */
 	syncedAt: number;
+	/** What was sent, until a reply tells whether it arrived. */
+	sent?: { settings: Values; keyBindings: Values };
 }
 
 /** Returns `null` while sync is off. */

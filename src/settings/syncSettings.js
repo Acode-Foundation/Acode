@@ -6,6 +6,7 @@ import select from "dialogs/select";
 import auth from "lib/auth";
 import settingsSync from "lib/settingsSync";
 import { getErrorMessage } from "lib/settingsSync/accountErrors";
+import choosePreference from "lib/settingsSync/choosePreference";
 
 export default function syncSettings() {
 	const title = strings["settings sync"];
@@ -42,7 +43,12 @@ export default function syncSettings() {
 		groupByDefault: true,
 	});
 	const $list = page.getListElement();
-	page.onClose(settingsSync.onChange(update));
+	const { show } = page;
+	page.show = (goTo) => {
+		page.onClose(settingsSync.onChange(update));
+		update();
+		show(goTo);
+	};
 	update();
 	return page;
 
@@ -95,10 +101,7 @@ async function enable() {
 		await auth.login();
 	}
 	await settingsSync.enable(() =>
-		select(strings["sync choose settings"], [
-			["account", strings["sync keep account"]],
-			["device", strings["sync keep device"]],
-		]),
+		choosePreference(strings["sync choose settings"]),
 	);
 }
 

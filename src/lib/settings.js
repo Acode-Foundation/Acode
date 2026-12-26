@@ -35,6 +35,7 @@ class Settings {
 		update: [],
 		"update:after": [],
 		reset: [],
+		reload: [],
 	};
 	#searchSettings = {
 		caseSensitive: false,
@@ -332,6 +333,9 @@ class Settings {
 			this.#notify(setting);
 		}
 		for (const setting of changedSettings) this.#notify(setting, ":after");
+		if (changedSettings.length) {
+			for (const listener of this.#on.reload) listener();
+		}
 
 		return new Map(
 			changedSettings.map((setting) => [setting, previous[setting]]),
@@ -430,8 +434,9 @@ class Settings {
 	}
 
 	/**
-	 * Adds a listener for the given event
-	 * @param {`update:${string}` | 'reset'} event
+	 * Adds a listener for the given event. `reload` is for changes that weren't
+	 * made in the settings pages, such as in the settings file or by the sync.
+	 * @param {`update:${string}` | 'reset' | 'reload'} event
 	 * @param {function():void} callback
 	 */
 	on(event, callback) {
@@ -441,7 +446,7 @@ class Settings {
 
 	/**
 	 * Removes the given callback from the given event
-	 * @param {'update' | 'reset'} event
+	 * @param {'update' | 'reset' | 'reload'} event
 	 * @param {function():void} callback
 	 */
 	off(event, callback) {

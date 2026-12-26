@@ -5,7 +5,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
 	const uiSettings = {};
 	const subPage = (name) =>
-		vi.fn(() => ({ name, dispose: vi.fn(), show: vi.fn() }));
+		vi.fn(() => ({
+			name,
+			isOpen: false,
+			dispose: vi.fn(),
+			show: vi.fn(),
+			takeValues: vi.fn(),
+		}));
 	return {
 		uiSettings,
 		settings: {
@@ -129,6 +135,39 @@ it("gives a Settings page opened beneath back its own entries", () => {
 
 	expect(outerEditor.dispose).toHaveBeenCalledOnce();
 	expect(outerScroll.dispose).toHaveBeenCalledOnce();
+	for (const key of pageKeys) {
+		expect(Object.getOwnPropertyNames(mocks.uiSettings)).not.toContain(key);
+	}
+});
+
+it("brings sub-pages up to date when settings change outside of them", () => {
+	mainSettings();
+	const editor = mocks.uiSettings["editor-settings"];
+	const scroll = mocks.uiSettings["scroll-settings"];
+	const sync = mocks.uiSettings["sync-settings"];
+	const lsp = mocks.uiSettings["lsp-settings"];
+	scroll.isOpen = true;
+	delete lsp.takeValues;
+
+	const [, refresh] = mocks.settings.on.mock.calls.find(
+		([event]) => event === "reload",
+	);
+	refresh();
+
+	expect(editor.dispose).toHaveBeenCalledOnce();
+	expect(mocks.uiSettings["editor-settings"]).not.toBe(editor);
+
+	const [newerPage] = scroll.takeValues.mock.calls[0];
+	expect(newerPage).not.toBe(scroll);
+	expect(newerPage.dispose).toHaveBeenCalledOnce();
+	expect(mocks.uiSettings["scroll-settings"]).toBe(scroll);
+	expect(scroll.dispose).not.toHaveBeenCalled();
+
+	expect(mocks.uiSettings["sync-settings"]).toBe(sync);
+	expect(mocks.uiSettings["lsp-settings"]).toBe(lsp);
+
+	mocks.uiSettings["main-settings"].close();
+	expect(mocks.settings.off).toHaveBeenCalledWith("reload", refresh);
 	for (const key of pageKeys) {
 		expect(Object.getOwnPropertyNames(mocks.uiSettings)).not.toContain(key);
 	}

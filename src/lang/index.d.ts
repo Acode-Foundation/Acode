@@ -966,6 +966,7 @@ declare type LangStrings = {
 	"settings-info-sync-delete": string;
 	"sync delete warning": string;
 	"sync choose settings": string;
+	"sync conflict": string;
 	"sync keep account": string;
 	"sync keep device": string;
 	"sync signed out": string;

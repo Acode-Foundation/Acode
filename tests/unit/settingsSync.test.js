@@ -92,25 +92,126 @@ it("changes nothing when the user makes no choice", async () => {
 	expect(server.data.settings.tabSize).toBe(8);
 });
 
-it("merges changes made on two devices, down to nested values", async () => {
-	const [phone, tablet] = await createSyncedDevices({
-		[PLUGIN]: { level: 1, color: "red" },
-	});
-	await phone.change({ tabSize: 8, [PLUGIN]: { level: 2, color: "red" } });
-	await tablet.change({
-		softTab: false,
-		[PLUGIN]: { level: 1, color: "blue" },
-	});
+it.each([
+	["device", { tabSize: 3, softTab: false, autosave: 0 }],
+	["account", { tabSize: 8, softTab: true, autosave: 500 }],
+])("asks when both sides changed, and keeps the settings of the %s", async (choice, expected) => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 2 });
+	await phone.change({ tabSize: 8, autosave: 500 });
+	await tablet.change({ tabSize: 3, softTab: false }, async () => choice);
 	await phone.run(() => phone.sync.sync());
 
-	const expected = {
-		tabSize: 8,
-		softTab: false,
-		[PLUGIN]: { level: 2, color: "blue" },
-	};
+	expect(tablet.choose).toHaveBeenCalledOnce();
+	expect(phone.choose).not.toHaveBeenCalled();
 	expect(server.data.settings).toMatchObject(expected);
 	expect(phone.settings.value).toMatchObject(expected);
 	expect(tablet.settings.value).toMatchObject(expected);
+	expect(tablet.sync.status.state).toBe("synced");
+});
+
+it("asks when only different settings changed", async () => {
+	const [phone, tablet] = await createSyncedDevices(
+		{ tabSize: 2 },
+		{ save: "Ctrl-S" },
+	);
+	phone.writeKeyBindings({ save: "Ctrl-P" });
+	await phone.change({});
+	await tablet.change({ tabSize: 3 }, async () => "account");
+
+	expect(tablet.choose).toHaveBeenCalledOnce();
+	expect(tablet.settings.value.tabSize).toBe(2);
+	expect(tablet.keyBindings()).toEqual({ save: "Ctrl-P" });
+});
+
+it.each([
+	["device", { save: "Ctrl-S" }],
+	["account", { save: "Ctrl-P", find: "Ctrl-F" }],
+])("keeps what the %s removed removed", async (choice, expected) => {
+	const [phone, tablet] = await createSyncedDevices(
+		{},
+		{ save: "Ctrl-S", find: "Ctrl-F", open: "Ctrl-O" },
+	);
+	phone.writeKeyBindings({ save: "Ctrl-P", find: "Ctrl-F" });
+	await phone.change({});
+	tablet.writeKeyBindings({ save: "Ctrl-S", open: "Ctrl-O" });
+	await tablet.change({}, async () => choice);
+
+	expect(tablet.keyBindings()).toEqual(
+		choice === "device" ? { ...expected, open: "Ctrl-O" } : expected,
+	);
+	expect(server.data.keyBindings).toEqual(tablet.keyBindings());
+});
+
+it("recognizes its own changes when the reply to them got lost", async () => {
+	const [phone] = await createSyncedDevices({ tabSize: 2 });
+	let isOffline = false;
+	vi.stubGlobal("fetch", async (url, options) => {
+		if (isOffline) throw new TypeError("Offline");
+		const response = await server.fetch(url, options);
+		isOffline = options?.method === "PATCH";
+		if (isOffline) throw new TypeError("Connection lost");
+		return response;
+	});
+	await phone.change({ tabSize: 3 });
+	expect(server.data.settings.tabSize).toBe(3);
+	await phone.change({ tabSize: 4 });
+	expect(phone.sync.status.state).toBe("failed");
+
+	vi.stubGlobal("fetch", server.fetch);
+	await phone.change({ tabSize: 5 });
+
+	expect(phone.choose).not.toHaveBeenCalled();
+	expect(phone.sync.status.state).toBe("synced");
+	expect(server.data.settings.tabSize).toBe(5);
+});
+
+it("asks when the account removed what changed here", async () => {
+	const [phone, tablet] = await createSyncedDevices({
+		[PLUGIN]: { level: 1 },
+	});
+	delete phone.settings.value[PLUGIN];
+	await phone.change({});
+	await tablet.change({ [PLUGIN]: { level: 2 } }, async () => "account");
+
+	expect(tablet.choose).toHaveBeenCalledOnce();
+	expect(tablet.settings.value).not.toHaveProperty([PLUGIN]);
+	expect(server.data.settings).not.toHaveProperty([PLUGIN]);
+});
+
+it("doesn't ask when both choices would give the same settings", async () => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 2 });
+	await phone.change({ tabSize: 8, autosave: 500 });
+	tablet.settings.value[PLUGIN] = { level: 1 };
+	await tablet.change({ tabSize: 8 });
+
+	expect(tablet.choose).not.toHaveBeenCalled();
+	expect(server.data.settings).toMatchObject({
+		tabSize: 8,
+		autosave: 500,
+		[PLUGIN]: { level: 1 },
+	});
+	expect(tablet.settings.value.autosave).toBe(500);
+});
+
+it("changes nothing until the user answers, and doesn't ask after every change", async () => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 2 });
+	await phone.change({ tabSize: 8 });
+	await tablet.change({ tabSize: 3 }, async () => undefined);
+	expect(tablet.sync.status.state).toBe("waiting");
+
+	vi.useFakeTimers();
+	await tablet.run(() => tablet.settings.update({ softTab: false }, false));
+	await vi.advanceTimersByTimeAsync(600_000);
+	window.dispatchEvent(new Event("online"));
+	await vi.advanceTimersByTimeAsync(1000);
+	expect(tablet.choose).toHaveBeenCalledOnce();
+	expect(server.data.settings).toMatchObject({ tabSize: 8, softTab: true });
+	expect(tablet.settings.value.tabSize).toBe(3);
+
+	tablet.choose.mockResolvedValue("device");
+	await tablet.run(() => tablet.sync.sync());
+	expect(tablet.sync.status.state).toBe("synced");
+	expect(server.data.settings).toMatchObject({ tabSize: 3, softTab: false });
 });
 
 it("carries removed settings and key bindings over", async () => {
@@ -162,6 +263,7 @@ it("leaves settings alone that belong to one device", async () => {
 it("doesn't replace a theme on other devices because it is missing here", async () => {
 	const [phone, tablet] = await createSyncedDevices({ appTheme: "dark" });
 	await phone.change({ appTheme: "plugin-theme" });
+	await tablet.run(() => tablet.sync.sync());
 	await tablet.change({ tabSize: 8 });
 
 	expect(tablet.settings.value.appTheme).toBe("dark");
@@ -175,6 +277,7 @@ it("keeps a value whose type this version doesn't support in the account", async
 	const [phone, tablet] = await createSyncedDevices({ tabSize: 8 });
 	server.data.settings.tabSize = { width: 8 };
 	server.revision++;
+	await tablet.run(() => tablet.sync.sync());
 	await tablet.change({ softTab: false });
 
 	expect(tablet.settings.value.tabSize).toBe(8);
@@ -310,6 +413,7 @@ async function createDevice({
 		keyBindings: JSON.stringify(keyBindings),
 	};
 	const store = await loadSettings(createFile(files, "settings"));
+	const choose = vi.fn();
 
 	vi.resetModules();
 	vi.doMock("lib/settings", () => ({ default: store }));
@@ -331,12 +435,14 @@ async function createDevice({
 	vi.doMock("theme/list", () => ({
 		default: { get: (id) => ["dark", "system"].includes(id) },
 	}));
+	vi.doMock("dialogs/select", () => ({ default: choose }));
 	vi.doMock("components/toast", () => ({ default: vi.fn() }));
 	vi.stubGlobal("sdcard", { watchFile: vi.fn() });
 	const { default: sync } = await import("lib/settingsSync");
 
 	const device = {
 		sync,
+		choose,
 		settings: store,
 		file: () => JSON.parse(files.settings),
 		keyBindings: () => JSON.parse(files.keyBindings),
@@ -356,7 +462,8 @@ async function createDevice({
 			await device.run(() => sync.enable(choose));
 			await device.settle();
 		},
-		async change(settings) {
+		async change(settings, answer) {
+			choose.mockImplementation(answer ?? (() => {}));
 			await device.run(() => store.update(settings, false));
 			await device.settle();
 		},
