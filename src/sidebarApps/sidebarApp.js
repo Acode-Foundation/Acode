@@ -1,3 +1,5 @@
+import iconNormalizer from "./iconNormalizer";
+
 /**@type {HTMLElement} */
 let $apps;
 /**@type {HTMLElement} */
@@ -53,10 +55,11 @@ export default class SidebarApp {
 	install(prepend = false) {
 		if (prepend) {
 			$apps.prepend(this.#icon);
-			return;
+		} else {
+			$apps.append(this.#icon);
 		}
 
-		$apps.append(this.#icon);
+		iconNormalizer.watch(this.#icon);
 	}
 
 	/**
@@ -143,6 +146,7 @@ export default class SidebarApp {
 		this.#cleanup?.();
 		this.#cleanup = null;
 		if (this.#icon) {
+			iconNormalizer.unwatch(this.#icon);
 			this.#icon.remove();
 			this.#icon = null;
 		}
