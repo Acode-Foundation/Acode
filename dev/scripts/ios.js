@@ -44,6 +44,7 @@ function parseOptions(args) {
 			: args.includes("run")
 				? "run"
 				: "archive",
+		buildOnly: args.includes("--build-only"),
 		skipWeb: args.includes("--skip-web"),
 		skipTests: args.filter((arg) => arg.startsWith("-skip-testing:")),
 		target: args.find((arg) => arg.startsWith("--target="))?.slice(9),
@@ -79,6 +80,7 @@ function prepare(options) {
 function build(options, device) {
 	if (device.physical) requireTeam();
 	const sdk = device.physical ? "iphoneos" : "iphonesimulator";
+	const tested = options.action === "test" && !options.buildOnly;
 	run("xcodebuild", [
 		...projectArgs(options),
 		"-sdk",
@@ -88,7 +90,7 @@ function build(options, device) {
 		...(device.physical
 			? ["-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration"]
 			: ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-"]),
-		...(options.action === "test"
+		...(tested
 			? [
 					"-parallel-testing-enabled",
 					"NO",
@@ -101,7 +103,7 @@ function build(options, device) {
 					...options.skipTests,
 					"test",
 				]
-			: ["build"]),
+			: [options.action === "test" ? "build-for-testing" : "build"]),
 	]);
 	const artifact = path.join(
 		root,
@@ -109,7 +111,7 @@ function build(options, device) {
 		`${options.mode}-${sdk}`,
 		"runner.app",
 	);
-	console.log(`${options.action === "test" ? "Tested" : "Built"} ${artifact}`);
+	console.log(`${tested ? "Tested" : "Built"} ${artifact}`);
 	return artifact;
 }
 

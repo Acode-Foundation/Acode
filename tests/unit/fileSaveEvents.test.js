@@ -208,3 +208,19 @@ it("drops completion notifications after closing the captured custom tab", async
 		false,
 	);
 });
+
+it("backs up a large document before saving it, not at the same time", async () => {
+	const f = setup(),
+		file = f.file("editor"),
+		backup = deferred();
+	file.flushCacheWrite = vi.fn(() => backup.promise);
+	file.session = {
+		doc: { length: 9_000_000, eq: () => true, toString: () => "" },
+	};
+	const saving = file.save();
+	await vi.waitFor(() => expect(file.flushCacheWrite).toHaveBeenCalledOnce());
+	expect(f.write).not.toHaveBeenCalled();
+	backup.resolve();
+	expect(await saving).toBe(true);
+	expect(f.write).toHaveBeenCalledOnce();
+});

@@ -211,7 +211,7 @@ Filename prompts keep corrections and suggestions disabled on iOS even in normal
 keyboard mode; retain ordinary text defaults and explicit capitalization options.
 On iPad, multitasking can prevent programmatic rotation. A rejected orientation
 request must leave fullscreen usable and clear the temporary orientation policy.
-CI reuses each edition's built tests for focused iPad startup, file-picker, sharing,
+CI builds the tests once (`--build-only`) and reuses them for two iPhone jobs and focused iPad startup, file-picker, sharing,
 Safari, preview and native UI checks. An iPad UUID also works with `test:ios` above.
 
 `PreviewTransferTests` verifies pending-download cancellation, restoring the editor

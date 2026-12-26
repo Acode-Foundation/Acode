@@ -1,7 +1,7 @@
 import helpers from "utils/helpers";
 import config from "./config";
 import platform from "./platform";
-import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "./startAd";
+import { enablePro } from "./removeAds";
 
 /**
  * A billing service that never answers must not keep the app on the splash
@@ -23,9 +23,8 @@ export default async function verifyProPurchase(isFreePackage, logger) {
 	let timedOut = false;
 	const check = findProPurchase(logger).then((isPro) => {
 		if (isPro) {
-			config.HAS_PRO = true;
-			// Ads may have started while a slow check was still pending.
-			setBannerSuppressed(BANNER_SUPPRESSION_REASON.PRO, true);
+			// Ads or the Pro page may be showing if the check was slow.
+			enablePro();
 			// Lets the next Android launch skip waiting for this check.
 			localStorage.setItem("acode_pro", "true");
 		} else if (isPro === false) {

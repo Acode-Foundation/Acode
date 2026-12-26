@@ -12,6 +12,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.foxdebug.acode.BuildConfig
+import com.foxdebug.acode.file.LocalFilesystemURL
 import com.foxdebug.acode.runtime.BaseWebActivity
 import com.foxdebug.acode.runtime.Bridge
 import com.foxdebug.acode.runtime.ServiceName
@@ -70,6 +71,8 @@ class AcodeWebViewClient(private val activity: BaseWebActivity, private val brid
         ) return null
         var path = uri.getPath()
         if (path == null || path == "/") path = "/index.html"
+        // Document ids contain encoded slashes that must stay encoded.
+        if (path.startsWith(CONTENT_PATH)) path = uri.encodedPath!!
         val file = bridge.getService(ServiceName.FILE)
         val handler = file!!.pathHandler
         val response = handler!!
@@ -104,6 +107,8 @@ class AcodeWebViewClient(private val activity: BaseWebActivity, private val brid
     }
 
     companion object {
+        private val CONTENT_PATH = "/${LocalFilesystemURL.fsNameToCdvKeyword("content")}/"
+
         private fun missing(): WebResourceResponse {
             return WebResourceResponse(
                 "text/plain",

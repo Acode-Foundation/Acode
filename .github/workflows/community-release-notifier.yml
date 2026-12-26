@@ -29,7 +29,7 @@ on:
         description: "release URL"
         type: string
       body:
-        required: true
+        required: false
         description: "Release Body"
         type: string
         default: ''

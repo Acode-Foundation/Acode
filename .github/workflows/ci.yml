@@ -9,6 +9,14 @@ on:
       - '**'
   merge_group:
 
+permissions:
+  contents: read
+
+concurrency:
+  # Every commit on main keeps its own result; only outdated PR runs are cancelled.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   spell-check:
     timeout-minutes: 5
@@ -20,7 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check spelling
-        uses: crate-ci/typos@main
+        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
         with:
           config: ./_typos.toml
 
@@ -40,41 +48,8 @@ jobs:
         run: biome ci .
 
   unit-tests:
-    name: Unit Tests (On PR Only)
-    timeout-minutes: 10
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    if: github.event_name == 'pull_request'
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          cache: npm
-          cache-dependency-path: '**/package-lock.json'
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Setup Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '26'
-
-      - name: Install native unit test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y clang libsqlite3-dev
-
-      - name: Run unit tests
-        run: npm run test
-
-      - name: Check TypeScript
-        run: npm run typecheck
+    name: Unit Tests
+    uses: ./.github/workflows/unit-tests.yml
 
   translation-check:
     name: Translation Check (On PR Only)
@@ -90,8 +65,8 @@ jobs:
       - name: Use Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          node-version: '24'
           cache: npm
-          cache-dependency-path: '**/package-lock.json'
 
       - name: Detect Changed Files
         uses: dorny/paths-filter@v4

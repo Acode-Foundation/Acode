@@ -11,7 +11,9 @@ function setup({ hasPro, cached = false }) {
 	let answer;
 	const storage = new Map(cached ? [["acode_pro", "true"]] : []);
 	const config = { HAS_PRO: hasPro };
-	const setBannerSuppressed = vi.fn();
+	const enablePro = vi.fn(() => {
+		config.HAS_PRO = true;
+	});
 	const { default: verifyProPurchase, PRO_CHECK_TIMEOUT_MS } = loadSourceModule(
 		"src/lib/verifyProPurchase.js",
 		{
@@ -23,10 +25,7 @@ function setup({ hasPro, cached = false }) {
 			},
 			"./config": { __esModule: true, default: config },
 			"./platform": { __esModule: true, default: { isIOS: false } },
-			"./startAd": {
-				BANNER_SUPPRESSION_REASON: { PRO: "pro" },
-				setBannerSuppressed,
-			},
+			"./removeAds": { enablePro },
 		},
 		{
 			setTimeout,
@@ -51,7 +50,7 @@ function setup({ hasPro, cached = false }) {
 	return {
 		config,
 		storage,
-		setBannerSuppressed,
+		enablePro,
 		check: verifyProPurchase(true, logger),
 		answer: async (owned) => {
 			while (!answer) await Promise.resolve();
@@ -64,7 +63,7 @@ function setup({ hasPro, cached = false }) {
 	};
 }
 
-it("applies a purchase that arrives after the timeout, including hiding ads", async () => {
+it("applies a purchase that arrives after the timeout, including notifying the app", async () => {
 	const f = setup({ hasPro: false });
 	await f.timeOut();
 	await f.check;
@@ -72,7 +71,7 @@ it("applies a purchase that arrives after the timeout, including hiding ads", as
 
 	await f.answer(true);
 	expect(f.config.HAS_PRO).toBe(true);
-	expect(f.setBannerSuppressed).toHaveBeenCalledWith("pro", true);
+	expect(f.enablePro).toHaveBeenCalledOnce();
 	expect(f.storage.get("acode_pro")).toBe("true");
 });
 

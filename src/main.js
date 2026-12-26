@@ -71,15 +71,13 @@ import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
 import getPromotionsURL from "lib/promotions";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
+import { enablePro } from "lib/removeAds";
 import requestStoragePermissions from "lib/requestStoragePermissions";
 import restoreFiles from "lib/restoreFiles";
 import reviewPrompt from "lib/reviewPrompt";
 import settings from "lib/settings";
 import { migrateLegacySftpProfiles } from "lib/sftpProfiles";
-import startAd, {
-	BANNER_SUPPRESSION_REASON,
-	setBannerSuppressed,
-} from "lib/startAd";
+import startAd from "lib/startAd";
 import { discardStartupLogs } from "lib/startupLogBuffer";
 import verifyProPurchase from "lib/verifyProPurchase";
 import mustache from "mustache";
@@ -249,8 +247,9 @@ async function onDeviceReady() {
 			window.ANDROID_SDK_INT < 33
 		) {
 			await requestStoragePermissions(system, logger);
+		} else {
+			await ensurePermission("android.permission.POST_NOTIFICATIONS");
 		}
-		await ensurePermission("android.permission.POST_NOTIFICATIONS");
 	}
 
 	const { versionCode } = BuildInfo;
@@ -519,9 +518,7 @@ async function onAppRendered(proPurchaseCheck) {
 	try {
 		const user = await auth.getLoggedInUser();
 		if (user) {
-			if (Boolean(user.acode_pro)) {
-				config.HAS_PRO = true;
-			}
+			if (user.acode_pro) enablePro();
 			loginEvents.emit();
 		}
 	} catch (error) {
@@ -576,12 +573,7 @@ async function onLogin() {
 	try {
 		const user = await auth.getLoggedInUser();
 		if (!user) return;
-		if (Boolean(user.acode_pro)) {
-			config.HAS_PRO = true;
-		}
-		if (config.HAS_PRO) {
-			setBannerSuppressed(BANNER_SUPPRESSION_REASON.PRO, true);
-		}
+		if (user.acode_pro || config.HAS_PRO) enablePro();
 	} catch (error) {
 		console.error(error);
 	}

@@ -81,6 +81,49 @@ body.no-animation {
       &::-webkit-scrollbar {
         display: none;
       }
+
+      // Plugin icons repainted by sidebarApps/iconNormalizer. A plugin keeps its own
+      // image with `--sidebar-icon: original`
+      .icon[data-icon-paint="mask"] {
+        background-image: none !important;
+        -webkit-mask: none !important;
+        mask: none !important;
+
+        &:not(:hover):not(.active) {
+          background-color: transparent;
+        }
+
+        &::before {
+          content: "" !important;
+          position: absolute;
+          inset: 0;
+          width: 20px;
+          height: 20px;
+          margin: auto;
+          transform: none;
+          background: currentColor !important;
+          -webkit-mask: var(--mono-icon-mask) no-repeat center / contain;
+          mask: var(--mono-icon-mask) no-repeat center / contain;
+        }
+      }
+
+      .icon[data-icon-paint="greyscale"] {
+        filter: grayscale(1);
+        background-position: center !important;
+        background-repeat: no-repeat !important;
+        background-size: 20px !important;
+
+        &::before {
+          position: absolute;
+          inset: 0;
+          width: 20px;
+          height: 20px;
+          margin: auto;
+          background-position: center !important;
+          background-repeat: no-repeat !important;
+          background-size: contain !important;
+        }
+      }
     }
 
     .user-icon-container {

@@ -26,9 +26,6 @@ on:
       BUILD_JSON_CONTENT:
         required: true
     outputs:
-      job_result:
-        description: Build job result
-        value: ${{ jobs.build.result }}
       updated_version:
         description: Computed build version
         value: ${{ jobs.build.outputs.updated_version }}
@@ -48,23 +45,22 @@ permissions:
   contents: read
 
 concurrency:
-   # Allow only one workflow per branch.
-  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ inputs.is_PR && 'is_PR' || 'not_PR' }}
+  # PR previews all run on the base branch, so they are told apart by PR number.
+  group: ${{ github.workflow }}-build-${{ inputs.is_PR && inputs.PR_NUMBER || github.ref_name }}
   cancel-in-progress: true
 
 env:
-  STORE_FILE_PATH: /tmp/app-debug.keystore
-  BUILD_JSON_PATH: build.json
   VERSION_LABEL: ${{ inputs.is_PR && 'pr' || 'nightly' }}
+  SIGNED: ${{ !inputs.is_PR || inputs.is_trusted_pr }}
 
 jobs:
+  # Runs repository, dependency and PR code, so it must never see the signing secrets.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     if: github.repository_owner == 'Acode-Foundation'
     permissions:
       contents: read
-      pull-requests: read
 
     outputs:
       updated_version: ${{ steps.version.outputs.updated_version }}
@@ -73,25 +69,15 @@ jobs:
       fdroid_artifact_name: ${{ steps.meta.outputs.fdroid_artifact_name }}
 
     steps:
-      - name: Validate required secrets (Fast Fail If missing on nightly builds)
-        if: ${{ !inputs.is_PR || inputs.is_trusted_pr }}
-        env:
-          KEYSTORE_CONTENT: ${{ secrets.KEYSTORE_CONTENT }}
-          BUILD_JSON_CONTENT: ${{ secrets.BUILD_JSON_CONTENT }}
-        run: |
-          [ -n "$KEYSTORE_CONTENT" ] && [ -n "$BUILD_JSON_CONTENT" ] || { echo "::error title=Missing secrets::KEYSTORE_CONTENT or BUILD_JSON_CONTENT is missing"; exit 1; }
-      
       - name: Logging & summaries
         run: |
           echo "::group::Logging" 
           echo "🎯 github trigger event name: ${{ github.event_name }}"
           echo "is_PR: ${{ inputs.is_PR }} "
           echo "PR_NUMBER: ${{ inputs.PR_NUMBER }}" 
-          echo "env: STORE_FILE_PATH: ${{ env.STORE_FILE_PATH }}" 
-          echo "env: BUILD_JSON_PATH: ${{ env.BUILD_JSON_PATH }}" 
           echo "env: VERSION_LABEL: ${{ env.VERSION_LABEL }}"
           echo "github sha: ${{ github.sha }}" 
-          echo "should skip signing with our keys: ${{ inputs.is_PR && !inputs.is_trusted_pr && 'true' || 'false' }}"             
+          echo "should skip signing with our keys: ${{ env.SIGNED != 'true' }}"             
           echo "::endgroup::" 
           echo "## 🚀 Build Type: ${{ env.VERSION_LABEL }}" >> $GITHUB_STEP_SUMMARY
           echo "is_PR: ${{ inputs.is_PR || 'NOT a PR' }}" >> $GITHUB_STEP_SUMMARY
@@ -108,13 +94,14 @@ jobs:
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: "26"
           cache: ${{ (!(inputs.is_PR && inputs.PR_NUMBER) && github.ref == 'refs/heads/main' && 'gradle') || '' }}
 
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
+          package-manager-cache: false
           node-version: "lts/*" # or '18.x' for latest stable
           cache: ${{ (!(inputs.is_PR && inputs.PR_NUMBER) && github.ref == 'refs/heads/main' && 'npm') || '' }}
 
@@ -125,12 +112,6 @@ jobs:
           echo "git_commit=$GIT_COMMIT" >> "$GITHUB_OUTPUT"
           echo "normal_artifact_name=app-debug-$GIT_COMMIT" >> "$GITHUB_OUTPUT"
           echo "fdroid_artifact_name=app-debug-fdroid-$GIT_COMMIT" >> "$GITHUB_OUTPUT"
-
-      - name: Inject signing files
-        if: ${{ !inputs.is_PR || inputs.is_trusted_pr }}
-        run: |
-          echo "${{ secrets.KEYSTORE_CONTENT }}" | base64 -d > "${{ env.STORE_FILE_PATH }}"
-          echo "${{ secrets.BUILD_JSON_CONTENT }}" | base64 -d > "${{ env.BUILD_JSON_PATH }}"
 
       - name: Extract base version
         id: base
@@ -158,7 +139,12 @@ jobs:
           npm ci --no-audit --no-fund
 
       - name: Install Android SDK packages
-        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+        run: |
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' && exit 0
+            sleep 10
+          done
+          exit 1
 
       - name: Select paid package
         run: npm pkg set androidPackageId=com.foxdebug.acode
@@ -171,8 +157,9 @@ jobs:
       - name: Upload normal artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.meta.outputs.normal_artifact_name }}
+          name: ${{ env.SIGNED == 'true' && 'unsigned-' || '' }}${{ steps.meta.outputs.normal_artifact_name }}
           path: ${{ env.NORMAL_APK_PATH }}
+          retention-days: ${{ env.SIGNED == 'true' && 1 || 0 }}
 
       - name: Build fdroid APK
         if: ${{ !inputs.is_PR }}
@@ -184,20 +171,9 @@ jobs:
         if: ${{ !inputs.is_PR }}
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.meta.outputs.fdroid_artifact_name }}
+          name: unsigned-${{ steps.meta.outputs.fdroid_artifact_name }}
           path: ${{ env.FDROID_APK_PATH }}
-
-      - name: Cleanup signing files
-        if: ${{ !inputs.is_PR || inputs.is_trusted_pr }}
-        run: rm -f ${{ env.STORE_FILE_PATH }} ${{ env.BUILD_JSON_PATH }}
-      
-      - name: Post Build - SHA256 signature computation (output)
-        id: sha256
-        run: |
-          echo "normal_apk_sha256=$(sha256sum ${{ env.NORMAL_APK_PATH }} | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          if [ -f "${{ env.FDROID_APK_PATH }}" ]; then
-            echo "fdroid_apk_sha256=$(sha256sum ${{ env.FDROID_APK_PATH }} | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          fi
+          retention-days: 1
 
       - name: Post build summary (Table)
         run: |
@@ -208,5 +184,52 @@ jobs:
           echo "| Git Commit | ${{ steps.meta.outputs.git_commit }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Normal APK Artifact Name | ${{ steps.meta.outputs.normal_artifact_name }} |" >> $GITHUB_STEP_SUMMARY
           echo "| F-Droid APK Artifact Name | ${{ steps.meta.outputs.fdroid_artifact_name || 'N/A' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Normal APK Artifact SHA256 | ${{ steps.sha256.outputs.normal_apk_sha256 }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| F-Droid APK Artifact SHA256 | ${{ steps.sha256.outputs.fdroid_apk_sha256 || 'N/A' }} |" >> $GITHUB_STEP_SUMMARY
+
+  # Never check out code or run anything from the artifacts here: this job holds the signing key.
+  sign:
+    needs: build
+    if: ${{ !inputs.is_PR || inputs.is_trusted_pr }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    strategy:
+      matrix:
+        artifact: ${{ fromJSON(inputs.is_PR && '["normal"]' || '["normal", "fdroid"]') }}
+    env:
+      ARTIFACT_NAME: ${{ matrix.artifact == 'normal' && needs.build.outputs.normal_artifact_name || needs.build.outputs.fdroid_artifact_name }}
+    steps:
+      - name: Download unsigned APK
+        uses: actions/download-artifact@v8
+        with:
+          name: unsigned-${{ env.ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/apk
+
+      - name: Sign APK
+        env:
+          KEYSTORE_CONTENT: ${{ secrets.KEYSTORE_CONTENT }}
+          BUILD_JSON_CONTENT: ${{ secrets.BUILD_JSON_CONTENT }}
+          KEYSTORE_PATH: ${{ runner.temp }}/signing.keystore
+        run: |
+          set -euo pipefail
+          [ -n "$KEYSTORE_CONTENT" ] && [ -n "$BUILD_JSON_CONTENT" ] || { echo "::error title=Missing secrets::KEYSTORE_CONTENT or BUILD_JSON_CONTENT is missing"; exit 1; }
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          umask 077
+          printf '%s' "$KEYSTORE_CONTENT" | base64 -d > "$KEYSTORE_PATH"
+          config() { printf '%s' "$BUILD_JSON_CONTENT" | base64 -d | jq -r ".android.debug.$1 // empty"; }
+          store_password="$(config storePassword)"
+          key_password="$(config password)"
+          echo "::add-mask::$store_password"
+          echo "::add-mask::$key_password"
+          export STORE_PASSWORD="$store_password" KEY_PASSWORD="$key_password"
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          apk="$(find "$RUNNER_TEMP/apk" -name '*.apk' -print -quit)"
+          "$apksigner" sign --ks "$KEYSTORE_PATH" --ks-key-alias "$(config alias)" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD "$apk"
+          "$apksigner" verify --print-certs "$apk"
+          echo "**$(basename "$apk")** SHA256: \`$(sha256sum "$apk" | awk '{print $1}')\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/apk/*.apk

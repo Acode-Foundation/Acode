@@ -31,7 +31,7 @@ function setup({ pluginHandled = [] } = {}) {
 			},
 			"lib/auth": {},
 			"lib/config": {},
-			"lib/startAd": {},
+			"lib/removeAds": {},
 			"lib/fileTypeHandler": {
 				__esModule: true,
 				default: {
