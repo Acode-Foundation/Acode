@@ -55,6 +55,17 @@ it("formats files and directories like Android's shortest-match resolver", () =>
 	).toBe("https://localhost/__cdvfile_sdcard__/My%20Code/a.js");
 });
 
+it("keeps document ids in content URLs encoded", () => {
+	expect(
+		toInternalURL(
+			fileSystems,
+			"content://com.android.externalstorage.documents/tree/primary%3ACode/document/primary%3ACode%2Fa%20b.js",
+		),
+	).toBe(
+		"https://localhost/__cdvfile_content__/com.android.externalstorage.documents/tree/primary%3ACode/document/primary%3ACode%2Fa%20b.js",
+	);
+});
+
 it("defers to the native resolver when the result could differ", () => {
 	for (const url of [
 		`${external}/plugins/%E2%9C%93/a.js`,
@@ -62,7 +73,7 @@ it("defers to the native resolver when the result could differ", () => {
 		`${external}/plugins/../settings.json`,
 		`${external}//plugins/a.js`,
 		`${external}/a.js?x=1`,
-		"content://com.android.providers/document/1",
+		"content://com.android.providers/document/1?x=1",
 		"file:///storage/emulated/0x/a.js",
 	])
 		expect(toInternalURL(fileSystems, url), url).toBeNull();

@@ -3,11 +3,13 @@ import type { FileSystem } from "./entries";
 // Paths outside this set (encoded, unicode, special characters) could be
 // normalised differently by Android, so they are left to the native resolver.
 const SAFE_PATH = /^file:\/\/\/[\w\-.~ /]*$/;
+const SAFE_CONTENT_URL = /^content:\/\/[^?#]+$/;
 
 /**
- * Formats the WebView URL of an Android `file://` path the same way the native
- * `resolveLocalFileSystemURI` does, without a bridge round trip: the matching
- * filesystem with the shortest local URL wins and directories end with `/`.
+ * Formats the WebView URL of an Android `file://` or `content://` URL the same
+ * way the native `resolveLocalFileSystemURI` does, without a bridge round trip:
+ * the matching filesystem with the shortest local URL wins and directories end
+ * with `/`.
  * Returns null whenever the result could differ from native, so callers fall
  * back to it. iOS resolves symlinks and remapped containers natively, so it
  * always uses the native path.
@@ -18,7 +20,11 @@ export default function toInternalURL(
 	isDirectory = false,
 ): string | null {
 	if (Bridge.platformId !== "android" || !fileSystems.size) return null;
-	if (typeof url !== "string" || !SAFE_PATH.test(url)) return null;
+	if (typeof url !== "string") return null;
+	if (SAFE_CONTENT_URL.test(url)) {
+		return fileSystems.get("content")?.format("", url) ?? null;
+	}
+	if (!SAFE_PATH.test(url)) return null;
 
 	const path = url.slice("file://".length);
 	if (/\/\/|\/\.\.?(\/|$)/.test(path)) return null;

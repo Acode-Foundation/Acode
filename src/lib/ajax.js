@@ -77,6 +77,7 @@ export default function ajax(options = {}) {
 		xhr.addEventListener("load", onload);
 		xhr.addEventListener("abort", onabort);
 		xhr.addEventListener("loadend", onloadend);
+		xhr.addEventListener("loadend", release);
 		xhr.addEventListener("timeout", ontimeout);
 		xhr.addEventListener("progress", progress);
 		xhr.addEventListener("error", handleError);
@@ -132,6 +133,10 @@ export default function ajax(options = {}) {
 					ajax.onprogress(Math.min(...progresses, 100));
 				}
 			}
+		}
+
+		function release() {
+			xhrs = xhrs.filter((item) => item !== xhr);
 		}
 
 		function handleError() {

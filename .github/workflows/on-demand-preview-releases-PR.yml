@@ -55,7 +55,7 @@ jobs:
            GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Add comment to PR
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           hide_and_recreate: true
           hide_classify: "OUTDATED"
@@ -99,7 +99,7 @@ jobs:
 
         - name: Update Last Comment by bot (If Workflow Triggering succeeded)
           if: ${{ needs.trigger_builder.result == 'success' && github.event.pull_request.number }}
-          uses: marocchino/sticky-pull-request-comment@v3
+          uses: marocchino/sticky-pull-request-comment@v4
           with:
              hide_and_recreate: true
              hide_classify: "OUTDATED"
@@ -111,7 +111,7 @@ jobs:
 
         - name: Update Last Comment by bot (if Workflow Triggering failed)
           if: ${{ needs.trigger_builder.result != 'success' && github.event.pull_request.number }}
-          uses: marocchino/sticky-pull-request-comment@v3
+          uses: marocchino/sticky-pull-request-comment@v4
           with:
              hide_and_recreate: true
              hide_classify: "OUTDATED"

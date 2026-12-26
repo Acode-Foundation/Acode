@@ -1,5 +1,6 @@
 package com.foxdebug.acode.runtime
 
+import android.app.ActivityManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -78,6 +79,9 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
                         } catch (exception: Exception) {
                             Log.e(TAG, "Service $name failed to execute $action", exception)
                             callback.error(exception.toString())
+                        } catch (error: OutOfMemoryError) {
+                            Log.e(TAG, "Not enough memory for $name to execute $action", error)
+                            callback.error(error.toString())
                         }
                     }
             } catch (exception: Exception) {
@@ -86,6 +90,25 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
             }
         }
         return true
+    }
+
+    /** Lets JavaScript check first: the WebView crashes the app if a call doesn't fit. */
+    @JavascriptInterface
+    fun hasMemoryFor(bytes: Double): Boolean {
+        if (availableMemory() >= bytes) return true
+        Runtime.getRuntime().gc()
+        return availableMemory() >= bytes
+    }
+
+    private fun availableMemory(): Long =
+        with(Runtime.getRuntime()) { maxMemory() - totalMemory() + freeMemory() }
+
+    /** The WebView's renderer isn't in the app heap: the system kills it when memory runs out. */
+    @JavascriptInterface
+    fun hasDeviceMemoryFor(bytes: Double): Boolean {
+        val info = ActivityManager.MemoryInfo()
+        webActivity.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        return info.availMem - info.threshold >= bytes
     }
 
     fun postToMain(task: Runnable) {

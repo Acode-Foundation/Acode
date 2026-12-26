@@ -13,6 +13,7 @@ let encodings = {};
  * is unchanged.
  */
 const UTF8 = "UTF-8";
+const UTF8_BOM_LENGTH = 3;
 const LONE_SURROGATE =
 	/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 let utf8Decoder;
@@ -348,13 +349,19 @@ function writeCachedEncodings(map) {
  * @returns {string|null} null when the bytes are not valid UTF-8
  */
 function decodeUtf8(buffer) {
+	let text;
 	try {
 		utf8Decoder ??= new TextDecoder(UTF8, {
 			fatal: true,
 			ignoreBOM: !platform.isIOS,
 		});
-		return utf8Decoder.decode(buffer);
+		text = utf8Decoder.decode(buffer);
 	} catch {
 		return null;
 	}
+	// The WebView returns empty text, not an error, when the text is too long.
+	if (!text && buffer.byteLength > UTF8_BOM_LENGTH) {
+		throw new RangeError("Invalid string length");
+	}
+	return text;
 }

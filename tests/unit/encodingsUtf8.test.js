@@ -4,7 +4,7 @@ import { loadSourceModule } from "../helpers/loadSourceModule";
 const NATIVE_TEXT = "decoded natively";
 const NATIVE_BYTES = new Uint8Array([1, 2, 3]).buffer;
 
-async function setup({ isIOS = false } = {}) {
+async function setup({ isIOS = false, Decoder = TextDecoder } = {}) {
 	const exec = vi.fn((success, error, service, action, args) => {
 		if (action === "get-available-encodings") {
 			success({
@@ -27,7 +27,7 @@ async function setup({ isIOS = false } = {}) {
 		},
 		{
 			Bridge: { exec },
-			TextDecoder,
+			TextDecoder: Decoder,
 			TextEncoder,
 			localStorage: {
 				getItem: (key) => storage.get(key) ?? null,
@@ -91,4 +91,18 @@ it("leaves lone surrogates and other charsets to the native encoder", async () =
 	// A valid surrogate pair stays local.
 	await encode("😀", "UTF-8");
 	expect(nativeCalls("encode")).toBe(3);
+});
+
+it("rejects UTF-8 that is too long to become text", async () => {
+	const { decode, nativeCalls } = await setup({
+		Decoder: class {
+			decode = () => "";
+		},
+	});
+
+	await expect(decode(utf8("abcd"), "UTF-8")).rejects.toThrow(
+		"Invalid string length",
+	);
+	expect(await decode(utf8(""), "UTF-8")).toBe("");
+	expect(nativeCalls("decode")).toBe(0);
 });
