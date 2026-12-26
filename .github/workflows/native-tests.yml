@@ -138,8 +138,6 @@ jobs:
       - name: Select package
         run: npm pkg set androidPackageId=${{ matrix.package }}
       - name: Native unit tests
-        env:
-          GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=5 -Dorg.gradle.internal.repository.initial.backoff=1000
         run: npm run test:android -- ${{ matrix.distribution }}
 
   ios-build:

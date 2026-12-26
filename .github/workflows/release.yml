@@ -124,7 +124,6 @@ jobs:
           exit 1
       - name: Build
         env:
-          GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=5 -Dorg.gradle.internal.repository.initial.backoff=1000
           OUTPUTS: platforms/android/app/build/outputs
         run: |
           npm pkg set androidPackageId=${{ matrix.package }}
