@@ -939,5 +939,8 @@
 	"settings-info-app-cursor-controller": "Mostra um botão direcional entre as linhas das Ferramentas Rápidas. Arraste-o para mover o cursor com precisão usando o dedo; mantenha-o parado primeiro para selecionar texto.",
 	"settings-info-app-cursor-controller-haptics": "Sinta uma pequena vibração toda vez que o controlador do cursor mover o cursor. Também segue a opção Vibrar ao tocar e a configuração de resposta tátil do sistema.",
 	"show welcome on startup": "Show welcome page on startup",
-	"settings applied": "Settings applied"
+	"settings applied": "Settings applied",
+	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
+	"count discover views": "Count Discover more apps views",
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
 }

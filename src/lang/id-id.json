@@ -939,5 +939,8 @@
 	"settings-info-app-cursor-controller": "Tampilkan tombol kendali mirip pointing-stick di antara baris Alat Cepat. Seret untuk memindahkan kursor secara presisi dengan jari; tahan sebentar terlebih dahulu untuk memilih teks.",
 	"settings-info-app-cursor-controller-haptics": "Rasakan getaran ringan setiap kali pengontrol kursor memindahkan posisi kursor. Juga mengikuti pengaturan Getar saat disentuh dan umpan balik sentuh sistem.",
 	"show welcome on startup": "Tampilkan halaman selamat datang saat dibuka",
-	"settings applied": "Settings applied"
+	"settings applied": "Settings applied",
+	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
+	"count discover views": "Count Discover more apps views",
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
 }
