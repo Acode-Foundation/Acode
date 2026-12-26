@@ -590,7 +590,8 @@ export default async function PluginInclude(
 		// Purchases and refunds call install/uninstall without a button. Those are
 		// paid plugins, which never show an ad afterwards, so there is nothing to load.
 		if (!el || !helpers.canShowAds()) return;
-		const oldText = el.textContent;
+		const content = [...el.childNodes];
+		el.disabled = true;
 		try {
 			if (await isInterstitialReady()) return;
 			el.textContent = strings["loading..."];
@@ -598,7 +599,8 @@ export default async function PluginInclude(
 		} catch (error) {
 			console.warn("Failed to load plugin page ad.", error);
 		} finally {
-			if (el.textContent !== oldText) el.textContent = oldText;
+			el.replaceChildren(...content);
+			el.disabled = false;
 		}
 	}
 

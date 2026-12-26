@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("../../src/lib/bannerVisibilityController.mjs", () => ({
-	BANNER_SUPPRESSION_REASON: {},
-	bannerVisibilityController: { setBanner: vi.fn() },
+	BANNER_SUPPRESSION_REASON: { REWARDED_PASS: "rewarded-pass" },
+	bannerVisibilityController: {
+		isSuppressed: (reason) => suppressions.has(reason),
+		setBanner: vi.fn(),
+		setSuppressed: (reason, suppressed) =>
+			suppressions[suppressed ? "add" : "delete"](reason),
+	},
 }));
 vi.mock("../../src/lib/config", () => ({ default: { HAS_PRO: false } }));
 
 const HOUR = 60 * 60 * 1000;
+const suppressions = new Set();
 let ad;
 let nativeReady;
 let emit;
@@ -14,6 +20,7 @@ let ads;
 
 beforeEach(async () => {
 	vi.resetModules();
+	suppressions.clear();
 	vi.useFakeTimers();
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 	nativeReady = false;
@@ -126,6 +133,21 @@ test("a usable ad is not reloaded on resume", async () => {
 	document.dispatchEvent(new Event("resume"));
 	await settle();
 	expect(ad.load).toHaveBeenCalledOnce();
+});
+
+test("an ad-free pass stops reloads until it ends", async () => {
+	await start();
+	ads.setBannerSuppressed("rewarded-pass", true);
+	vi.advanceTimersByTime(HOUR);
+	document.dispatchEvent(new Event("resume"));
+	await settle();
+	expect(ad.load).toHaveBeenCalledOnce();
+	ads.setBannerSuppressed("rewarded-pass", false);
+	await settle();
+	expect(ad.load).toHaveBeenCalledTimes(2);
+	ads.setBannerSuppressed("rewarded-pass", false);
+	await settle();
+	expect(ad.load).toHaveBeenCalledTimes(2);
 });
 
 test("an expired ad is replaced instead of shown", async () => {

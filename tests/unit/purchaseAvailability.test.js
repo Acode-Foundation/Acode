@@ -6,7 +6,6 @@ vi.mock("lib/adRewards", () => ({ default: {} }));
 vi.mock("lib/config", () => ({ default: {} }));
 vi.mock("lib/fileIcons", () => ({ default: {} }));
 vi.mock("lib/startAd", () => ({
-	interstitialAd: {},
 	requestBannerForPage: vi.fn(),
 }));
 

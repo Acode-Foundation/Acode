@@ -86,6 +86,10 @@ export class BannerVisibilityController {
 		this.reconcile();
 	}
 
+	isSuppressed(reason) {
+		return this.#suppressions.has(reason);
+	}
+
 	reconcile() {
 		const activePage = this.#getActivePage?.() ?? null;
 		const pageRequestsBanner =

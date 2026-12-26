@@ -19,7 +19,7 @@ export let initialized = false;
 /** @type {import("native/admob").BannerAd} */
 export let bannerAd = null;
 /** @type {import("native/admob").InterstitialAd} */
-export let interstitialAd = null;
+let interstitialAd = null;
 let interstitialController = null;
 let consentCoordinator = null;
 let nextAutomaticRetry = 0;
@@ -98,6 +98,7 @@ function getConsentCoordinator() {
 function recoverAds() {
 	if (
 		!canUseAdmob() ||
+		(initialized && hasRewardedPass()) ||
 		document.hidden ||
 		navigator.onLine === false ||
 		getPrivacyState().consentStatus === "required" ||
@@ -169,7 +170,15 @@ export async function showInterstitial() {
  * @param {boolean} suppressed
  */
 export function setBannerSuppressed(reason, suppressed) {
+	const hadRewardedPass = hasRewardedPass();
 	bannerVisibilityController.setSuppressed(reason, suppressed);
+	if (initialized && hadRewardedPass && !hasRewardedPass()) recoverAds();
+}
+
+function hasRewardedPass() {
+	return bannerVisibilityController.isSuppressed(
+		BANNER_SUPPRESSION_REASON.REWARDED_PASS,
+	);
 }
 
 /**

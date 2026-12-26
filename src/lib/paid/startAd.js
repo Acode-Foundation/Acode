@@ -6,7 +6,6 @@ export const adUnitIdInterstitial = "";
 export const adUnitIdRewarded = "";
 export const initialized = false;
 export const bannerAd = null;
-export const interstitialAd = null;
 
 export default async function startAd() {}
 
