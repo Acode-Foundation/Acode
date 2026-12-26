@@ -61,23 +61,38 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
-  # Swift needs a full app build on macOS, about 14 minutes.
+  # Autobuild compiles the vendored curl package instead of the app, so build the app explicitly.
   analyze-swift:
     name: Analyze (swift)
     needs: changes
     if: needs.changes.outputs.swift == 'true'
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     permissions:
       contents: read
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Alpine runtime build tools
+        run: brew install meson ninja llvm lld
+      - name: Prepare local iOS configuration
+        run: cp platforms/ios/Config.xcconfig.example platforms/ios/Config.xcconfig
       - uses: github/codeql-action/init@v4
         with:
           languages: swift
-          build-mode: autobuild
-      - uses: github/codeql-action/autobuild@v4
+          build-mode: manual
+      - name: Build the app
+        run: |
+          simulator="$(node dev/ios/selectSimulator.js iPhone-16-Pro)"
+          npm start -- ios dev --build-only --target="$simulator"
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:swift

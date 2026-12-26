@@ -29,7 +29,8 @@ async function main() {
 		throw new Error("iOS tests require --target=<simulator UUID>.");
 	prepare(options);
 	const artifact = build(options, device);
-	if (options.action === "run") launch(options, device, artifact);
+	if (options.action === "run" && !options.buildOnly)
+		launch(options, device, artifact);
 }
 
 function parseOptions(args) {
