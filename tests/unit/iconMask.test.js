@@ -6,6 +6,7 @@ const BLUE = [10, 88, 202];
 const WHITE = [255, 255, 255];
 const BLACK = [17, 17, 17];
 const YELLOW = [255, 193, 7];
+const NAVY = [36, 54, 114];
 
 const isGlyph = (x, y) => x >= 26 && x < 38 && y >= 24 && y < 44;
 const isTriangle = (x, y) => Math.abs(x - 32) <= y / 2;
@@ -61,6 +62,20 @@ describe("extractMaskAlpha", () => {
 
 		expect(alphaAt(mask, 32, 10)).toBe(255);
 		expect(alphaAt(mask, 32, 55)).toBe(255);
+	});
+
+	it("fills an outlined shape whose outline has a gap", () => {
+		const mask = extract((x, y) => {
+			const radius = Math.hypot(x - 31.5, y - 31.5);
+			if (radius > 31) return null;
+			const angle = Math.atan2(y - 31.5, x - 31.5);
+			const isOutline = radius > 27 && !(angle > 0.5 && angle < 1.1);
+			return isOutline || isGlyph(x, y) ? NAVY : BLUE;
+		});
+
+		expect(alphaAt(mask, 32, 15)).toBeGreaterThan(200);
+		expect(alphaAt(mask, 32, 34)).toBe(0);
+		expect(alphaAt(mask, 32, 2)).toBe(0);
 	});
 
 	it("rejects a tile without a single fill", () => {

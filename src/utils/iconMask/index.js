@@ -1,8 +1,10 @@
 import fitIcon, { balanceOpacity } from "utils/fitIcon";
 import extractMaskAlpha from "./extractMaskAlpha";
 import { copyAlpha, findBounds } from "./pixels";
+import shrink from "./shrink";
 
 const SAMPLE_SIZE = 128;
+const SUPERSAMPLING = 4;
 const OUTPUT_SIZE = 96;
 const LOAD_TIMEOUT = 10000;
 
@@ -116,10 +118,15 @@ function drawToImageData(image) {
 	const scale = SAMPLE_SIZE / Math.max(sourceWidth, sourceHeight);
 	const width = Math.max(1, Math.round(sourceWidth * scale));
 	const height = Math.max(1, Math.round(sourceHeight * scale));
-	const context = createContext(width, height);
+	const drawWidth = width * SUPERSAMPLING;
+	const drawHeight = height * SUPERSAMPLING;
+	const context = createContext(drawWidth, drawHeight);
 
-	context.drawImage(image, 0, 0, width, height);
-	return context.getImageData(0, 0, width, height);
+	context.drawImage(image, 0, 0, drawWidth, drawHeight);
+	return shrink(
+		context.getImageData(0, 0, drawWidth, drawHeight),
+		SUPERSAMPLING,
+	);
 }
 
 /**
