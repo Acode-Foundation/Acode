@@ -2,13 +2,19 @@ const PAINT_ATTRIBUTE = "data-icon-paint";
 const URL_PATTERN =
 	/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)'"\s]+))\s*\)/;
 const EMPTY_CONTENT = /^(?:none|normal|(["'])\s*\1)?$/;
+const TEXT_PATTERN = /^(["'])((?:\\.|(?!\1).)+)\1/s;
 
 /**
- * Reads the image an icon's own CSS paints. Returns null when the icon has to be
- * left alone: it has no image, it draws text or a glyph in `::before`, or it
+ * @typedef {{url: string, isMask: boolean}} ImageSource
+ * @typedef {{text: string, style: string, family: string}} GlyphSource
+ */
+
+/**
+ * Reads what an icon's own CSS paints: an image, or a glyph in `::before`.
+ * Returns null when the icon has to be left alone: it paints neither, or it
  * opted out with `--sidebar-icon: original`.
  * @param {HTMLElement} icon
- * @returns {{url: string, isMask: boolean} | null}
+ * @returns {ImageSource | GlyphSource | null}
  */
 export default function readIconSource(icon) {
 	if (!icon.hasAttribute(PAINT_ATTRIBUTE)) return readStyles(icon);
@@ -26,7 +32,7 @@ export default function readIconSource(icon) {
 
 /**
  * @param {HTMLElement} element
- * @returns {{url: string, isMask: boolean} | null}
+ * @returns {ImageSource | GlyphSource | null}
  */
 function readStyles(element) {
 	const ownStyle = getComputedStyle(element);
@@ -35,7 +41,7 @@ function readStyles(element) {
 	}
 
 	const beforeStyle = getComputedStyle(element, "::before");
-	if (!EMPTY_CONTENT.test(beforeStyle.content)) return null;
+	if (!EMPTY_CONTENT.test(beforeStyle.content)) return readGlyph(beforeStyle);
 
 	const imageUrl =
 		extractUrl(ownStyle.backgroundImage) ||
@@ -51,6 +57,16 @@ function readStyles(element) {
 		.map(extractUrl)
 		.find(Boolean);
 	return maskUrl ? { url: maskUrl, isMask: true } : null;
+}
+
+/**
+ * @param {CSSStyleDeclaration} style
+ * @returns {GlyphSource | null}
+ */
+function readGlyph({ content, fontStyle, fontWeight, fontFamily }) {
+	const text = TEXT_PATTERN.exec(content)?.[2].replace(/\\(.)/g, "$1");
+	if (!text) return null;
+	return { text, style: `${fontStyle} ${fontWeight}`, family: fontFamily };
 }
 
 /**

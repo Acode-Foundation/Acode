@@ -1,25 +1,48 @@
+import fitIcon, { balanceOpacity } from "utils/fitIcon";
 import extractMaskAlpha from "./extractMaskAlpha";
+import { copyAlpha, findBounds } from "./pixels";
 
 const SAMPLE_SIZE = 128;
 const OUTPUT_SIZE = 96;
 const LOAD_TIMEOUT = 10000;
 
 /**
- * Builds a tightly cropped, square, white-on-transparent PNG from any icon
- * image, for use as a CSS mask filled with the theme colour.
+ * @typedef {object} IconImage
+ * @property {string} url square PNG data URL, empty if the source is blank
+ * @property {boolean} isMask false if the source has no usable monochrome shape
+ * and keeps its colours
+ * @property {string} opacity CSS opacity that suits how solid the icon is
+ */
+
+/**
+ * Crops an icon to its visible part and fits it in a square PNG, as a
+ * white-on-transparent mask where possible.
  * @param {string} src
  * @param {object} [options]
  * @param {boolean} [options.alphaOnly] the image is already a mask: keep its
  * shape and ignore its colours
- * @returns {Promise<string | null>} data URL, an empty string if the image has
- * no usable monochrome shape, or null if it can't be read
+ * @returns {Promise<IconImage | null>} null if the image can't be read
  */
-export default async function createIconMask(src, options = {}) {
+export default async function createIconImage(src, options = {}) {
 	const imageData = (await readPixels(src)) || (await readPixelsViaBlob(src));
 	if (!imageData) return null;
 
 	const mask = extractMaskAlpha(imageData, options);
-	return mask ? renderMask(mask) : "";
+	if (mask) {
+		return {
+			url: renderFitted(toMask(mask), mask.bounds),
+			isMask: true,
+			opacity: balanceOpacity(mask.bounds),
+		};
+	}
+
+	const bounds = findBounds(copyAlpha(imageData.data), imageData.width);
+	if (!bounds) return { url: "", isMask: false, opacity: "" };
+	return {
+		url: renderFitted(imageData, bounds),
+		isMask: false,
+		opacity: balanceOpacity(bounds),
+	};
 }
 
 /**
@@ -100,26 +123,30 @@ function drawToImageData(image) {
 }
 
 /**
- * @param {{alpha: Uint8ClampedArray, width: number, bounds: import("./pixels").Bounds}} mask
+ * @param {{alpha: Uint8ClampedArray, width: number, height: number}} mask
+ * @returns {ImageData}
+ */
+function toMask({ alpha, width, height }) {
+	const imageData = new ImageData(width, height);
+	imageData.data.fill(255);
+	for (let index = 0; index < alpha.length; index++) {
+		imageData.data[index * 4 + 3] = alpha[index];
+	}
+	return imageData;
+}
+
+/**
+ * @param {ImageData} imageData
+ * @param {import("./pixels").Bounds} bounds
  * @returns {string}
  */
-function renderMask({ alpha, width, bounds }) {
-	const cropped = new ImageData(bounds.width, bounds.height);
-	for (let y = 0; y < bounds.height; y++) {
-		for (let x = 0; x < bounds.width; x++) {
-			const target = (y * bounds.width + x) * 4;
-			cropped.data.fill(255, target, target + 3);
-			cropped.data[target + 3] =
-				alpha[(bounds.top + y) * width + bounds.left + x];
-		}
-	}
+function renderFitted(imageData, { left, top, width, height }) {
+	const croppedContext = createContext(width, height);
+	croppedContext.putImageData(imageData, -left, -top);
 
-	const croppedContext = createContext(bounds.width, bounds.height);
-	croppedContext.putImageData(cropped, 0, 0);
-
-	const scale = OUTPUT_SIZE / Math.max(bounds.width, bounds.height);
-	const drawWidth = bounds.width * scale;
-	const drawHeight = bounds.height * scale;
+	const scale = fitIcon(width, height) * OUTPUT_SIZE;
+	const drawWidth = width * scale;
+	const drawHeight = height * scale;
 	const outputContext = createContext(OUTPUT_SIZE, OUTPUT_SIZE);
 	outputContext.drawImage(
 		croppedContext.canvas,

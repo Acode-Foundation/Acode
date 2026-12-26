@@ -1,6 +1,8 @@
-// Font glyphs are padded inside their em box, while plugin masks are cropped to
-// the artwork. This is the average drawn size of the built-in sidebar glyphs.
-$plugin-icon-size: 0.85em;
+// Box that every sidebar icon is fitted in by utils/fitIcon, and the size it gives
+// a square icon
+$icon-box: 1.1em;
+$icon-square: $icon-box * 0.8;
+$idle-opacity: 0.55;
 
 body.no-animation {
   #sidebar {
@@ -85,10 +87,22 @@ body.no-animation {
       &::-webkit-scrollbar {
         display: none;
       }
+    }
 
-      // Plugin icons repainted by sidebarApps/iconNormalizer. A plugin keeps its own
-      // image with `--sidebar-icon: original`
-      .icon[data-icon-paint="mask"] {
+    // Icons measured by sidebarApps/iconNormalizer. A plugin keeps its own image
+    // with `--sidebar-icon: original`
+    .icon[data-icon-paint]:not(:hover):not(.active) {
+      opacity: var(--icon-opacity, $idle-opacity);
+    }
+
+    .icon[data-icon-paint="glyph"]::before {
+      font-size: calc(var(--glyph-scale) * #{$icon-box});
+      transform: translate(var(--glyph-x), var(--glyph-y));
+    }
+
+    .app-icons-container {
+      .icon[data-icon-paint="mask"],
+      .icon[data-icon-paint="picture"] {
         background-image: none !important;
         -webkit-mask: none !important;
         mask: none !important;
@@ -101,28 +115,43 @@ body.no-animation {
           content: "" !important;
           position: absolute;
           inset: 0;
-          width: $plugin-icon-size;
-          height: $plugin-icon-size;
+          width: $icon-box;
+          height: $icon-box;
           font-size: inherit;
           margin: auto;
           transform: none;
-          background: currentColor !important;
-          -webkit-mask: var(--mono-icon-mask) no-repeat center / contain;
-          mask: var(--mono-icon-mask) no-repeat center / contain;
         }
       }
 
-      .icon[data-icon-paint="greyscale"] {
+      .icon[data-icon-paint="mask"]::before {
+        background: currentColor !important;
+        -webkit-mask: var(--icon-image) no-repeat center / contain;
+        mask: var(--icon-image) no-repeat center / contain;
+      }
+
+      .icon[data-icon-paint="picture"] {
+        filter: grayscale(1);
+
+        &::before {
+          background: var(--icon-image) no-repeat center / contain !important;
+          -webkit-mask: none;
+          mask: none;
+        }
+      }
+
+      // The image can't be read, so its visible part is unknown and
+      // assumed to be a full square
+      .icon[data-icon-paint="unmeasured"] {
         filter: grayscale(1);
         background-position: center !important;
         background-repeat: no-repeat !important;
-        background-size: $plugin-icon-size !important;
+        background-size: $icon-square !important;
 
         &::before {
           position: absolute;
           inset: 0;
-          width: $plugin-icon-size;
-          height: $plugin-icon-size;
+          width: $icon-square;
+          height: $icon-square;
           font-size: inherit;
           margin: auto;
           background-position: center !important;
@@ -202,7 +231,7 @@ body.no-animation {
       color: currentColor;
       font-size: 1.3em;
       border-radius: 10px;
-      opacity: 0.55;
+      opacity: $idle-opacity;
       transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
       margin: 0 auto;
       cursor: pointer;
