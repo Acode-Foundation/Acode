@@ -48,6 +48,9 @@
 #include <sys/ioctl.h>   /* ioctl(2): SIOCGIFMTU / SIOCGIFHWADDR */
 #include <sys/resource.h> /* RLIMIT_STACK, */
 #include <sys/time.h>    /* struct timeval, for SO_RCVTIMEO */
+#ifdef __ANDROID__
+#include <sys/mman.h>    /* PROT_EXEC, */
+#endif
 #include "syscall/netlink_fds.h"
 
 /* ABI-stable rtnetlink constants we synthesise for the loopback reply.
@@ -3892,7 +3895,22 @@ int translate_syscall_enter(Tracee *tracee)
 		status = 0;
 		break;
 #endif
-	
+
+#ifdef __ANDROID__
+	case PR_mprotect: {
+		word_t prot = peek_reg(tracee, CURRENT, SYSARG_3);
+
+		/* The exit stage may need to split a stack-merged VMA
+		 * before the kernel can allow executable permissions,
+		 * see handle_mprotect_exit().  */
+		if ((prot & PROT_EXEC) != 0)
+			request_sysexit(tracee);
+
+		status = 0;
+		break;
+	}
+#endif
+
 	case PR_memfd_create:
 		{
 			char memfd_name[20] = {};

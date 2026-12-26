@@ -272,8 +272,29 @@ void translate_syscall(Tracee *tracee)
 		else if (tracee->chain.sysnum_workaround_state == SYSNUM_WORKAROUND_PROCESS_FAULTY_CALL) {
 			tracee->chain.sysnum_workaround_state = SYSNUM_WORKAROUND_PROCESS_REPLACED_CALL;
 		}
-		else
+		else {
+#ifdef __ANDROID__
+			if (tracee->chain.mprotect_split_state == MPROTECT_SPLIT_PENDING) {
+				tracee->chain.mprotect_split_state = MPROTECT_SPLIT_RETRYING;
+			}
+			else if (tracee->chain.mprotect_split_state == MPROTECT_SPLIT_RETRYING) {
+				int retry_result = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
+
+				tracee->chain.mprotect_split_state = MPROTECT_SPLIT_NONE;
+				if (retry_result >= 0) {
+					/* The retry kept PROT_EXEC; drop the reserved
+					 * restore so it does not downgrade the mapping.  */
+					cancel_next_chained_syscall(tracee);
+				} else {
+					/* The split removed PROT_WRITE and the retry still
+					 * failed; run the reserved restore and report the
+					 * retry error to the guest.  */
+					force_chain_final_result(tracee, (word_t) retry_result);
+				}
+			}
+#endif
 			(void) notify_extensions(tracee, SYSCALL_CHAINED_EXIT, 0, 0);
+		}
 
 		/* Reset the tracee's status. */
 		tracee->status = 0;

@@ -29,6 +29,11 @@
 #include <string.h>      /* strlen(3), */
 #include <unistd.h>      /* readlink(2), */
 #include <sys/stat.h>    /* lstat(2), S_ISDIR, */
+#ifdef __ANDROID__
+#include <stdbool.h>     /* bool, true, false */
+#include <stdint.h>      /* uint64_t, UINT64_MAX */
+#include <sys/mman.h>    /* PROT_READ, PROT_EXEC, PROT_GROWS*, */
+#endif
 
 #include "cli/note.h"
 #include "syscall/syscall.h"
@@ -51,6 +56,171 @@
 #include "ptrace/wait.h"
 #include "extension/extension.h"
 #include "arch.h"
+
+#ifdef __ANDROID__
+/**
+ * Work around false Android SELinux execstack denials (-EACCES) when a
+ * freshly mapped anonymous page is merged into an adjacent stack VMA.
+ *
+ * A musl pthread_create() stack can lack a bottom guard page, so a
+ * subsequent mmap(..., PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS)
+ * placed right below it merges into the stack VMA via vma_merge().  A
+ * later mprotect(addr, len, ...|PROT_EXEC), such as OpenJDK's
+ * check_pax(), then runs selinux_file_mprotect() before the VMA is
+ * split; Linux sees the current stack pointer (or "[stack]") inside the
+ * merged VMA and checks PROCESS__EXECSTACK (neverallowed on Android)
+ * instead of PROCESS__EXECMEM.
+ *
+ * When a strict subrange of such an anonymous private rw-p VMA not
+ * containing SP fails with -EACCES, split it into its own standalone
+ * VMA with PROT_READ (preserving all page contents) and replay the
+ * original mprotect().
+ */
+static void handle_mprotect_exit(Tracee *tracee)
+{
+	static uint64_t page_size = 0;
+	word_t addr;
+	word_t len_arg;
+	word_t prot;
+	uint64_t start;
+	uint64_t len;
+	uint64_t aligned_len;
+	uint64_t end;
+	uint64_t sp;
+	char maps_path[64];
+	char line[512];
+	FILE *fp;
+	bool should_split = false;
+
+	if (tracee->chain.syscalls != NULL)
+		return;
+
+	if ((int) peek_reg(tracee, CURRENT, SYSARG_RESULT) != -EACCES)
+		return;
+
+	addr = peek_reg(tracee, ORIGINAL, SYSARG_1);
+	len_arg = peek_reg(tracee, ORIGINAL, SYSARG_2);
+	prot = peek_reg(tracee, ORIGINAL, SYSARG_3);
+
+	if ((prot & PROT_EXEC) == 0 || len_arg == 0)
+		return;
+
+#ifdef PROT_GROWSDOWN
+	if ((prot & PROT_GROWSDOWN) != 0)
+		return;
+#endif
+#ifdef PROT_GROWSUP
+	if ((prot & PROT_GROWSUP) != 0)
+		return;
+#endif
+
+	if (page_size == 0) {
+		long ps = sysconf(_SC_PAGESIZE);
+		if (ps <= 0 || ((uint64_t) ps & ((uint64_t) ps - 1)) != 0)
+			page_size = 4096;
+		else
+			page_size = (uint64_t) ps;
+	}
+
+	start = (uint64_t) addr;
+	len = (uint64_t) len_arg;
+	if ((start & (page_size - 1)) != 0)
+		return;
+	if (len > UINT64_MAX - (page_size - 1))
+		return;
+	aligned_len = (len + (page_size - 1)) & ~(page_size - 1);
+	if (aligned_len == 0 || start > UINT64_MAX - aligned_len)
+		return;
+	end = start + aligned_len;
+
+	sp = (uint64_t) peek_reg(tracee, ORIGINAL, STACK_POINTER);
+	if (sp >= start && sp < end)
+		return;
+
+	snprintf(maps_path, sizeof(maps_path), "/proc/%d/maps", (int) tracee->pid);
+	fp = fopen(maps_path, "r");
+	if (fp == NULL)
+		return;
+
+	while (fgets(line, sizeof(line), fp) != NULL) {
+		size_t line_len = strlen(line);
+		unsigned long long vma_lo, vma_hi, inode;
+		unsigned int dev_maj, dev_min;
+		char perms[5];
+		int pos = 0;
+
+		if (line_len > 0 && line[line_len - 1] != '\n' && !feof(fp)) {
+			int ch;
+			while ((ch = fgetc(fp)) != EOF && ch != '\n')
+				;
+		}
+
+		if (sscanf(line, "%llx-%llx %4s %*llx %x:%x %llu%n",
+			   &vma_lo, &vma_hi, perms,
+			   &dev_maj, &dev_min, &inode, &pos) != 6)
+			continue;
+
+		if ((uint64_t) vma_lo > start)
+			break;
+		if (start >= (uint64_t) vma_hi)
+			continue;
+
+		{
+			const char *name = line + pos;
+			size_t name_len;
+			bool is_main_stack;
+			bool is_thread_stack;
+			bool contains_sp;
+
+			while (*name == ' ' || *name == '\t')
+				name++;
+			name_len = strlen(name);
+			while (name_len > 0) {
+				char c = name[name_len - 1];
+				if (c == '\n' || c == '\r' || c == ' ' || c == '\t')
+					name_len--;
+				else
+					break;
+			}
+
+			is_main_stack = (name_len == 7 && memcmp(name, "[stack]", 7) == 0);
+			is_thread_stack = (name_len > 8 && memcmp(name, "[stack:", 7) == 0 && name[name_len - 1] == ']');
+			contains_sp = (sp >= (uint64_t) vma_lo && sp < (uint64_t) vma_hi);
+
+			if (   end <= (uint64_t) vma_hi
+			    && ((uint64_t) vma_lo < start || end < (uint64_t) vma_hi)
+			    && strcmp(perms, "rw-p") == 0
+			    && dev_maj == 0 && dev_min == 0 && inode == 0
+			    && (name_len == 0 || is_main_stack || is_thread_stack)
+			    && (contains_sp || is_main_stack))
+				should_split = true;
+		}
+		break;
+	}
+	fclose(fp);
+
+	if (!should_split)
+		return;
+
+	/* Split [start, end) into its own VMA without altering its bytes,
+	 * then retry the tracee's original mprotect().  The restore call
+	 * is reserved now, before the split removes PROT_WRITE, so the
+	 * failure path never has to allocate while the page is read-only.  */
+	if (register_chained_syscall(tracee, PR_mprotect,
+				     addr, len_arg, PROT_READ, 0, 0, 0) < 0)
+		return;
+	if (restart_original_syscall(tracee) < 0) {
+		TALLOC_FREE(tracee->chain.syscalls);
+		return;
+	}
+	if (register_chained_syscall(tracee, PR_mprotect,
+				     addr, len_arg, PROT_READ | PROT_WRITE, 0, 0, 0) < 0) {
+		TALLOC_FREE(tracee->chain.syscalls);
+		return;
+	}
+	tracee->chain.mprotect_split_state = MPROTECT_SPLIT_PENDING;
+}
+#endif /* __ANDROID__ */
 
 /**
  * Translate the output arguments of the current @tracee's syscall in
@@ -872,6 +1042,12 @@ void translate_syscall_exit(Tracee *tracee)
 	case PR_statx:
 		status = handle_statx_syscall(tracee, false);
 		break;
+
+#ifdef __ANDROID__
+	case PR_mprotect:
+		handle_mprotect_exit(tracee);
+		goto end;
+#endif
 
 	case PR_pipe:
 	case PR_pipe2: {

@@ -303,6 +303,13 @@ typedef struct tracee {
 			SYSNUM_WORKAROUND_PROCESS_REPLACED_CALL
 		} sysnum_workaround_state;
 		int suppressed_signal;
+#ifdef __ANDROID__
+		enum {
+			MPROTECT_SPLIT_NONE = 0,
+			MPROTECT_SPLIT_PENDING,
+			MPROTECT_SPLIT_RETRYING,
+		} mprotect_split_state;
+#endif
 	} chain;
 
 	/* Load info generated during execve sysenter and used during
