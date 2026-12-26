@@ -503,6 +503,7 @@ export default async function openFile(file, options = {}) {
 
 		if (
 			options.external &&
+			!hasLanguageModeFor(name) &&
 			(helpers.isBinary(name) ||
 				helpers.isBinary({ name, mime: fileInfo.mime || fileInfo.type }))
 		) {
@@ -581,6 +582,11 @@ export default async function openFile(file, options = {}) {
 	} finally {
 		releaseTitleLoader?.();
 	}
+}
+
+/** A language mode, including one a plugin adds, that claims this file name. */
+function hasLanguageModeFor(filename) {
+	return getModeForPath(filename)?.supportsFile?.(filename) === true;
 }
 
 /** Keep the shared indicator visible while any file open still needs it. */

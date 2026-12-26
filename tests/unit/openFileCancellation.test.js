@@ -79,6 +79,7 @@ describe("openFile cancellation", () => {
 			fileSystem: { default: () => ({ stat, readFile }) },
 			"cm/modelist": {
 				getModeForPath: (name) => ({
+					supportsFile: (file) => file.endsWith(".ron"),
 					getExtension: () => () => {
 						languageLoads.push(name);
 						return Promise.resolve([]);
@@ -353,6 +354,18 @@ describe("openFile cancellation", () => {
 	])("retains the normal %s editor fallback for incoming files", async (name, type) => {
 		stat.mockResolvedValue({ name, type, url: "content://provider/plain" });
 		await openFile("content://provider/plain", { external: true });
+		expect(createEditor).toHaveBeenCalledOnce();
+		expect(manager.activeFile.text).toBe("target text");
+	});
+
+	it("opens external files that a plugin language mode claims despite binary metadata", async () => {
+		stat.mockResolvedValue({
+			name: "scene.ron",
+			type: "application/octet-stream",
+			canWrite: true,
+			url: "content://provider/ron",
+		});
+		await openFile("content://provider/ron", { external: true });
 		expect(createEditor).toHaveBeenCalledOnce();
 		expect(manager.activeFile.text).toBe("target text");
 	});
