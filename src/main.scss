@@ -43,9 +43,13 @@ body {
   color: var(--secondary-text-color);
 
   &.no-animation * {
-    animation: none !important;
     transition: none !important;
     box-shadow: none !important;
+  }
+
+  // The editor cursor keeps blinking; the canvas renderer has its own blink rate.
+  &.no-animation *:not(.cm-cursorLayer) {
+    animation: none !important;
   }
 
   #__title-loader {
