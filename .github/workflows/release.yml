@@ -1,0 +1,379 @@
+# Pushing a vX.Y.Z tag builds everything, waits for approval of the "production"
+# environment, then publishes. Any other run only builds. Setup: docs/releasing.md
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/actions/sign-android/**'
+      - 'dev/ios/exportArchive.sh'
+      - 'dev/scripts/release.js'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      version_code: ${{ steps.release.outputs.version_code }}
+      previous_tag: ${{ steps.release.outputs.previous_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit from main
+        run: git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+      - name: Check version and release notes
+        id: release
+        run: node dev/scripts/release.js "$GITHUB_REF_NAME"
+      # GitHub creates a missing environment without reviewers, which would publish unapproved.
+      - name: Require an approval step
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/production" --jq '.protection_rules[].type' || true)"
+          grep -qx required_reviewers <<< "$rules" || { echo "::error::Add required reviewers to the \"production\" environment. See docs/releasing.md"; exit 1; }
+      - name: List stores that are not set up
+        env:
+          PLAY: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          APP_STORE: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
+        run: |
+          [ -n "$PLAY" ] || echo "::warning::Google Play is not set up, so this release skips it. See docs/releasing.md"
+          [ -n "$APP_STORE" ] || echo "::warning::The App Store is not set up, so this release skips it. See docs/releasing.md"
+
+  unit-tests:
+    needs: check
+    uses: ./.github/workflows/unit-tests.yml
+
+  native-tests:
+    needs: check
+    uses: ./.github/workflows/native-tests.yml
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      platforms: all
+
+  # Build jobs run dependency code, so they get no secrets. Signing happens after approval.
+  build-android:
+    name: Build ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: app-normal.apk
+            package: com.foxdebug.acode
+            args: apk
+            output: apk/release/app-release-unsigned.apk
+          - name: app-fdroid.apk
+            package: com.foxdebug.acode
+            args: apk fdroid
+            output: apk/release/app-release-unsigned.apk
+          - name: paid.aab
+            package: com.foxdebug.acode
+            args: bundle
+            output: bundle/release/app-release.aab
+            mapping: paidStoreRelease
+          - name: free.aab
+            package: com.foxdebug.acodefree
+            args: bundle
+            output: bundle/release/app-release.aab
+            mapping: freeStoreRelease
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: '26'
+          cache: gradle
+          cache-read-only: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Android SDK packages
+        run: |
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' && exit 0
+            sleep 10
+          done
+          exit 1
+      - name: Build
+        env:
+          GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=5 -Dorg.gradle.internal.repository.initial.backoff=1000
+          OUTPUTS: platforms/android/app/build/outputs
+        run: |
+          npm pkg set androidPackageId=${{ matrix.package }}
+          npm run build -- android prod ${{ matrix.args }}
+          mkdir release
+          mv "$OUTPUTS/${{ matrix.output }}" "release/${{ matrix.name }}"
+          if [ -n "${{ matrix.mapping }}" ]; then mv "$OUTPUTS/mapping/${{ matrix.mapping }}/mapping.txt" release/; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-${{ matrix.name }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-ios:
+    name: Build iOS archive
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Alpine runtime build tools
+        run: brew install meson ninja llvm lld
+      - name: Build unsigned archive
+        run: |
+          cp platforms/ios/Config.xcconfig.example platforms/ios/Config.xcconfig
+          npm run build -- ios prod --unsigned
+          # A tar keeps the symlinks and executable bits that artifacts drop.
+          tar -czf Acode.xcarchive.tar.gz -C "$(dirname ~/Library/Developer/Xcode/Archives/*/Acode-*.xcarchive)" .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-ios
+          path: Acode.xcarchive.tar.gz
+          compression-level: 0
+          retention-days: 7
+
+  # Every job that uses the "production" environment waits for the same jobs, so one approval covers them all.
+  sign-apks:
+    name: Sign APKs
+    needs: &ready [check, unit-tests, native-tests, build-android, build-ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: unsigned-*.apk
+          merge-multiple: true
+          path: apks
+      - uses: Acode-Foundation/Acode/.github/actions/sign-android@main
+        with:
+          directory: apks
+          config: release
+          keystore: ${{ secrets.KEYSTORE_CONTENT }}
+          build-json: ${{ secrets.BUILD_JSON_CONTENT }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-apks
+          path: apks/*.apk
+          if-no-files-found: error
+
+  play:
+    name: Google Play (${{ matrix.edition }})
+    needs: *ready
+    if: vars.PLAY_WORKLOAD_IDENTITY_PROVIDER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: paid
+            package: com.foxdebug.acode
+          - edition: free
+            package: com.foxdebug.acodefree
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: fastlane/metadata
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-${{ matrix.edition }}.aab
+          path: bundle
+      - uses: Acode-Foundation/Acode/.github/actions/sign-android@main
+        with:
+          directory: bundle
+          config: release
+          keystore: ${{ secrets.KEYSTORE_CONTENT }}
+          build-json: ${{ secrets.BUILD_JSON_CONTENT }}
+      - name: Prepare release notes
+        run: |
+          mkdir whatsnew
+          cp "fastlane/metadata/android/en-US/changelogs/${{ needs.check.outputs.version_code }}.txt" whatsnew/whatsnew-en-US
+      - name: Sign in to Google
+        id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+      - name: Publish to production
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJson: ${{ steps.google.outputs.credentials_file_path }}
+          packageName: ${{ matrix.package }}
+          releaseFiles: bundle/*.aab
+          mappingFile: bundle/mapping.txt
+          whatsNewDirectory: whatsnew
+          releaseName: ${{ needs.check.outputs.version }}
+          tracks: production
+          # PLAY_ROLLOUT is the share of users who get the update first; 1 skips the staged rollout.
+          status: ${{ vars.PLAY_ROLLOUT == '1' && 'completed' || 'inProgress' }}
+          userFraction: ${{ vars.PLAY_ROLLOUT != '1' && (vars.PLAY_ROLLOUT || '0.1') || '' }}
+
+  app-store:
+    name: App Store
+    needs: *ready
+    if: vars.APP_STORE_CONNECT_KEY_ID != ''
+    runs-on: xcode-27
+    # Apple can take a long time to process a build before it can be submitted.
+    timeout-minutes: 120
+    environment: production
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      VERSION: ${{ needs.check.outputs.version }}
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+      FASTLANE_OPT_OUT_USAGE: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            fastlane/metadata
+            dev/ios
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-ios
+      - name: Sign the app
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          PROVISIONING_PROFILE: ${{ secrets.APPLE_PROVISIONING_PROFILE }}
+        run: |
+          tar -xzf Acode.xcarchive.tar.gz
+          bash dev/ios/exportArchive.sh Acode-*.xcarchive "$RUNNER_TEMP/ipa"
+      - name: Write App Store Connect key
+        env:
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+          KEY_ID: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ vars.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          umask 077
+          jq -n --arg key "$KEY" --arg key_id "$KEY_ID" --arg issuer_id "$ISSUER_ID" \
+            '{key: $key, key_id: $key_id, issuer_id: $issuer_id, in_house: false}' > "$RUNNER_TEMP/app-store-connect.json"
+      - name: Upload build
+        # A re-run after a failed submission finds the build already uploaded.
+        continue-on-error: ${{ github.run_attempt > 1 }}
+        run: |
+          fastlane deliver --api_key_path "$RUNNER_TEMP/app-store-connect.json" --app_identifier app.acode \
+            --ipa "$RUNNER_TEMP"/ipa/*.ipa --skip_metadata true --skip_screenshots true \
+            --skip_app_version_update true --run_precheck_before_submit false --force true
+      - name: Submit for review
+        env:
+          USES_ENCRYPTION: ${{ vars.IOS_USES_NON_EXEMPT_ENCRYPTION }}
+        run: |
+          [[ "$USES_ENCRYPTION" == true || "$USES_ENCRYPTION" == false ]] || { echo "::error::Set the IOS_USES_NON_EXEMPT_ENCRYPTION variable to true or false. See docs/releasing.md"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/metadata/default"
+          cp "fastlane/metadata/ios/changelogs/${{ needs.check.outputs.version_code }}.txt" "$RUNNER_TEMP/metadata/default/release_notes.txt"
+          fastlane deliver --api_key_path "$RUNNER_TEMP/app-store-connect.json" --app_identifier app.acode \
+            --app_version "$VERSION" --metadata_path "$RUNNER_TEMP/metadata" \
+            --skip_binary_upload true --skip_screenshots true --run_precheck_before_submit false --force true \
+            --submit_for_review true --automatic_release true --phased_release true \
+            --submission_information "{\"export_compliance_uses_encryption\": $USES_ENCRYPTION}"
+      - name: Remove App Store Connect key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/app-store-connect.json"
+
+  github-release:
+    name: GitHub release
+    needs: [check, sign-apks, play]
+    # Play is skipped until it is set up; a failed upload holds the release back.
+    if: ${{ !cancelled() && needs.sign-apks.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.play.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    outputs:
+      url: ${{ steps.release.outputs.url }}
+      body: ${{ steps.release.outputs.body }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-apks
+      - name: Write checksums
+        run: sha256sum -- *.apk | tee SHA256SUMS
+      - name: Attest APK provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: '*.apk'
+      - name: Publish release
+        id: release
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" ./*.apk SHA256SUMS --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" ./*.apk SHA256SUMS --verify-tag --latest \
+              --title "$GITHUB_REF_NAME" --generate-notes --notes-start-tag "${{ needs.check.outputs.previous_tag }}"
+          fi
+          delimiter="$(openssl rand -hex 16)"
+          {
+            echo "url=$(gh release view "$GITHUB_REF_NAME" --json url --jq .url)"
+            echo "body<<$delimiter"
+            gh release view "$GITHUB_REF_NAME" --json body --jq .body
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+  # Releases created with the workflow token don't trigger the notifier's own "released" event.
+  notify:
+    name: Notify community
+    needs: github-release
+    if: ${{ !cancelled() && needs.github-release.result == 'success' }}
+    uses: ./.github/workflows/community-release-notifier.yml
+    with:
+      tag_name: ${{ github.ref_name }}
+      url: ${{ needs.github-release.outputs.url }}
+      body: ${{ needs.github-release.outputs.body }}
+    secrets:
+      DISCORD_WEBHOOK_RELEASE_NOTES: ${{ secrets.DISCORD_WEBHOOK_RELEASE_NOTES }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_MESSAGE_THREAD_ID: ${{ secrets.TELEGRAM_MESSAGE_THREAD_ID }}

@@ -46,6 +46,7 @@ function parseOptions(args) {
 				: "archive",
 		buildOnly: args.includes("--build-only"),
 		skipWeb: args.includes("--skip-web"),
+		unsigned: args.includes("--unsigned"),
 		skipTests: args.filter((arg) => arg.startsWith("-skip-testing:")),
 		target: args.find((arg) => arg.startsWith("--target="))?.slice(9),
 	};
@@ -116,7 +117,7 @@ function build(options, device) {
 }
 
 function archive(options) {
-	requireTeam();
+	if (!options.unsigned) requireTeam();
 	prepare(options);
 	const { version, versionCode } = require("../../package.json");
 	const [day, time] = localTimestamp(new Date());
@@ -132,7 +133,7 @@ function archive(options) {
 		"generic/platform=iOS",
 		"-archivePath",
 		archivePath,
-		"-allowProvisioningUpdates",
+		options.unsigned ? "CODE_SIGNING_ALLOWED=NO" : "-allowProvisioningUpdates",
 		"archive",
 	]);
 	console.log(`Archived ${archivePath}`);

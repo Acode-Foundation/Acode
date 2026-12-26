@@ -205,28 +205,13 @@ jobs:
           path: ${{ runner.temp }}/apk
 
       - name: Sign APK
-        env:
-          KEYSTORE_CONTENT: ${{ secrets.KEYSTORE_CONTENT }}
-          BUILD_JSON_CONTENT: ${{ secrets.BUILD_JSON_CONTENT }}
-          KEYSTORE_PATH: ${{ runner.temp }}/signing.keystore
-        run: |
-          set -euo pipefail
-          [ -n "$KEYSTORE_CONTENT" ] && [ -n "$BUILD_JSON_CONTENT" ] || { echo "::error title=Missing secrets::KEYSTORE_CONTENT or BUILD_JSON_CONTENT is missing"; exit 1; }
-          trap 'rm -f "$KEYSTORE_PATH"' EXIT
-          umask 077
-          printf '%s' "$KEYSTORE_CONTENT" | base64 -d > "$KEYSTORE_PATH"
-          config() { printf '%s' "$BUILD_JSON_CONTENT" | base64 -d | jq -r ".android.debug.$1 // empty"; }
-          store_password="$(config storePassword)"
-          key_password="$(config password)"
-          echo "::add-mask::$store_password"
-          echo "::add-mask::$key_password"
-          export STORE_PASSWORD="$store_password" KEY_PASSWORD="$key_password"
-          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          apk="$(find "$RUNNER_TEMP/apk" -name '*.apk' -print -quit)"
-          "$apksigner" sign --ks "$KEYSTORE_PATH" --ks-key-alias "$(config alias)" \
-            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD "$apk"
-          "$apksigner" verify --print-certs "$apk"
-          echo "**$(basename "$apk")** SHA256: \`$(sha256sum "$apk" | awk '{print $1}')\`" >> "$GITHUB_STEP_SUMMARY"
+        # Loaded from main, so a PR preview can't change how it is signed.
+        uses: Acode-Foundation/Acode/.github/actions/sign-android@main
+        with:
+          directory: ${{ runner.temp }}/apk
+          config: debug
+          keystore: ${{ secrets.KEYSTORE_CONTENT }}
+          build-json: ${{ secrets.BUILD_JSON_CONTENT }}
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v7
