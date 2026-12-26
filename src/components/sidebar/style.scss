@@ -1,3 +1,7 @@
+// Font glyphs are padded inside their em box, while plugin masks are cropped to
+// the artwork. This is the average drawn size of the built-in sidebar glyphs.
+$plugin-icon-size: 0.85em;
+
 body.no-animation {
   #sidebar {
     border-right: solid 1px rgba(0, 0, 0, 0.2);
@@ -97,8 +101,9 @@ body.no-animation {
           content: "" !important;
           position: absolute;
           inset: 0;
-          width: 20px;
-          height: 20px;
+          width: $plugin-icon-size;
+          height: $plugin-icon-size;
+          font-size: inherit;
           margin: auto;
           transform: none;
           background: currentColor !important;
@@ -111,13 +116,14 @@ body.no-animation {
         filter: grayscale(1);
         background-position: center !important;
         background-repeat: no-repeat !important;
-        background-size: 20px !important;
+        background-size: $plugin-icon-size !important;
 
         &::before {
           position: absolute;
           inset: 0;
-          width: 20px;
-          height: 20px;
+          width: $plugin-icon-size;
+          height: $plugin-icon-size;
+          font-size: inherit;
           margin: auto;
           background-position: center !important;
           background-repeat: no-repeat !important;
