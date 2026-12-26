@@ -27,6 +27,14 @@ splits the range into its own VMA (`PROT_READ`) and retries the original call,
 restoring the original protections if the retry also fails. Preserve this when
 syncing with upstream PRoot.
 
+## Killing tracees when PRoot dies
+
+Android can `SIGKILL` the PRoot process alone, so `--kill-on-exit` never runs.
+`tracee/event.c` sets `PTRACE_O_EXITKILL` so the kernel kills the tracees too.
+Otherwise the AXS server survives without a tracer, holds its port and answers
+nothing, and no new terminal can open. Preserve this when syncing with upstream
+PRoot.
+
 ## Outputs
 
 `externalNativeBuild` produces three executables per ABI, packaged as JNI
