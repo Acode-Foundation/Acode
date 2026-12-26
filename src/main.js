@@ -50,6 +50,10 @@ import actionStack from "lib/actionStack";
 import adRewards from "lib/adRewards";
 import ajax from "lib/ajax";
 import applySettings from "lib/applySettings";
+import getBuildFlavor, {
+	acceptsBuildFlavor,
+	BUILD_FLAVOR_HEADER,
+} from "lib/buildFlavor";
 import checkFiles from "lib/checkFiles";
 import { canSaveFile } from "lib/commands";
 import config from "lib/config";
@@ -65,16 +69,15 @@ import Logger from "lib/logger";
 import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
+import getPromotionsURL from "lib/promotions";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
+import { enablePro } from "lib/removeAds";
 import requestStoragePermissions from "lib/requestStoragePermissions";
 import restoreFiles from "lib/restoreFiles";
 import reviewPrompt from "lib/reviewPrompt";
 import settings from "lib/settings";
 import { migrateLegacySftpProfiles } from "lib/sftpProfiles";
-import startAd, {
-	BANNER_SUPPRESSION_REASON,
-	setBannerSuppressed,
-} from "lib/startAd";
+import startAd from "lib/startAd";
 import { discardStartupLogs } from "lib/startupLogBuffer";
 import verifyProPurchase from "lib/verifyProPurchase";
 import mustache from "mustache";
@@ -104,8 +107,11 @@ ajax.response = (xhr) => {
 };
 
 ajax.configure = (xhr, url) => {
-	if (parseAcodeAPIURL(url, window.location.href)) {
-		xhr.withCredentials = true;
+	const apiURL = parseAcodeAPIURL(url, window.location.href);
+	if (!apiURL) return;
+	xhr.withCredentials = true;
+	if (acceptsBuildFlavor(apiURL)) {
+		xhr.setRequestHeader(BUILD_FLAVOR_HEADER, getBuildFlavor());
 	}
 };
 
@@ -512,9 +518,7 @@ async function onAppRendered(proPurchaseCheck) {
 	try {
 		const user = await auth.getLoggedInUser();
 		if (user) {
-			if (Boolean(user.acode_pro)) {
-				config.HAS_PRO = true;
-			}
+			if (user.acode_pro) enablePro();
 			loginEvents.emit();
 		}
 	} catch (error) {
@@ -569,12 +573,7 @@ async function onLogin() {
 	try {
 		const user = await auth.getLoggedInUser();
 		if (!user) return;
-		if (Boolean(user.acode_pro)) {
-			config.HAS_PRO = true;
-		}
-		if (config.HAS_PRO) {
-			setBannerSuppressed(BANNER_SUPPRESSION_REASON.PRO, true);
-		}
+		if (user.acode_pro || config.HAS_PRO) enablePro();
 	} catch (error) {
 		console.error(error);
 	}
@@ -582,7 +581,7 @@ async function onLogin() {
 
 async function fetchPromotions() {
 	try {
-		const res = await fetch(`${config.API_BASE}/promotions`);
+		const res = await fetch(getPromotionsURL());
 		if (res.ok) {
 			const data = await res.json();
 			if (Array.isArray(data)) {

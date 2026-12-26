@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 	settings: { value: { appIcon: "default" }, update: vi.fn() },
 	config: { HAS_PRO: false },
 	reward: vi.fn(),
-	purchase: vi.fn(),
+	openProPage: vi.fn(),
 	external: false,
 	toast: vi.fn(),
 	error: vi.fn(),
@@ -31,7 +31,6 @@ vi.mock("lib/adRewards", () => ({
 	default: { canShowAds: () => !mocks.config.HAS_PRO },
 }));
 vi.mock("lib/rewardedAd", () => ({ default: mocks.reward }));
-vi.mock("lib/removeAds", () => ({ requestProPurchase: mocks.purchase }));
 vi.mock("utils/helpers", () => ({
 	default: {
 		error: mocks.error,
@@ -139,7 +138,7 @@ beforeEach(() => {
 		mocks.settings.value.appIcon = appIcon;
 	});
 	mocks.reward.mockResolvedValue(true);
-	mocks.purchase.mockResolvedValue(false);
+	mocks.openProPage.mockResolvedValue(false);
 });
 afterEach(() => {
 	actionStack.clearFromMark();
@@ -241,6 +240,7 @@ function dialogHarness() {
 			"lib/appIcons": () => ({ APP_ICONS }),
 			"lib/settings": () => mocks.settings,
 			"lib/restoreTheme": () => restoreTheme,
+			"pages/pro": () => mocks.openProPage,
 		},
 		{ app, strings },
 	);
@@ -527,7 +527,6 @@ it.each([
 	"cancel",
 	"reward failure",
 	"native failure",
-	"purchase",
 ])("keeps the picker and images usable after %s", async (outcome) => {
 	if (outcome === "reward failure")
 		mocks.reward.mockRejectedValueOnce(new Error("Unavailable"));
@@ -535,7 +534,7 @@ it.each([
 		system.setAppIcon.mockImplementationOnce((id, ok, fail) => fail("Failed"));
 	const h = dialogHarness();
 	const images = [...h.dialog.querySelectorAll("img")];
-	const pending = h.click(outcome === "purchase" ? "pro" : "pixel_party");
+	const pending = h.click();
 	// Every selection first confirms the exit warning.
 	expect(actionStack.length).toBe(2);
 	expect(h.loader.create).not.toHaveBeenCalled();
@@ -551,7 +550,7 @@ it.each([
 	}
 	await pending;
 	vi.runAllTimers();
-	const loaderCount = ["back", "cancel", "purchase"].includes(outcome) ? 0 : 1;
+	const loaderCount = ["back", "cancel"].includes(outcome) ? 0 : 1;
 	expect(h.loader.create).toHaveBeenCalledTimes(loaderCount);
 	expect(h.loader.destroy).toHaveBeenCalledTimes(loaderCount);
 	expect(actionStack.length).toBe(1);
@@ -576,28 +575,23 @@ it.each([
 it.each([
 	false,
 	true,
-])("leaves the Pro flow's loader under its own control with external checkout %s", async (external) => {
-	mocks.external = external;
+])("closes the picker before the Pro page and reopens it when bought: %s", async (bought) => {
 	const h = dialogHarness();
-	const title = external ? "Login" : "Remove ads";
-	mocks.purchase.mockImplementation(async () => {
-		h.loader.create(title, "Loading...");
+	mocks.openProPage.mockImplementation(async () => {
+		expect(app.querySelector(".app-icon-dialog")).toBeNull();
+		mocks.config.HAS_PRO = bought;
+		return bought;
 	});
-	const pending = h.click("pro");
-	confirmSelection();
-	await pending;
-	expect(h.loader.create).toHaveBeenCalledExactlyOnceWith(title, "Loading...");
-	expect(h.loader.destroy).not.toHaveBeenCalled();
-	expect(h.dialog.inert).toBe(false);
-	expect(document.querySelector("#__loader .title").textContent.trim()).toBe(
-		title,
-	);
-	h.loader.destroy();
+	h.click("pro");
+	expect(pendingConfirm()).toBeUndefined();
+	expect(mocks.openProPage).not.toHaveBeenCalled();
 	vi.runAllTimers();
-	await actionStack.pop();
+	await vi.waitFor(() => expect(mocks.openProPage).toHaveBeenCalledOnce());
+	await Promise.resolve();
+	expect(app.querySelectorAll(".app-icon-dialog")).toHaveLength(bought ? 1 : 0);
+	expect(actionStack.length).toBe(bought ? 1 : 0);
+	if (bought) await actionStack.pop();
 	vi.runAllTimers();
-	await h.closed;
-	expect(h.loader.destroy).toHaveBeenCalledOnce();
 });
 
 it("cleans up a pending reward and ignores late callbacks after reopening", async () => {

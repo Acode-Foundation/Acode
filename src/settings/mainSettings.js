@@ -1,5 +1,4 @@
 import settingsPage from "components/settingsPage";
-import toast from "components/toast";
 import confirm from "dialogs/confirm";
 import loader from "dialogs/loader";
 import actionStack from "lib/actionStack";
@@ -8,13 +7,15 @@ import config from "lib/config";
 import openFile from "lib/openFile";
 import platform from "lib/platform";
 import { bindPrivacyChoices } from "lib/privacyChoicesController.mjs";
-import { requestProPurchase, restorePurchases } from "lib/removeAds";
+import trackPromotionImpressions from "lib/promotionImpressions";
+import restoreProPurchase from "lib/restoreProPurchase";
 import appSettings from "lib/settings";
 import settings from "lib/settings";
 import { showPrivacyOptions, subscribePrivacyState } from "lib/startAd";
 import appIconSetting, { preloadAppIconSetting } from "pages/appIconSetting";
 import Changelog from "pages/changelog/changelog";
 import plugins from "pages/plugins";
+import openProPage from "pages/pro";
 import Sponsors from "pages/sponsors";
 import themeSetting from "pages/themeSetting";
 import helpers from "utils/helpers";
@@ -186,18 +187,11 @@ export default function mainSettings() {
 	}
 
 	if (!config.HAS_PRO) {
-		const purchaseWarning =
-			strings[
-				platform.isIOS
-					? "iap-pro-purchase-warning-ios"
-					: "iap-pro-purchase-warning"
-			];
-
 		items.push({
 			key: "removeads",
-			text: strings["remove ads"],
-			icon: "block",
-			info: `${strings["settings-info-main-remove-ads"]}${!helpers.shouldAllowExternalPurchase() ? ` ${purchaseWarning}` : ""}`,
+			text: "Acode Pro",
+			icon: "stars",
+			info: `${strings["remove ads"]}. ${strings["settings-info-main-pro"]}`,
 			category: categories.supportAcode,
 			chevron: true,
 		});
@@ -213,6 +207,7 @@ export default function mainSettings() {
 		});
 	}
 
+	const promotionIds = new Map();
 	// Add promotion items from cached data
 	const cachedPromotions = helpers.parseJSON(
 		localStorage.getItem("cached_promotions"),
@@ -221,8 +216,10 @@ export default function mainSettings() {
 		categories.promotions = strings["settings-category-discover-apps"];
 		cachedPromotions.forEach((promo) => {
 			if (!promo.url || !promo.label || !/^https?:\/\//.test(promo.url)) return;
+			const key = `promo-${encodeURIComponent(promo.url)}`;
+			if (typeof promo.id === "string") promotionIds.set(key, promo.id);
 			items.push({
-				key: `promo-${encodeURIComponent(promo.url)}`,
+				key,
 				text: promo.label,
 				image: typeof promo.icon === "string" ? promo.icon : null,
 				info: typeof promo.link_text === "string" ? promo.link_text : "",
@@ -306,31 +303,12 @@ export default function mainSettings() {
 				break;
 
 			case "removeads":
-				try {
-					if (await requestProPurchase()) this.remove();
-				} catch (error) {
-					helpers.error(error);
-				}
+				if (await openProPage({ source: "settings" })) this.remove();
 				break;
 
 			case "restorePurchases":
-				loader.create(
-					strings["restore purchases"] || "Restore purchases",
-					strings["loading..."],
-				);
-				try {
-					const purchases = await restorePurchases();
-					if (config.HAS_PRO) page.setItemVisibility("removeads", false);
-					toast(
-						purchases.length
-							? strings["purchases restored"] || "Purchases restored"
-							: strings["no purchases to restore"] || "No purchases to restore",
-					);
-				} catch (error) {
-					helpers.error(error);
-				} finally {
-					loader.destroy();
-				}
+				await restoreProPurchase();
+				if (config.HAS_PRO) page.setItemVisibility("removeads", false);
 				break;
 
 			case "changeLog":
@@ -362,6 +340,15 @@ export default function mainSettings() {
 		});
 	}
 	page.show();
+	if (promotionIds.size) {
+		const $items = page.getListElement().querySelectorAll("[data-key]");
+		const promotionItems = new Map(
+			[...$items]
+				.filter(({ dataset }) => promotionIds.has(dataset.key))
+				.map(($item) => [$item, promotionIds.get($item.dataset.key)]),
+		);
+		page.onClose(trackPromotionImpressions(promotionItems));
+	}
 
 	const lazyPages = {
 		"app-settings": otherSettings,

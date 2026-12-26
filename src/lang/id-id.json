@@ -944,5 +944,16 @@
 	"settings-info-app-cursor-controller": "Tampilkan tombol kendali mirip pointing-stick di antara baris Alat Cepat. Seret untuk memindahkan kursor secara presisi dengan jari; tahan sebentar terlebih dahulu untuk memilih teks.",
 	"settings-info-app-cursor-controller-haptics": "Rasakan getaran ringan setiap kali pengontrol kursor memindahkan posisi kursor. Juga mengikuti pengaturan Getar saat disentuh dan umpan balik sentuh sistem.",
 	"show welcome on startup": "Tampilkan halaman selamat datang saat dibuka",
-	"settings applied": "Settings applied"
+	"settings applied": "Settings applied",
+	"settings-info-main-pro": "Unlock more app themes and the Pro app icon.",
+	"pro get": "Get Acode Pro",
+	"pro one time": "One-time payment. No subscription.",
+	"pro price unknown": "You will see the price before you pay.",
+	"pro theme included": "{theme} is included in Acode Pro.",
+	"pro benefit themes": "{count} more app themes, plus your own custom theme",
+	"pro benefit icon": "The Acode Pro app icon, and all other icons without ads",
+	"pro benefit open source": "Support the open source Acode project",
+	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
+	"count discover views": "Count Discover more apps views",
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
 }

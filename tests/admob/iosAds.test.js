@@ -9,7 +9,10 @@ const interstitial = { load: vi.fn().mockResolvedValue(), on: vi.fn() };
 
 vi.mock("../../src/lib/bannerVisibilityController.mjs", () => ({
 	BANNER_SUPPRESSION_REASON: {},
-	bannerVisibilityController: { setBanner: vi.fn() },
+	bannerVisibilityController: {
+		isSuppressed: () => false,
+		setBanner: vi.fn(),
+	},
 }));
 vi.mock("../../src/lib/config", () => ({ default: { HAS_PRO: false } }));
 
