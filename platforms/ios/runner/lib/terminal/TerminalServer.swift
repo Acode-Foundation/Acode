@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 
 /// Serves the AXS HTTP/WebSocket API from the host so terminal traffic never
 /// passes through emulated sockets. Guest shells are the only emulated part.
@@ -26,7 +25,7 @@ final class TerminalServer {
         listener = TerminalListener(queue: queue, makeListener: makeListener)
         listener.onRequest = { [weak self] request, client in self?.route(request, client) }
         // iOS reclaims listening sockets of suspended apps; sessions outlive the listener.
-        notifications.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+        notifications.addObserver(forName: BackgroundSession.didResume, object: nil, queue: nil) { [weak self] _ in
             self?.queue.async { self?.listener.relisten() }
         }
     }
@@ -43,6 +42,14 @@ final class TerminalServer {
     #endif
 
     var isRunning: Bool { queue.sync { listener.isRunning } }
+
+    var busy: Bool { queue.sync { sessions.live.values.contains(where: \.busy) } }
+
+    func setUnattended(_ unattended: Bool) {
+        queue.async { [self] in
+            for session in sessions.live.values { session.setUnattended(unattended) }
+        }
+    }
 
     /// A saved tab can still attach once to receive a detached shell's exit.
     func restorableSessionIDs(_ candidates: [String]) -> [String] {

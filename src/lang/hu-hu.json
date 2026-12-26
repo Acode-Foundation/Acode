@@ -955,5 +955,8 @@
 	"pro benefit open source": "Support the open source Acode project",
 	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
 	"count discover views": "Count Discover more apps views",
-	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID.",
+	"terminal:background sessions": "Futtatás a háttérben",
+	"info-backgroundSessions": "A terminálparancsok és kiszolgálók tovább futnak, amíg más alkalmazásokat használ. A rendszer szüneteltetheti a hosszú műveleteket.",
+	"terminals running": "Futó terminálok: {count}"
 }

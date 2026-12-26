@@ -151,12 +151,12 @@ final class WebViewController: UIViewController {
     }
 
     @objc func appMovedToBackground() {
-        let script = "document.dispatchEvent(new CustomEvent('pause'));"
+        let script = "document.dispatchEvent(new CustomEvent('appbackground'));"
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
     @objc func appCameToForeground() {
-        let script = "document.dispatchEvent(new CustomEvent('resume'));"
+        let script = "document.dispatchEvent(new CustomEvent('appforeground'));"
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 

@@ -55,6 +55,7 @@ import { addIntentHandler, removeIntentHandler } from "handlers/intent";
 import keyboardHandler from "handlers/keyboard";
 import windowResize from "handlers/windowResize";
 import actionStack from "lib/actionStack";
+import background from "lib/background";
 import commands from "lib/commands";
 import EditorFile from "lib/editorFile";
 import fileIcons from "lib/fileIcons";
@@ -453,6 +454,7 @@ class Acode {
 		this.define("terminal", terminalModule);
 		this.define("webview", webview);
 		this.define("orientation", orientation);
+		this.define("background", background);
 		this.define("fullscreen", fullscreen);
 		this.define("codemirror", codemirrorModule);
 		this.define("codeHighlight", codeHighlightModule);
@@ -815,6 +817,7 @@ class Acode {
 
 		delete appSettings.uiSettings[`plugin-${id}`];
 		fileIcons.unregisterByPlugin(id);
+		background.disable(id).catch(console.error);
 	}
 
 	registerFormatter(id, extensions, format, displayName) {

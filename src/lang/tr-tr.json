@@ -955,5 +955,8 @@
 	"pro benefit open source": "Support the open source Acode project",
 	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
 	"count discover views": "Count Discover more apps views",
-	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID.",
+	"terminal:background sessions": "Arka planda çalışmaya devam et",
+	"info-backgroundSessions": "Diğer uygulamaları kullanırken terminal komutları ve sunucular çalışmaya devam eder. Sistem uzun süren işleri duraklatabilir.",
+	"terminals running": "Çalışan terminaller: {count}"
 }

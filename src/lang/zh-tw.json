@@ -955,5 +955,8 @@
 	"pro theme included": "{theme} is included in Acode Pro.",
 	"pro benefit themes": "{count} more app themes, plus your own custom theme",
 	"pro benefit icon": "The Acode Pro app icon, and all other icons without ads",
-	"pro benefit open source": "Support the open source Acode project"
+	"pro benefit open source": "Support the open source Acode project",
+	"terminal:background sessions": "在背景繼續執行",
+	"info-backgroundSessions": "使用其他應用程式時，終端機指令和伺服器會繼續執行。系統可能會暫停長時間執行的工作。",
+	"terminals running": "執行中的終端機：{count}"
 }

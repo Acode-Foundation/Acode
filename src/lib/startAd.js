@@ -89,7 +89,7 @@ function getConsentCoordinator() {
 			onError: (error) =>
 				console.warn("Unable to refresh AdMob consent information:", error),
 		});
-		document.addEventListener("resume", recoverAds);
+		document.addEventListener("appforeground", recoverAds);
 		window.addEventListener("online", recoverAds);
 	}
 	return consentCoordinator;

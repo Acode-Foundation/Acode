@@ -1,3 +1,4 @@
+import AcodeAlpine
 import Network
 import XCTest
 import WebKit
@@ -27,6 +28,36 @@ final class AlpineTerminalServerTests: BridgeTestCase {
         _ = try await webView.callAsyncJavaScript(Self.prelude + #"""
             await request('/terminals/' + pid + '/terminate', {});
             """#, arguments: ["pid": pid], in: nil, contentWorld: .page)
+    }
+
+    func testOnlyServersFromATerminalCountAfterLeavingItsSession() async throws {
+        let webView = try await editorWebView()
+        let listener = "nc -lk -p 18991 -e true"
+        let pid = try await webView.callAsyncJavaScript(Self.prelude + #"""
+            await Executor.execute('setsid ' + listener + ' >/dev/null 2>&1 &', true);
+            if (!await waitFor(async () => (await processes()).includes('nc'), 50)) throw new Error('No listener');
+            return (await request('/terminals', {cols:80, rows:24})).data.trim();
+            """#, arguments: ["listener": listener], in: nil, contentWorld: .page) as? String ?? ""
+        XCTAssertFalse(alpine_terminal_serving(), "A plugin or language server is not terminal work")
+        let socket = RawWebSocket()
+        try await socket.open("/terminals/\(pid)")
+        try await socket.send("killall nc; setsid \(listener) >/dev/null 2>&1 &\r")
+        let detected = try await waitForServer(true)
+        XCTAssertTrue(detected, "A server in its own session was not seen as running")
+        try await socket.send("killall nc\r")
+        let ended = try await waitForServer(false)
+        XCTAssertTrue(ended, "A stopped server still counts as running")
+        socket.close()
+        _ = try await webView.callAsyncJavaScript(Self.prelude + #"""
+            await request('/terminals/' + pid + '/terminate', {});
+            """#, arguments: ["pid": pid], in: nil, contentWorld: .page)
+    }
+
+    private func waitForServer(_ expected: Bool) async throws -> Bool {
+        for _ in 0..<100 where alpine_terminal_serving() != expected {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return alpine_terminal_serving() == expected
     }
 
     func testExecuteCommandRunsOnPtyWithResponseDeadline() async throws {

@@ -22,6 +22,9 @@ final class AlpineProcess {
         self.background = background
     }
 
+    /// Language servers stream raw output; they serve the editor and can pause with it.
+    var isUserCommand: Bool { !background && rawOutput == nil }
+
     var info: [String: Any] {
         ["id": id, "pid": pid, "command": command, "alpine": true,
          "startedAt": startedAt, "background": background]

@@ -6,6 +6,7 @@
 #include "kernel/signal.h"
 #include "kernel/task.h"
 #include "fs/devices.h"
+#include "fs/sockrestart.h"
 #include "fs/tty.h"
 #include "AlpineSpawn.h"
 
@@ -74,6 +75,30 @@ void alpine_terminal_drained(AlpineTerminal *terminal) {
     unlock(&terminal->lock);
 }
 
+// Shells with job control give every job its own process group within the session.
+bool alpine_terminal_busy(AlpineTerminal *terminal) {
+    struct tty *tty = terminal->tty;
+    lock(&tty->lock);
+    pid_t_ leader = tty->session;
+    unlock(&tty->lock);
+    if (leader == 0) return false;
+    bool busy = false;
+    lock(&pids_lock);
+    struct pid *session = pid_get(leader);
+    if (session != NULL) {
+        struct tgroup *group;
+        list_for_each_entry(&session->session, group, session) {
+            if (group->pgid != leader && !group->stopped) { busy = true; break; }
+        }
+    }
+    unlock(&pids_lock);
+    return busy;
+}
+
+bool alpine_terminal_serving(void) {
+    return sockrestart_terminal_listening();
+}
+
 void alpine_terminal_close(AlpineTerminal *terminal) {
     lock(&terminal->lock);
     terminal->closed = true;
@@ -130,6 +155,7 @@ static int attach_terminal(void *argument) {
     tty->data = terminal;
     tty->winsize = (struct winsize_) {.row = terminal->rows, .col = terminal->cols};
     terminal->tty = tty;
+    current->group->from_terminal = true;
     char path[32];
     snprintf(path, sizeof(path), "/dev/pts/%d", tty->num);
     return create_stdio(path, TTY_PSEUDO_SLAVE_MAJOR, tty->num);

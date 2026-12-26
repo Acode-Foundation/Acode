@@ -955,5 +955,8 @@
 	"pro benefit open source": "Support the open source Acode project",
 	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
 	"count discover views": "Count Discover more apps views",
-	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID.",
+	"terminal:background sessions": "在背景繼續執行",
+	"info-backgroundSessions": "使用其他應用程式時，終端機指令和伺服器會繼續執行。系統可能會暫停長時間執行的工作。",
+	"terminals running": "執行中的終端機：{count}"
 }

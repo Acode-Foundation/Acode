@@ -327,7 +327,7 @@ describe("shared rewarded ad lifecycle", () => {
 		expect(ad.destroy).not.toHaveBeenCalled();
 		expect(instances).toHaveLength(1);
 		ad.recoverPresentation.mockResolvedValue(true);
-		document.dispatchEvent(new Event("resume"));
+		document.dispatchEvent(new Event("appforeground"));
 		await flush();
 		expect(ad.destroy).toHaveBeenCalledOnce();
 	});
@@ -366,10 +366,10 @@ describe("shared rewarded ad lifecycle", () => {
 		expect(ad.destroy).not.toHaveBeenCalled();
 		expect(instances).toHaveLength(1);
 		ad.recoverPresentation.mockResolvedValue(true);
-		document.dispatchEvent(new Event("resume"));
+		document.dispatchEvent(new Event("appforeground"));
 		await flush();
 		expect(ad.destroy).toHaveBeenCalledOnce();
-		document.dispatchEvent(new Event("resume"));
+		document.dispatchEvent(new Event("appforeground"));
 		expect(ad.recoverPresentation).toHaveBeenCalledTimes(4);
 	});
 	it("does not recover while the first show request is still opening", async () => {

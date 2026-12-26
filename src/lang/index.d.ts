@@ -959,6 +959,9 @@ declare type LangStrings = {
 	"prompt discover views consent message": string;
 	"count discover views": string;
 	"settings-info-app-count-discover-views": string;
+	"terminal:background sessions": string;
+	"info-backgroundSessions": string;
+	"terminals running": string;
 };
 
 declare var strings: LangStrings;

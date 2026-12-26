@@ -119,7 +119,7 @@ class Logger {
 
 	#setupAppLifecycleHandlers = () => {
 		document.addEventListener(
-			"pause",
+			"appbackground",
 			() => {
 				this.flushLogs(); // Flush logs when app is paused (background)
 			},

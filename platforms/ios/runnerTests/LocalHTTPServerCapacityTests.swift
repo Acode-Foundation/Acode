@@ -20,7 +20,7 @@ final class LocalHTTPServerCapacityTests: XCTestCase {
         XCTAssertTrue(server.isRunning)
         XCTAssertEqual(queue.sync { listeners.count }, 1)
 
-        notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        notifications.post(name: BackgroundSession.didResume, object: nil)
         let replacement = try await start(server, shell: "sh")
         XCTAssertEqual(replacement, original)
         XCTAssertEqual(queue.sync { listeners.count }, 2)

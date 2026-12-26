@@ -1,3 +1,4 @@
+import { applyBackgroundSessions } from "components/terminal/backgroundSessions";
 import { DEFAULT_TERMINAL_SETTINGS } from "components/terminal/terminalDefaults";
 import { updateActiveTerminals } from "settings/terminalSettings";
 import ThemeBuilder from "theme/builder";
@@ -50,6 +51,7 @@ const settingEffects: Record<string, SettingEffect> = {
 		})) {
 			if (value === previousValues[key]) continue;
 			if (key === "prootDebug") setProotDebug(value);
+			else if (key === "backgroundSessions") applyBackgroundSessions(value);
 			else updateActiveTerminals(key, value);
 		}
 	},

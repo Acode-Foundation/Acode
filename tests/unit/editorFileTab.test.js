@@ -17,8 +17,8 @@ afterEach(() => {
 });
 
 it.each([
-	["pause", false],
-	["pause", true],
+	["appbackground", false],
+	["appbackground", true],
 	["touchcancel", false],
 	["touchcancel", true],
 	["pointercancel", false],

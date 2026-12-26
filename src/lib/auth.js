@@ -55,10 +55,10 @@ class AuthService {
 			}
 			this.#loginCallbacks.clear();
 		});
-		document.addEventListener("pause", () => {
+		document.addEventListener("appbackground", () => {
 			clearTimeout(this.#loginTimeout);
 		});
-		document.addEventListener("resume", () => {
+		document.addEventListener("appforeground", () => {
 			clearTimeout(this.#loginTimeout);
 			if (!this.#loginCallbacks.size) return;
 			// Browser sign-in can take minutes; only bound the handoff back to Acode.

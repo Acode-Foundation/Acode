@@ -1,5 +1,6 @@
 import fsOperation from "fileSystem";
 import settingsPage from "components/settingsPage";
+import { applyBackgroundSessions } from "components/terminal/backgroundSessions";
 import { DEFAULT_TERMINAL_SETTINGS } from "components/terminal/terminalDefaults";
 import TerminalThemeManager from "components/terminal/terminalThemeManager";
 import toast from "components/toast";
@@ -230,6 +231,13 @@ export default function terminalSettings() {
 			category: categories.session,
 		},
 		{
+			key: "backgroundSessions",
+			text: strings["terminal:background sessions"],
+			checkbox: terminalValues.backgroundSessions !== false,
+			info: strings["info-backgroundSessions"],
+			category: categories.session,
+		},
+		{
 			key: "failsafeMode",
 			text: strings["terminal:failsafe"],
 			checkbox: terminalValues.failsafeMode,
@@ -354,8 +362,9 @@ export default function terminalSettings() {
 					},
 				});
 
+				if (key === "backgroundSessions") applyBackgroundSessions(value);
 				// Update any active terminal instances
-				updateActiveTerminals(key, value);
+				else updateActiveTerminals(key, value);
 				break;
 		}
 	}

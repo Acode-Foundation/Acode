@@ -187,6 +187,7 @@ struct tgroup {
     cond_t stopped_cond;
 
     struct tty *tty;
+    bool from_terminal; // immutable once started, inherited across fork and setsid
     struct timer *itimer;
 #define TIMERS_MAX 16
     struct posix_timer posix_timers[TIMERS_MAX];

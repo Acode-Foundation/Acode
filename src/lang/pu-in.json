@@ -955,5 +955,8 @@
 	"pro benefit open source": "Support the open source Acode project",
 	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
 	"count discover views": "Count Discover more apps views",
-	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID.",
+	"terminal:background sessions": "ਬੈਕਗ੍ਰਾਊਂਡ ਵਿੱਚ ਚਾਲੂ ਰੱਖੋ",
+	"info-backgroundSessions": "ਹੋਰ ਐਪਾਂ ਵਰਤਦੇ ਸਮੇਂ ਟਰਮੀਨਲ ਕਮਾਂਡਾਂ ਅਤੇ ਸਰਵਰ ਚੱਲਦੇ ਰਹਿੰਦੇ ਹਨ। ਸਿਸਟਮ ਲੰਬੇ ਕੰਮ ਨੂੰ ਰੋਕ ਸਕਦਾ ਹੈ।",
+	"terminals running": "ਚੱਲ ਰਹੇ ਟਰਮੀਨਲ: {count}"
 }

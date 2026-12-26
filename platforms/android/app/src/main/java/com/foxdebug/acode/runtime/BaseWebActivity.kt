@@ -184,7 +184,7 @@ open class BaseWebActivity : AppCompatActivity() {
         super.onPause()
         if (appWebView == null) return
         hasPaused = true
-        appWebView!!.fireDocumentEvent("pause")
+        appWebView!!.fireDocumentEvent("appbackground")
         for (service in bridge!!.activeServices) service.onPause(true)
         acodeChromeClient!!.pause()
     }
@@ -196,7 +196,7 @@ open class BaseWebActivity : AppCompatActivity() {
         appWebView!!.resumeTimers()
         acodeChromeClient!!.resume()
         for (service in bridge!!.activeServices) service.onResume(true)
-        if (hasPaused) appWebView!!.fireDocumentEvent("resume")
+        if (hasPaused) appWebView!!.fireDocumentEvent("appforeground")
     }
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {

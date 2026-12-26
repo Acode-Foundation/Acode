@@ -955,5 +955,8 @@
 	"pro benefit open source": "Support the open source Acode project",
 	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
 	"count discover views": "Count Discover more apps views",
-	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID.",
+	"terminal:background sessions": "പശ്ചാത്തലത്തിൽ പ്രവർത്തിപ്പിക്കുന്നത് തുടരുക",
+	"info-backgroundSessions": "മറ്റ് ആപ്പുകൾ ഉപയോഗിക്കുമ്പോഴും ടെർമിനൽ കമാൻഡുകളും സെർവറുകളും പ്രവർത്തിക്കും. ദീർഘമായ ജോലികൾ സിസ്റ്റം താൽക്കാലികമായി നിർത്തിയേക്കാം.",
+	"terminals running": "പ്രവർത്തിക്കുന്ന ടെർമിനലുകൾ: {count}"
 }

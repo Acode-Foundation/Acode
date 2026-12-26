@@ -124,8 +124,8 @@ TouchEvent.prototype.preventDefault = function () {
 loadPolyFill.apply(window);
 loginEvents.addListener(onLogin);
 window.addEventListener("resize", windowResize);
-document.addEventListener("pause", pauseHandler);
-document.addEventListener("resume", resumeHandler);
+document.addEventListener("appbackground", pauseHandler);
+document.addEventListener("appforeground", resumeHandler);
 document.addEventListener("keydown", keyboardHandler);
 document.addEventListener("deviceready", onDeviceReady);
 document.addEventListener("backbutton", backButtonHandler);

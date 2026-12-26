@@ -112,7 +112,7 @@ test("an ad break without an ad starts loading one for the next break", async ()
 
 test.each([
 	["online", () => window],
-	["resume", () => document],
+	["appforeground", () => document],
 ])("a failed load is retried on %s, but not in quick succession", async (event, target) => {
 	ad.load.mockRejectedValue(new Error("offline"));
 	await start();
@@ -130,7 +130,7 @@ test.each([
 
 test("a usable ad is not reloaded on resume", async () => {
 	await start();
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	await settle();
 	expect(ad.load).toHaveBeenCalledOnce();
 });
@@ -139,7 +139,7 @@ test("an ad-free pass stops reloads until it ends", async () => {
 	await start();
 	ads.setBannerSuppressed("rewarded-pass", true);
 	vi.advanceTimersByTime(HOUR);
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	await settle();
 	expect(ad.load).toHaveBeenCalledOnce();
 	ads.setBannerSuppressed("rewarded-pass", false);
