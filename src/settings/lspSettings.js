@@ -143,6 +143,7 @@ async function promptInstaller(binaryCommand) {
 				strings["lsp-install-command"],
 				"",
 				"textarea",
+				{ required: true },
 			);
 			if (installCommand === null) return null;
 			const updateCommand = await prompt(
