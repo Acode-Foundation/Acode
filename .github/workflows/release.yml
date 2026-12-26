@@ -162,7 +162,8 @@ jobs:
           cp platforms/ios/Config.xcconfig.example platforms/ios/Config.xcconfig
           npm run build -- ios prod --unsigned
           # A tar keeps the symlinks and executable bits that artifacts drop.
-          tar -czf Acode.xcarchive.tar.gz -C "$(dirname ~/Library/Developer/Xcode/Archives/*/Acode-*.xcarchive)" .
+          mv ~/Library/Developer/Xcode/Archives/*/Acode-*.xcarchive Acode.xcarchive
+          tar -czf Acode.xcarchive.tar.gz Acode.xcarchive
       - uses: actions/upload-artifact@v7
         with:
           name: unsigned-ios
@@ -278,14 +279,17 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: unsigned-ios
+          # Outside the checkout, so build output can't replace the signing script.
+          path: ${{ runner.temp }}/unsigned
       - name: Sign the app
         env:
           CERTIFICATE: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
           PROVISIONING_PROFILE: ${{ secrets.APPLE_PROVISIONING_PROFILE }}
         run: |
-          tar -xzf Acode.xcarchive.tar.gz
-          bash dev/ios/exportArchive.sh Acode-*.xcarchive "$RUNNER_TEMP/ipa"
+          mkdir "$RUNNER_TEMP/archive"
+          tar -xzf "$RUNNER_TEMP/unsigned/Acode.xcarchive.tar.gz" -C "$RUNNER_TEMP/archive" Acode.xcarchive
+          bash dev/ios/exportArchive.sh "$RUNNER_TEMP/archive/Acode.xcarchive" "$RUNNER_TEMP/ipa"
       - name: Write App Store Connect key
         env:
           KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
