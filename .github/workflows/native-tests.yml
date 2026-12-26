@@ -25,10 +25,10 @@ on:
     - cron: "0 5 * * *"
   workflow_call:
     inputs:
-      android_only:
-        description: Run the Android suites and skip iOS
-        type: boolean
-        default: false
+      platforms:
+        description: Which suites to run, "android" or "all"
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       alpine_node_tests:
@@ -61,10 +61,10 @@ jobs:
       ios: ${{ steps.filter.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        if: (github.event_name == 'push' || github.event_name == 'pull_request') && !inputs.platforms
       - name: Detect changed files
         id: filter
-        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        if: (github.event_name == 'push' || github.event_name == 'pull_request') && !inputs.platforms
         uses: dorny/paths-filter@v4
         with:
           filters: |
@@ -92,7 +92,7 @@ jobs:
   android:
     name: Android (${{ matrix.variant }}, ${{ matrix.distribution }})
     needs: changes
-    if: needs.changes.outputs.android == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.android_only
+    if: needs.changes.outputs.android == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.platforms
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -138,14 +138,12 @@ jobs:
       - name: Select package
         run: npm pkg set androidPackageId=${{ matrix.package }}
       - name: Native unit tests
-        env:
-          GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=5 -Dorg.gradle.internal.repository.initial.backoff=1000
         run: npm run test:android -- ${{ matrix.distribution }}
 
   ios-build:
     name: iOS build
     needs: changes
-    if: (needs.changes.outputs.ios == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.android_only
+    if: (needs.changes.outputs.ios == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.platforms == 'all') && inputs.platforms != 'android'
     runs-on: macos-15
     timeout-minutes: 30
     env:

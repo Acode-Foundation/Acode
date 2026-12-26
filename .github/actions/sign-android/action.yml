@@ -1,0 +1,54 @@
+name: Sign Android builds
+description: Signs every APK and AAB in a directory in place. Needs no checkout, so keys never sit next to build code.
+inputs:
+  directory:
+    description: Directory that holds the unsigned builds
+    required: true
+  config:
+    description: Which signing configuration of build.json to use, "debug" or "release"
+    required: true
+  keystore:
+    description: Base64-encoded keystore
+    required: true
+  build-json:
+    description: Base64-encoded build.json
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+        CONFIG: ${{ inputs.config }}
+        KEYSTORE_CONTENT: ${{ inputs.keystore }}
+        BUILD_JSON_CONTENT: ${{ inputs.build-json }}
+        KEYSTORE_PATH: ${{ runner.temp }}/signing.keystore
+      run: |
+        set -euo pipefail
+        [ -n "$KEYSTORE_CONTENT" ] && [ -n "$BUILD_JSON_CONTENT" ] || { echo "::error title=Missing secrets::KEYSTORE_CONTENT or BUILD_JSON_CONTENT is missing"; exit 1; }
+        trap 'rm -f "$KEYSTORE_PATH"' EXIT
+        (umask 077; printf '%s' "$KEYSTORE_CONTENT" | base64 -d > "$KEYSTORE_PATH")
+        setting() { printf '%s' "$BUILD_JSON_CONTENT" | base64 -d | jq -r --arg config "$CONFIG" ".android[\$config].$1 // empty"; }
+        store_password="$(setting storePassword)"
+        key_password="$(setting password)"
+        key_alias="$(setting alias)"
+        echo "::add-mask::$store_password"
+        echo "::add-mask::$key_password"
+        export STORE_PASSWORD="$store_password" KEY_PASSWORD="$key_password"
+        apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+
+        shopt -s nullglob
+        builds=("$DIRECTORY"/*.apk "$DIRECTORY"/*.aab)
+        [ "${#builds[@]}" -gt 0 ] || { echo "::error::No APK or AAB to sign in $DIRECTORY"; exit 1; }
+        for build in "${builds[@]}"; do
+          if [[ "$build" == *.apk ]]; then
+            "$apksigner" sign --ks "$KEYSTORE_PATH" --ks-key-alias "$key_alias" \
+              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD "$build"
+            "$apksigner" verify --print-certs "$build"
+          else
+            jarsigner -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \
+              -sigalg SHA256withRSA -digestalg SHA-256 "$build" "$key_alias" > /dev/null
+            jarsigner -verify "$build" | grep -q '^jar verified'
+          fi
+          echo "**$(basename "$build")** SHA256: \`$(sha256sum "$build" | awk '{print $1}')\`" >> "$GITHUB_STEP_SUMMARY"
+        done
