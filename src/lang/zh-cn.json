@@ -944,5 +944,8 @@
 	"settings-info-app-cursor-controller": "在快捷工具栏的两行工具之间显示一个指点杆式控制钮。拖动它即可用手指精确移动插入光标；先按住不动即可选择文本。",
 	"settings-info-app-cursor-controller-haptics": "每当光标控制器移动插入光标时，都会有轻微震动。此功能也遵循“点按时震动”和系统触摸反馈设置。",
 	"show welcome on startup": "启动时显示欢迎页面",
-	"settings applied": "Settings applied"
+	"settings applied": "Settings applied",
+	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
+	"count discover views": "Count Discover more apps views",
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
 }

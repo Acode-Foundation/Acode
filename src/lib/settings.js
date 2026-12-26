@@ -183,6 +183,7 @@ class Settings {
 			leftMargin: 50,
 			checkFiles: true,
 			checkForAppUpdates: false,
+			countDiscoverViews: false,
 			desktopMode: false,
 			console: this.CONSOLE_LEGACY,
 			keyboardMode: this.KEYBOARD_MODE_NO_SUGGESTIONS_AGGRESSIVE,

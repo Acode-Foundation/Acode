@@ -50,6 +50,10 @@ import actionStack from "lib/actionStack";
 import adRewards from "lib/adRewards";
 import ajax from "lib/ajax";
 import applySettings from "lib/applySettings";
+import getBuildFlavor, {
+	acceptsBuildFlavor,
+	BUILD_FLAVOR_HEADER,
+} from "lib/buildFlavor";
 import checkFiles from "lib/checkFiles";
 import { canSaveFile } from "lib/commands";
 import config from "lib/config";
@@ -65,6 +69,7 @@ import Logger from "lib/logger";
 import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
+import getPromotionsURL from "lib/promotions";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
 import requestStoragePermissions from "lib/requestStoragePermissions";
 import restoreFiles from "lib/restoreFiles";
@@ -104,8 +109,11 @@ ajax.response = (xhr) => {
 };
 
 ajax.configure = (xhr, url) => {
-	if (parseAcodeAPIURL(url, window.location.href)) {
-		xhr.withCredentials = true;
+	const apiURL = parseAcodeAPIURL(url, window.location.href);
+	if (!apiURL) return;
+	xhr.withCredentials = true;
+	if (acceptsBuildFlavor(apiURL)) {
+		xhr.setRequestHeader(BUILD_FLAVOR_HEADER, getBuildFlavor());
 	}
 };
 
@@ -581,7 +589,7 @@ async function onLogin() {
 
 async function fetchPromotions() {
 	try {
-		const res = await fetch(`${config.API_BASE}/promotions`);
+		const res = await fetch(getPromotionsURL());
 		if (res.ok) {
 			const data = await res.json();
 			if (Array.isArray(data)) {

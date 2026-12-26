@@ -944,5 +944,8 @@
 	"settings-info-app-cursor-controller": "Egy mutatópálcát jelenít meg a „Gyorseszközök” sorai között. Húzza a pálcát az ujjával a kurzor pontos mozgatásához; szöveg kijelöléséhez először tartsa nyomva.",
 	"settings-info-app-cursor-controller-haptics": "Minden alkalommal rezgést kelt, amikor elmozdul a kurzor. Követi a „Rezgés koppintáskor” és a rendszer érintési visszajelzési beállítását is.",
 	"show welcome on startup": "Üdvözlőképernyő megjelenítése indításkor",
-	"settings applied": "Beállítások alkalmazva"
+	"settings applied": "Beállítások alkalmazva",
+	"prompt discover views consent message": "Acode can count which items in \"Discover more apps\" are seen. Only daily totals are kept, by device type and OS, with no user or device ID. Allow this?",
+	"count discover views": "Count Discover more apps views",
+	"settings-info-app-count-discover-views": "Report which Discover more apps items are seen. Only daily totals are kept, by device type and OS, with no user or device ID."
 }
