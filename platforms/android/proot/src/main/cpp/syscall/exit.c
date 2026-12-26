@@ -203,11 +203,18 @@ static void handle_mprotect_exit(Tracee *tracee)
 		return;
 
 	/* Split [start, end) into its own VMA without altering its bytes,
-	 * then retry the tracee's original mprotect().  */
+	 * then retry the tracee's original mprotect().  The restore call
+	 * is reserved now, before the split removes PROT_WRITE, so the
+	 * failure path never has to allocate while the page is read-only.  */
 	if (register_chained_syscall(tracee, PR_mprotect,
 				     addr, len_arg, PROT_READ, 0, 0, 0) < 0)
 		return;
 	if (restart_original_syscall(tracee) < 0) {
+		TALLOC_FREE(tracee->chain.syscalls);
+		return;
+	}
+	if (register_chained_syscall(tracee, PR_mprotect,
+				     addr, len_arg, PROT_READ | PROT_WRITE, 0, 0, 0) < 0) {
 		TALLOC_FREE(tracee->chain.syscalls);
 		return;
 	}

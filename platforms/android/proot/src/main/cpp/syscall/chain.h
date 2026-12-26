@@ -35,6 +35,8 @@ extern void force_chain_final_result(Tracee *tracee, word_t forced_result);
 
 extern int restart_original_syscall(Tracee *tracee);
 
+extern void cancel_next_chained_syscall(Tracee *tracee);
+
 extern void chain_next_syscall(Tracee *tracee);
 
 extern int restart_current_syscall_as_chained(Tracee *tracee);

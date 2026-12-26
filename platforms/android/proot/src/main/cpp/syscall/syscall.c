@@ -24,9 +24,6 @@
 #include <limits.h>      /* PATH_MAX, */
 #include <string.h>      /* strlen(3), */
 #include <errno.h>       /* errno(3), E* */
-#ifdef __ANDROID__
-#include <sys/mman.h>    /* PROT_READ, PROT_WRITE, */
-#endif
 
 #include "syscall/syscall.h"
 #include "syscall/chain.h"
@@ -278,23 +275,21 @@ void translate_syscall(Tracee *tracee)
 		else {
 #ifdef __ANDROID__
 			if (tracee->chain.mprotect_split_state == MPROTECT_SPLIT_PENDING) {
-				if ((int) peek_reg(tracee, CURRENT, SYSARG_RESULT) == 0)
-					tracee->chain.mprotect_split_state = MPROTECT_SPLIT_RETRYING;
-				else
-					tracee->chain.mprotect_split_state = MPROTECT_SPLIT_NONE;
+				tracee->chain.mprotect_split_state = MPROTECT_SPLIT_RETRYING;
 			}
 			else if (tracee->chain.mprotect_split_state == MPROTECT_SPLIT_RETRYING) {
 				int retry_result = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
 
 				tracee->chain.mprotect_split_state = MPROTECT_SPLIT_NONE;
-				if (retry_result < 0) {
-					/* The standalone VMA was still denied (e.g. execmem
-					 * forbidden); restore rw-p before returning the error.  */
-					if (register_chained_syscall(tracee, PR_mprotect,
-								     peek_reg(tracee, ORIGINAL, SYSARG_1),
-								     peek_reg(tracee, ORIGINAL, SYSARG_2),
-								     PROT_READ | PROT_WRITE, 0, 0, 0) == 0)
-						force_chain_final_result(tracee, (word_t) retry_result);
+				if (retry_result >= 0) {
+					/* The retry kept PROT_EXEC; drop the reserved
+					 * restore so it does not downgrade the mapping.  */
+					cancel_next_chained_syscall(tracee);
+				} else {
+					/* The split removed PROT_WRITE and the retry still
+					 * failed; run the reserved restore and report the
+					 * retry error to the guest.  */
+					force_chain_final_result(tracee, (word_t) retry_result);
 				}
 			}
 #endif
