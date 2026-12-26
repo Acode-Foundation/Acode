@@ -12,6 +12,7 @@ const READABLE_ON = {
 	secondaryTextColor: "secondaryColor",
 	linkTextColor: "secondaryColor",
 	errorTextColor: "secondaryColor",
+	successTextColor: "secondaryColor",
 	activeTextColor: "activeColor",
 	buttonTextColor: "buttonBackgroundColor",
 	popupTextColor: "popupBackgroundColor",

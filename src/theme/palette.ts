@@ -13,7 +13,23 @@ import {
 	WHITE,
 } from "./contrast";
 
+type ThemeColorKey = Exclude<
+	Extract<keyof ThemeBuilder, `${string}Color`>,
+	"darkenPrimaryColor"
+>;
+
 const BLACK = "rgb(17, 17, 17)";
+
+/** Sets one color. The page background also decides if the theme is dark. */
+export function setColor(
+	theme: ThemeBuilder,
+	key: ThemeColorKey,
+	value: string,
+): void {
+	theme[key] = value;
+	setType(theme, isDarkColor(theme.secondaryColor));
+}
+
 /** Recolors everything that follows the accent and leaves the surfaces alone. */
 export function applyAccent(theme: ThemeBuilder, accent: string): void {
 	const tintedBars = hasTintedBars(theme);
@@ -50,7 +66,10 @@ export function applyBackground(theme: ThemeBuilder, background: string): void {
 		dark ? "rgb(255, 185, 92)" : "rgb(180, 70, 10)",
 		surfaces.secondary,
 	);
-	theme.successTextColor = dark ? "rgb(74, 200, 110)" : "rgb(22, 128, 44)";
+	theme.successTextColor = makeReadable(
+		dark ? "rgb(74, 200, 110)" : "rgb(22, 128, 44)",
+		surfaces.secondary,
+	);
 	theme.dangerColor = dark ? "rgb(220, 38, 38)" : "rgb(200, 30, 30)";
 	theme.dangerTextColor = WHITE;
 	theme.linkTextColor = makeReadable(theme.activeColor, surfaces.secondary);

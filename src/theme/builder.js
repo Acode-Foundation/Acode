@@ -34,7 +34,9 @@ export default class ThemeBuilder {
 	type = "light";
 	/** Whether Auto update darkened primary color when primary color is updated. */
 	autoDarkened = true;
+	/** @type {string | null} */
 	preferredEditorTheme = null;
+	/** @type {string | null} */
 	preferredTerminalTheme = null;
 	preferredFont = null;
 

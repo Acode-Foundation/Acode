@@ -22,6 +22,7 @@ import {
 	copyTheme,
 	hasBackground,
 	hasTintedBars,
+	setColor,
 	setTintedBars,
 } from "theme/palette";
 import { parseThemeCode, stringifyThemeCode } from "theme/themeCode";
@@ -98,9 +99,42 @@ describe("palette", () => {
 		applyMode(theme, "light");
 		expect(theme.preferredEditorTheme).toBeNull();
 	});
+
+	it("updates the type when the page background is changed on its own", () => {
+		theme.preferredEditorTheme = "monokai";
+		theme.preferredTerminalTheme = "ocean";
+		setColor(theme, "primaryColor", "#ffffff");
+		expect(theme.type).toBe("dark");
+		expect(theme.preferredEditorTheme).toBe("monokai");
+		setColor(theme, "secondaryColor", "#ffffff");
+		expect(theme.type).toBe("light");
+		expect(theme.preferredEditorTheme).toBeNull();
+		expect(theme.preferredTerminalTheme).toBeNull();
+	});
+
+	it("checks success text against the page", () => {
+		theme.successTextColor = theme.secondaryColor;
+		expect(getUnreadableColors(theme)).toEqual(["successTextColor"]);
+		fixUnreadableColors(theme);
+		expect(getUnreadableColors(theme)).toEqual([]);
+	});
 });
 
 describe("theme code", () => {
+	it("keeps the editor and terminal themes a preset came with", () => {
+		theme.preferredEditorTheme = "solarizedDark";
+		theme.preferredTerminalTheme = "ocean";
+		expect(parseThemeCode(stringifyThemeCode(theme))).toMatchObject({
+			preferredEditorTheme: "solarizedDark",
+			preferredTerminalTheme: "ocean",
+		});
+	});
+
+	it("ignores editor and terminal themes that aren't text", () => {
+		const code = '{"primaryColor":"#112233","preferredEditorTheme":{"a":1}}';
+		expect(parseThemeCode(code)?.preferredEditorTheme).toBeNull();
+	});
+
 	it("round-trips a theme", () => {
 		theme.popupBorderRadius = "12px";
 		const parsed = parseThemeCode(stringifyThemeCode(theme));
@@ -156,6 +190,24 @@ describe("ThemeDraft", () => {
 		}
 		draft.undo();
 		expect(draft.theme.popupBorderRadius).toBe("4px");
+	});
+
+	it("undoes each slider drag separately, also across a save", () => {
+		const draft = new ThemeDraft(theme);
+		const drag = (size: string) =>
+			draft.edit((edited) => {
+				edited.popupBorderRadius = size;
+			}, "popupBorderRadius");
+		drag("9px");
+		draft.markSaved();
+		drag("14px");
+		draft.endGroup();
+		drag("20px");
+		draft.undo();
+		expect(draft.theme.popupBorderRadius).toBe("14px");
+		draft.undo();
+		expect(draft.theme.popupBorderRadius).toBe("9px");
+		expect(draft.isDirty).toBe(false);
 	});
 
 	it("restores the colors a preset replaced", () => {

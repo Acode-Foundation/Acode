@@ -11,6 +11,7 @@ import settings from "lib/settings";
 import { isDeviceDarkTheme } from "lib/systemConfiguration";
 import ThemeBuilder from "theme/builder";
 import themes from "theme/list";
+import { setColor } from "theme/palette";
 import { parseThemeCode, stringifyThemeCode } from "theme/themeCode";
 import helpers from "utils/helpers";
 import applyCustomTheme, { getMatchingEditorTheme } from "./applyCustomTheme";
@@ -124,9 +125,7 @@ export default function CustomThemeInclude({ onSave } = {}) {
 	async function pickThemeColor(key) {
 		const value = await pickColor(draft.theme[key], getColorLabel(key));
 		if (!value) return;
-		draft.edit((theme) => {
-			theme[key] = value;
-		});
+		draft.edit((theme) => setColor(theme, key, value));
 		preview.highlight(key);
 	}
 

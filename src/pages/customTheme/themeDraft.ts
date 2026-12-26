@@ -45,12 +45,18 @@ export default class ThemeDraft {
 	undo(): void {
 		const snapshot = this.#history.pop();
 		if (!snapshot) return;
-		this.#lastGroup = undefined;
+		this.endGroup();
 		copyTheme(this.theme, snapshot);
 		this.onchange?.();
 	}
 
+	/** Makes the next edit its own undo step. */
+	endGroup(): void {
+		this.#lastGroup = undefined;
+	}
+
 	markSaved(): void {
+		this.endGroup();
 		this.#savedColors = this.theme.toString();
 	}
 }

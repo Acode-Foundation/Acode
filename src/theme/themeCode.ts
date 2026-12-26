@@ -10,8 +10,14 @@ const SIZE_LIMITS: Record<string, [min: number, max: number]> = {
 
 /** Turns a theme into text that can be shared and pasted back. */
 export function stringifyThemeCode(theme: ThemeBuilder): string {
+	return JSON.stringify(serializeTheme(theme), null, 2);
+}
+
+/** The theme's data in the form that readTheme() takes. */
+export function serializeTheme(theme: ThemeBuilder) {
 	const { version, ...data } = theme.toJSON();
-	return JSON.stringify(data, null, 2);
+	const { preferredEditorTheme, preferredTerminalTheme } = theme;
+	return { ...data, preferredEditorTheme, preferredTerminalTheme };
 }
 
 /** @returns null when the text isn't a theme. */
@@ -28,7 +34,7 @@ export function parseThemeCode(text: string): ThemeBuilder | null {
 export function readTheme(data: unknown): ThemeBuilder | null {
 	if (!data || typeof data !== "object") return null;
 	const values = data as Record<string, unknown>;
-	const theme = new ThemeBuilder(readName(values.name));
+	const theme = new ThemeBuilder(readText(values.name));
 	const { name, type, version, ...defaults } = theme.toJSON();
 	const colors: Record<string, string> = {};
 	const sizes: Record<string, string> = {};
@@ -47,6 +53,9 @@ export function readTheme(data: unknown): ThemeBuilder | null {
 
 	Object.assign(theme, colors, sizes);
 	theme.type = isDarkColor(theme.secondaryColor) ? "dark" : "light";
+	theme.preferredEditorTheme = readText(values.preferredEditorTheme) || null;
+	theme.preferredTerminalTheme =
+		readText(values.preferredTerminalTheme) || null;
 	return theme;
 }
 
@@ -54,8 +63,8 @@ export function getSizeLimits(key: string): [min: number, max: number] {
 	return SIZE_LIMITS[key];
 }
 
-function readName(name: unknown): string {
-	return typeof name === "string" ? name.trim() : "";
+function readText(value: unknown): string {
+	return typeof value === "string" ? value.trim() : "";
 }
 
 function clampSize(key: string, value: string): string | null {

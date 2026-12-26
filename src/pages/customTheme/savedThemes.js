@@ -1,5 +1,5 @@
 import settings from "lib/settings";
-import { readTheme } from "theme/themeCode";
+import { readTheme, serializeTheme } from "theme/themeCode";
 
 /** @returns {import("theme/builder").default[]} Newest first */
 export function getSavedThemes() {
@@ -10,8 +10,7 @@ export function getSavedThemes() {
 
 /** Saves a copy of the theme, replacing the one with the same name. */
 export function saveTheme(theme, name) {
-	const { version, ...data } = theme.toJSON();
-	return store([{ ...data, name }, ...getThemesExcept(name)]);
+	return store([{ ...serializeTheme(theme), name }, ...getThemesExcept(name)]);
 }
 
 export function deleteTheme(name) {

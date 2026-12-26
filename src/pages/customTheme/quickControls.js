@@ -141,6 +141,7 @@ export default function quickControls({
 				min={min}
 				max={max}
 				aria-label={strings[key]}
+				onchange={() => draft.endGroup()}
 				oninput={() => {
 					showScene(sceneId);
 					draft.edit((theme) => {

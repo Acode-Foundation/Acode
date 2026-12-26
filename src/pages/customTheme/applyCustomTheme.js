@@ -38,7 +38,7 @@ async function matchEditorAndTerminal(theme) {
 
 /** The current editor theme, or another one when it clashes with the app theme. */
 export function getMatchingEditorTheme({ type, preferredEditorTheme }) {
-	if (preferredEditorTheme) return preferredEditorTheme;
+	if (getThemeById(preferredEditorTheme)) return preferredEditorTheme;
 	const isDark = type === "dark";
 	const current = settings.value.editorTheme;
 	if (getThemeById(current)?.isDark === isDark) return current;
@@ -46,7 +46,9 @@ export function getMatchingEditorTheme({ type, preferredEditorTheme }) {
 }
 
 function getTerminalTheme({ type, preferredTerminalTheme }) {
-	if (preferredTerminalTheme) return preferredTerminalTheme;
+	if (TerminalThemeManager.getThemeNames().includes(preferredTerminalTheme)) {
+		return preferredTerminalTheme;
+	}
 	const current = settings.value.terminalSettings?.theme;
 	const { background } = TerminalThemeManager.getTheme(current);
 	return isDarkColor(background) === (type === "dark") ? current : type;
