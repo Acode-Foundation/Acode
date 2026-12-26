@@ -9,12 +9,13 @@ import { createWorkerTransport } from "../workerTransport";
 
 export const WEB_WORKER_RUNTIME_ID = "web-worker";
 
-const SUPPORTED_SERVERS = new Set(["html", "css", "json", "typescript"]);
+const SUPPORTED_SERVERS = new Set(["html", "css", "json", "typescript", "ba-language"]);
 const WORKER_URLS: Record<string, string> = {
 	html: "build/htmlLspWorker.js",
 	css: "build/cssLspWorker.js",
 	json: "build/jsonLspWorker.js",
 	typescript: "build/typescriptLspWorker.js",
+	"ba-language": "build/balLspWorker.js",
 };
 const STARTUP_TIMEOUT = 10000;
 

@@ -162,6 +162,7 @@ module.exports = (env, options) => {
       cssLspWorker: './src/cm/lsp/workers/css.worker.ts',
       jsonLspWorker: './src/cm/lsp/workers/json.worker.ts',
       typescriptLspWorker: './src/cm/lsp/workers/typescript.worker.ts',
+      balLspWorker: './src/cm/lsp/workers/bal.worker.ts',
       // Loads each language's parser when a document needs it, so its chunks
       // are fetched with importScripts (a worker has no document for JSONP).
       syntaxWorker: { import: './src/cm/syntaxWorker.ts', chunkLoading: 'import-scripts' },
