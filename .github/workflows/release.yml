@@ -273,7 +273,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            fastlane/metadata
+            fastlane
             dev/ios
       - uses: actions/download-artifact@v8
         with:
@@ -299,12 +299,9 @@ jobs:
           jq -n --arg key "$KEY" --arg key_id "$KEY_ID" --arg issuer_id "$ISSUER_ID" \
             '{key: $key, key_id: $key_id, issuer_id: $issuer_id, in_house: false}' > "$RUNNER_TEMP/app-store-connect.json"
       - name: Upload build
-        # A re-run after a failed submission finds the build already uploaded.
-        continue-on-error: ${{ github.run_attempt > 1 }}
         run: |
-          fastlane deliver --api_key_path "$RUNNER_TEMP/app-store-connect.json" --app_identifier app.acode \
-            --ipa "$RUNNER_TEMP"/ipa/*.ipa --skip_metadata true --skip_screenshots true \
-            --skip_app_version_update true --run_precheck_before_submit false --force true
+          ipa=$(echo "$RUNNER_TEMP"/ipa/*.ipa)
+          fastlane upload_build "api_key_path:$RUNNER_TEMP/app-store-connect.json" app_identifier:app.acode "ipa:$ipa"
       - name: Submit for review
         env:
           USES_ENCRYPTION: ${{ vars.IOS_USES_NON_EXEMPT_ENCRYPTION }}
@@ -312,9 +309,10 @@ jobs:
           [[ "$USES_ENCRYPTION" == true || "$USES_ENCRYPTION" == false ]] || { echo "::error::Set the IOS_USES_NON_EXEMPT_ENCRYPTION variable to true or false. See docs/releasing.md"; exit 1; }
           mkdir -p "$RUNNER_TEMP/metadata/default"
           cp "fastlane/metadata/ios/changelogs/${{ needs.check.outputs.version_code }}.txt" "$RUNNER_TEMP/metadata/default/release_notes.txt"
+          # The IPA makes fastlane wait for this exact build instead of taking the latest one.
           fastlane deliver --api_key_path "$RUNNER_TEMP/app-store-connect.json" --app_identifier app.acode \
             --app_version "$VERSION" --metadata_path "$RUNNER_TEMP/metadata" \
-            --skip_binary_upload true --skip_screenshots true --run_precheck_before_submit false --force true \
+            --ipa "$RUNNER_TEMP"/ipa/*.ipa --skip_binary_upload true --skip_screenshots true --run_precheck_before_submit false --force true \
             --submit_for_review true --automatic_release true --phased_release true \
             --submission_information "{\"export_compliance_uses_encryption\": $USES_ENCRYPTION}"
       - name: Remove App Store Connect key

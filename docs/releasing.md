@@ -38,8 +38,12 @@ A store is skipped, with a warning on the run, until its variables exist.
 - Create an environment named `production` with required reviewers, and limit its deployments to
   tags matching `v*`. Releases fail without the reviewers.
 - Add a tag ruleset for `v*` so only maintainers can create, move or delete those tags.
-- `KEYSTORE_CONTENT` and `BUILD_JSON_CONTENT` already exist. The `android.release` entry of
-  `build.json` must describe the Play upload key.
+- Add `KEYSTORE_CONTENT` (the base64-encoded keystore) and `BUILD_JSON_CONTENT` (the base64-encoded
+  `build.json`) to the `production` environment. The `android.release` entry of `build.json` must
+  describe the Play upload key. In release jobs these override the repository secrets of the same name.
+- The repository secrets of the same name sign nightlies and PR previews. Workflows on any branch can
+  read them, so they should hold only the nightly key, under `android.debug`. An APK signed with a
+  different key can't update an installed app, so changing that key means reinstalling nightlies.
 
 Add variables as **repository** variables and secrets as **`production` environment** secrets.
 
