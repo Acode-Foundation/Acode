@@ -100,6 +100,9 @@ body.no-animation {
       position: relative;
       left: var(--glyph-x);
       top: var(--glyph-y);
+      margin: 0;
+      transform: var(--glyph-transform);
+      translate: none;
     }
 
     .app-icons-container {

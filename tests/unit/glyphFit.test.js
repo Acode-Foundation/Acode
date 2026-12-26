@@ -2,7 +2,12 @@
 import fitIcon from "utils/fitIcon";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const GLYPH = { text: "\ue900", style: "normal 400", family: "icon" };
+const GLYPH = {
+	text: "\ue900",
+	style: "normal 400",
+	family: "icon",
+	transform: "none",
+};
 const LINE_METRICS = {
 	width: 128,
 	fontBoundingBoxAscent: 120,
@@ -10,7 +15,6 @@ const LINE_METRICS = {
 };
 
 let measureGlyph;
-let forgetMeasurements;
 let fitGlyph;
 let context;
 let fontFaces;
@@ -26,11 +30,7 @@ beforeEach(async () => {
 		configurable: true,
 		value: { load: vi.fn(async () => fontFaces) },
 	});
-	({
-		default: measureGlyph,
-		forgetMeasurements,
-		fitGlyph,
-	} = await import("sidebarApps/glyphFit"));
+	({ default: measureGlyph, fitGlyph } = await import("sidebarApps/glyphFit"));
 });
 
 afterEach(() => {
@@ -53,6 +53,36 @@ describe("fitGlyph", () => {
 			"--glyph-y": "0.367em",
 		});
 	});
+
+	it("drops the plugin's own centring", () => {
+		expect(fitGlyph(bounds, 128, "matrix(1, 0, 0, 1, -12, -12)")).toEqual(
+			fitGlyph(bounds, 128, "none"),
+		);
+	});
+
+	it("keeps a turned glyph centred and at the same size", () => {
+		expect(fitGlyph(bounds, 128, "matrix(0, 2, -2, 0, 5, 5)")).toMatchObject({
+			"--glyph-scale": fitGlyph(bounds, 128)["--glyph-scale"],
+			"--glyph-x": "-0.367em",
+			"--glyph-y": "0.125em",
+			"--glyph-transform": "matrix(0, 1, -1, 0, 0, 0)",
+		});
+	});
+
+	it("keeps a glyph flipped in 3D flipped", () => {
+		const flip = "matrix3d(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1)";
+
+		expect(fitGlyph(bounds, 128, flip)).toMatchObject({
+			"--glyph-x": "-0.125em",
+			"--glyph-transform": "matrix(-1, 0, 0, 1, 0, 0)",
+		});
+	});
+
+	it("ignores a transform that collapses the glyph", () => {
+		expect(fitGlyph(bounds, 128, "matrix(0, 0, 0, 0, 0, 0)")).toEqual(
+			fitGlyph(bounds, 128),
+		);
+	});
 });
 
 describe("measureGlyph", () => {
@@ -72,12 +102,12 @@ describe("measureGlyph", () => {
 		expect(Object.values(properties).join()).not.toContain("NaN");
 	});
 
-	it("measures a glyph once until fonts change", async () => {
+	it("measures a glyph once until its font is replaced", async () => {
 		const first = await measureGlyph(GLYPH);
 		expect(await measureGlyph(GLYPH)).toEqual(first);
 		expect(context.getImageData).toHaveBeenCalledTimes(1);
 
-		forgetMeasurements();
+		fontFaces = [{}];
 		await measureGlyph(GLYPH);
 		expect(context.getImageData).toHaveBeenCalledTimes(2);
 	});
@@ -88,6 +118,13 @@ describe("measureGlyph", () => {
 		await measureGlyph(GLYPH);
 
 		expect(context.getImageData).toHaveBeenCalledTimes(2);
+	});
+
+	it("still measures when one of the fonts can't be loaded", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		document.fonts.load.mockRejectedValue(new Error("offline"));
+
+		expect(await measureGlyph(GLYPH)).toHaveProperty("--glyph-scale");
 	});
 });
 

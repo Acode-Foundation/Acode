@@ -1,6 +1,6 @@
 import helpers from "utils/helpers";
 import createIconImage from "utils/iconMask";
-import measureGlyph, { forgetMeasurements } from "./glyphFit";
+import measureGlyph from "./glyphFit";
 import { readCache, writeCache } from "./iconCache";
 import readIconSource from "./iconSource";
 
@@ -37,7 +37,10 @@ export default {
 	watch(icon) {
 		icons.add(icon);
 		observeStyleChanges();
-		iconObserver.observe(icon, { attributeFilter: ["class", "style"] });
+		iconObserver.observe(icon, {
+			attributeFilter: ["class", "style"],
+			childList: true,
+		});
 		normalize(icon);
 	},
 	/**
@@ -103,7 +106,7 @@ async function normalize(icon) {
  * @param {import("./iconSource").GlyphSource} source
  */
 async function normalizeGlyph(icon, source) {
-	const key = `glyph:${source.style} ${source.family}:${source.text}`;
+	const key = `glyph:${Object.values(source).join(":")}`;
 	appliedKeys.set(icon, key);
 
 	try {
@@ -122,6 +125,7 @@ async function normalizeGlyph(icon, source) {
 		icon.dataset.iconPaint = "glyph";
 	} catch (error) {
 		console.error("Unable to measure sidebar icon:", source.family, error);
+		if (appliedKeys.get(icon) === key) resetIcon(icon);
 	}
 }
 
@@ -229,7 +233,7 @@ function observeStyleChanges() {
 		childList: true,
 	});
 	document.addEventListener("load", onResourceLoad, true);
-	document.fonts?.addEventListener("loadingdone", onFontsLoad);
+	document.fonts?.addEventListener("loadingdone", rescan);
 }
 
 /**
@@ -240,11 +244,6 @@ function onBodyChange() {
 	for (const icon of icons) {
 		if (icon.isConnected && !icon.dataset.iconPaint) normalize(icon);
 	}
-	rescan();
-}
-
-function onFontsLoad() {
-	forgetMeasurements();
 	rescan();
 }
 

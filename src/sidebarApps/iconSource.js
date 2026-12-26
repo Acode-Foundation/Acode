@@ -1,4 +1,5 @@
 const PAINT_ATTRIBUTE = "data-icon-paint";
+const INLINE_IMAGE = "svg, img, canvas";
 const URL_PATTERN =
 	/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)'"\s]+))\s*\)/;
 const EMPTY_CONTENT = /^(?:none|normal|(["'])\s*\1)?$/;
@@ -6,17 +7,27 @@ const TEXT_PATTERN = /^(["'])((?:\\.|(?!\1).)+)\1/s;
 
 /**
  * @typedef {{url: string, isMask: boolean}} ImageSource
- * @typedef {{text: string, style: string, family: string}} GlyphSource
+ * @typedef {{text: string, style: string, family: string, transform: string}} GlyphSource
  */
 
 /**
  * Reads what an icon's own CSS paints: an image, or a glyph in `::before`.
  * Returns null when the icon has to be left alone: it paints neither, it adds text
- * such as a badge to its image, or it opted out with `--sidebar-icon: original`.
+ * such as a badge to its image or inline SVG, or it opted out with
+ * `--sidebar-icon: original`.
  * @param {HTMLElement} icon
  * @returns {ImageSource | GlyphSource | null}
  */
 export default function readIconSource(icon) {
+	const source = readOwnSource(icon);
+	return source?.text && icon.querySelector(INLINE_IMAGE) ? null : source;
+}
+
+/**
+ * @param {HTMLElement} icon
+ * @returns {ImageSource | GlyphSource | null}
+ */
+function readOwnSource(icon) {
 	if (!icon.hasAttribute(PAINT_ATTRIBUTE)) return readStyles(icon);
 
 	// Our own paint hides the plugin's rules. Reading an unpainted copy avoids
@@ -72,10 +83,15 @@ function readImage(ownStyle, beforeStyle) {
  * @param {CSSStyleDeclaration} style
  * @returns {GlyphSource | null}
  */
-function readGlyph({ content, fontStyle, fontWeight, fontFamily }) {
+function readGlyph({ content, fontStyle, fontWeight, fontFamily, transform }) {
 	const text = TEXT_PATTERN.exec(content)?.[2].replace(/\\(.)/g, "$1");
 	if (!text) return null;
-	return { text, style: `${fontStyle} ${fontWeight}`, family: fontFamily };
+	return {
+		text,
+		style: `${fontStyle} ${fontWeight}`,
+		family: fontFamily,
+		transform,
+	};
 }
 
 /**

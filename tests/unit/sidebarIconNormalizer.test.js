@@ -3,13 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const createIconImage = vi.hoisted(() => vi.fn());
 const measureGlyph = vi.hoisted(() => vi.fn());
-const forgetMeasurements = vi.hoisted(() => vi.fn());
 
 vi.mock("utils/iconMask", () => ({ default: createIconImage }));
-vi.mock("sidebarApps/glyphFit", () => ({
-	default: measureGlyph,
-	forgetMeasurements,
-}));
+vi.mock("sidebarApps/glyphFit", () => ({ default: measureGlyph }));
 vi.mock("utils/helpers", () => ({
 	default: {
 		debounce(callback, delay) {
@@ -124,6 +120,7 @@ describe("sidebar icon normalizer", () => {
 			text: "\ue900",
 			style: "normal 400",
 			family: "icons",
+			transform: "none",
 		});
 	});
 
@@ -136,6 +133,40 @@ describe("sidebar icon normalizer", () => {
 		expect(icon.dataset.iconPaint).toBeUndefined();
 		expect(measureGlyph).not.toHaveBeenCalled();
 		expect(createIconImage).not.toHaveBeenCalled();
+	});
+
+	it("leaves a text badge on an inline SVG icon alone", async () => {
+		beforeStyle = glyphStyle("3");
+		const icon = addIcon("");
+		icon.innerHTML = "<svg></svg>";
+		normalizer.watch(icon);
+		await Promise.resolve();
+
+		expect(icon.dataset.iconPaint).toBeUndefined();
+		expect(measureGlyph).not.toHaveBeenCalled();
+	});
+
+	it("lets go of a glyph once an inline SVG is added", async () => {
+		beforeStyle = glyphStyle("3");
+		const icon = addIcon("");
+		normalizer.watch(icon);
+		await vi.waitFor(() => expect(icon.dataset.iconPaint).toBe("glyph"));
+
+		icon.innerHTML = "<svg></svg>";
+		await vi.waitFor(() => expect(icon.dataset.iconPaint).toBeUndefined());
+	});
+
+	it("drops the old image when the new glyph can't be measured", async () => {
+		const icon = addIcon("background-image: url(one.png)");
+		normalizer.watch(icon);
+		await vi.waitFor(() => expect(icon.dataset.iconPaint).toBe("mask"));
+
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		measureGlyph.mockRejectedValue(new Error("offline"));
+		beforeStyle = glyphStyle("\ue900");
+		icon.style.backgroundImage = "none";
+		await vi.waitFor(() => expect(icon.dataset.iconPaint).toBeUndefined());
+		expect(maskOf(icon)).toBe("");
 	});
 
 	it("measures icons as soon as the sidebar is attached", async () => {
@@ -163,7 +194,6 @@ describe("sidebar icon normalizer", () => {
 		await vi.waitFor(() => expect(measureGlyph).toHaveBeenCalledTimes(1));
 
 		fonts.dispatchEvent(new Event("loadingdone"));
-		expect(forgetMeasurements).toHaveBeenCalledTimes(1);
 		await vi.waitFor(() => expect(measureGlyph).toHaveBeenCalledTimes(2));
 		delete document.fonts;
 	});
@@ -210,5 +240,6 @@ function glyphStyle(character) {
 		fontStyle: "normal",
 		fontWeight: "400",
 		fontFamily: "icons",
+		transform: "none",
 	};
 }

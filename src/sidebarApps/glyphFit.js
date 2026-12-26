@@ -6,7 +6,7 @@ const MARGIN = SAMPLE_SIZE / 2;
 const CANVAS_HEIGHT = SAMPLE_SIZE * 2;
 const LINE_CENTRE = CANVAS_HEIGHT / 2;
 
-/**@type {Map<string, Record<string, string> | null>} */
+/**@type {Map<string, {fontFaces: FontFace[], properties: Record<string, string> | null}>} */
 const measurements = new Map();
 let context;
 
@@ -18,31 +18,56 @@ let context;
  * @returns {Promise<Record<string, string> | null>} CSS properties that size and
  * centre the glyph, or null if it draws nothing
  */
-export default async function measureGlyph({ text, style, family }) {
+export default async function measureGlyph({ text, style, family, transform }) {
 	const font = `${style} ${SAMPLE_SIZE}px ${family}`;
-	const key = `${font}:${text}`;
-	if (measurements.has(key)) return measurements.get(key);
+	const key = `${font}:${transform}:${text}`;
+	const fontFaces = await loadFontFaces(font, text);
+	const known = measurements.get(key);
+	if (known && isSameFont(known.fontFaces, fontFaces)) return known.properties;
 
-	const fontFaces = await document.fonts.load(font, text);
-	const properties = drawAndMeasure(font, text);
-	// Without a font face, the plugin's font may not have been declared yet
-	if (fontFaces.length) measurements.set(key, properties);
+	const properties = drawAndMeasure(font, text, transform);
+	measurements.set(key, { fontFaces, properties });
 	return properties;
-}
-
-/**
- * Has to be called when fonts load, as they can change what a glyph looks like.
- */
-export function forgetMeasurements() {
-	measurements.clear();
 }
 
 /**
  * @param {string} font
  * @param {string} text
+ * @returns {Promise<FontFace[]>} empty if any of the fonts is unavailable
+ */
+async function loadFontFaces(font, text) {
+	try {
+		return await document.fonts.load(font, text);
+	} catch (error) {
+		console.error("Unable to load sidebar icon font:", font, error);
+		// Chrome gives up on the first broken font while others may still be loading
+		await document.fonts.ready;
+		return [];
+	}
+}
+
+/**
+ * A plugin update can bring a new font under the same name. Without a font face,
+ * the plugin's font may not have been declared yet, so nothing is known.
+ * @param {FontFace[]} known
+ * @param {FontFace[]} current
+ * @returns {boolean}
+ */
+function isSameFont(known, current) {
+	return (
+		current.length > 0 &&
+		known.length === current.length &&
+		known.every((fontFace, index) => fontFace === current[index])
+	);
+}
+
+/**
+ * @param {string} font
+ * @param {string} text
+ * @param {string} transform
  * @returns {Record<string, string> | null}
  */
-function drawAndMeasure(font, text) {
+function drawAndMeasure(font, text, transform) {
 	context ??= document
 		.createElement("canvas")
 		.getContext("2d", { willReadFrequently: true });
@@ -68,24 +93,43 @@ function drawAndMeasure(font, text) {
 
 	const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
 	const bounds = findBounds(copyAlpha(data), canvas.width);
-	return bounds && fitGlyph(bounds, advance);
+	return bounds && fitGlyph(bounds, advance, transform);
 }
 
 /**
  * @param {import("utils/iconMask/pixels").Bounds} bounds
  * @param {number} advance width of the glyph including the gaps beside it
+ * @param {string} [transform] computed CSS transform of the glyph
  * @returns {Record<string, string>}
  */
-export function fitGlyph(bounds, advance) {
+export function fitGlyph(bounds, advance, transform) {
 	const { left, top, width, height } = bounds;
-	const lineCentreX = MARGIN + advance / 2;
+	const offsetX = left + width / 2 - (MARGIN + advance / 2);
+	const offsetY = top + height / 2 - LINE_CENTRE;
+	const [a, b, c, d] = readOrientation(transform);
 
 	return {
 		"--icon-opacity": balanceOpacity(bounds),
 		"--glyph-scale": (fitIcon(width, height) * SAMPLE_SIZE).toFixed(3),
-		"--glyph-x": toEm(lineCentreX - (left + width / 2)),
-		"--glyph-y": toEm(LINE_CENTRE - (top + height / 2)),
+		"--glyph-x": toEm(-(a * offsetX + c * offsetY)),
+		"--glyph-y": toEm(-(b * offsetX + d * offsetY)),
+		"--glyph-transform": `matrix(${a}, ${b}, ${c}, ${d}, 0, 0)`,
 	};
+}
+
+/**
+ * Keeps how a plugin turns or flips its glyph, but not how it moves or scales it.
+ * @param {string} [transform] computed CSS transform
+ * @returns {number[]} first four values of a CSS `matrix()`
+ */
+function readOrientation(transform = "none") {
+	const [name, values = ""] = transform.split("(");
+	const matrix = values.split(",").map(Number.parseFloat);
+	const [a, b, c, d] =
+		name === "matrix3d" ? [matrix[0], matrix[1], matrix[4], matrix[5]] : matrix;
+	const scale = Math.sqrt(Math.abs(a * d - b * c));
+	if (!scale) return [1, 0, 0, 1];
+	return [a, b, c, d].map((value) => Number((value / scale).toFixed(4)));
 }
 
 /**
