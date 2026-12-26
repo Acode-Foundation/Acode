@@ -254,6 +254,7 @@ it.each([
 	["required", { required: true }],
 	["match", { match: /^https?:/ }],
 	["test", { test: (value) => value.length > 0 }],
+	["a throwing test", { test: (value) => Boolean(new URL(value)) }],
 ])("keeps OK disabled while a blank value fails %s", async (_, options) => {
 	const f = setup();
 	const result = f.singlePrompt("Name", "", "text", options);

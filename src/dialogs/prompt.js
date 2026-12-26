@@ -148,7 +148,11 @@ export default function prompt(
 			}
 
 			if (test) {
-				valid = test(value);
+				try {
+					valid = test(value);
+				} catch {
+					valid = false;
+				}
 			}
 
 			return valid;
