@@ -1,5 +1,3 @@
-# Implement to use environment secrets someday, At the moment GH Actions doesn't support those in reusable workflows (ref: https://github.com/actions/runner/issues/1490)
-# at least that's what I found.
 # This workflow executes PR Code when triggered from PR via workflow_call,
 # MUST approve the PR code BEFORE triggering this workflow.
 
@@ -191,6 +189,8 @@ jobs:
     if: ${{ !inputs.is_PR || inputs.is_trusted_pr }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Holds the signing secrets and only accepts runs from main.
+    environment: nightly
     permissions: {}
     strategy:
       matrix:
