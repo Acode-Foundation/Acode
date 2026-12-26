@@ -99,6 +99,17 @@ describe("actionStack app exit", () => {
 		expect(mocks.exitApp).not.toHaveBeenCalled();
 	});
 
+	it("exits without confirmation while the language is not loaded", async () => {
+		mocks.settings.value.confirmOnExit = true;
+		globalThis.acode = { exitAppMessage: null };
+		delete globalThis.strings;
+
+		await actionStack.pop();
+
+		expect(mocks.confirm).not.toHaveBeenCalled();
+		expect(mocks.exitApp).toHaveBeenCalledOnce();
+	});
+
 	it("runs a synchronous close callback before exiting", async () => {
 		const onClose = vi.fn();
 		actionStack.onCloseApp = onClose;

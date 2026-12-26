@@ -241,8 +241,9 @@ async function onDeviceReady() {
 			window.ANDROID_SDK_INT < 33
 		) {
 			await requestStoragePermissions(system, logger);
+		} else {
+			await ensurePermission("android.permission.POST_NOTIFICATIONS");
 		}
-		await ensurePermission("android.permission.POST_NOTIFICATIONS");
 	}
 
 	const { versionCode } = BuildInfo;
