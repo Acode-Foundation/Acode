@@ -15,6 +15,13 @@ export default async function reloadSettings(): Promise<void> {
 		return;
 	}
 
+	await applyChangedSettings(previousValues);
+}
+
+/** Brings the running app in line with settings that were changed elsewhere. */
+export async function applyChangedSettings(
+	previousValues: Map<string, unknown>,
+): Promise<void> {
 	for (const [setting, previous] of previousValues) {
 		await applyEffect(setting, previous);
 	}

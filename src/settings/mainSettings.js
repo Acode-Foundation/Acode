@@ -28,6 +28,7 @@ import lspSettings from "./lspSettings";
 import previewSettings from "./previewSettings";
 import scrollSettings from "./scrollSettings";
 import searchSettings from "./searchSettings";
+import syncSettings from "./syncSettings";
 import terminalSettings from "./terminalSettings";
 
 export default function mainSettings() {
@@ -118,6 +119,14 @@ export default function mainSettings() {
 			icon: "zap",
 			info: strings["settings-info-main-lsp-settings"],
 			category: categories.tools,
+			chevron: true,
+		},
+		{
+			key: "sync-settings",
+			text: strings["settings sync"],
+			icon: "cloud_upload",
+			info: strings["settings-info-main-sync-settings"],
+			category: categories.maintenance,
 			chevron: true,
 		},
 		{
@@ -243,6 +252,7 @@ export default function mainSettings() {
 			case "backup-restore":
 			case "editor-settings":
 			case "preview-settings":
+			case "sync-settings":
 			case "terminal-settings":
 			case "lsp-settings":
 				appSettings.uiSettings[key].show();
@@ -370,6 +380,7 @@ export default function mainSettings() {
 		"editor-settings": editorSettings,
 		"scroll-settings": scrollSettings,
 		"search-settings": searchSettings,
+		"sync-settings": syncSettings,
 		"preview-settings": previewSettings,
 		"terminal-settings": terminalSettings,
 		"lsp-settings": lspSettings,

@@ -73,6 +73,7 @@ vi.mock("settings/lspSettings", () => ({ default: vi.fn(() => ({})) }));
 vi.mock("settings/previewSettings", () => ({ default: vi.fn(() => ({})) }));
 vi.mock("settings/scrollSettings", () => ({ default: mocks.scrollSettings }));
 vi.mock("settings/searchSettings", () => ({ default: vi.fn(() => ({})) }));
+vi.mock("settings/syncSettings", () => ({ default: vi.fn(() => ({})) }));
 vi.mock("settings/terminalSettings", () => ({ default: vi.fn(() => ({})) }));
 
 import mainSettings from "settings/mainSettings";

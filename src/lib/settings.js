@@ -2,6 +2,7 @@ import fsOperation from "fileSystem";
 import ThemeBuilder from "theme/builder";
 import themes from "theme/list";
 import { getSystemEditorTheme } from "theme/preInstalled";
+import areEqual from "utils/areEqual";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import config from "./config";
@@ -110,6 +111,9 @@ class Settings {
 
 	/**@type {{[key: string]: import('components/settingsPage').SettingsPage}} */
 	uiSettings = {};
+
+	/** Whether the settings file was missing or unreadable at startup. */
+	restoredDefaults = false;
 
 	constructor() {
 		this.#defaultSettings = {
@@ -249,6 +253,7 @@ class Settings {
 		const fs = fsOperation(this.settingsFile);
 
 		if (!(await fs.exists())) {
+			this.restoredDefaults = true;
 			await this.#save();
 			this.value = structuredClone(this.#defaultSettings);
 			this.#oldSettings = structuredClone(this.#defaultSettings);
@@ -273,6 +278,7 @@ class Settings {
 			return;
 		}
 
+		this.restoredDefaults = true;
 		await this.reset();
 	}
 
@@ -292,7 +298,34 @@ class Settings {
 		// values in it that were never saved, so update it in place.
 		Object.assign(this.value, settings);
 		this.#oldSettings = structuredClone(this.value);
+		return this.#announceChanges(previous);
+	}
 
+	/**
+	 * Applies and saves settings from another device. Unlike `update`, it also
+	 * adds settings this version doesn't know and can remove some.
+	 * @param {{set: Object, remove: string[]}} changes
+	 * @returns {Promise<Map<string, any>>} Changed settings with their previous values
+	 */
+	async patch({ set, remove }) {
+		const previous = structuredClone(this.value);
+		for (const key of remove) delete this.value[key];
+		for (const [key, value] of Object.entries(set)) {
+			const current = this.#defaultSettings[key];
+			if (current === undefined || typeof value === typeof current)
+				this.value[key] = value;
+		}
+		this.#normalize(this.value);
+		const changedSettings = this.#announceChanges(previous);
+		await this.#save();
+		return changedSettings;
+	}
+
+	getDefault(setting) {
+		return this.#defaultSettings[setting];
+	}
+
+	#announceChanges(previous) {
 		const changedSettings = this.#getChangedKeys(previous);
 		for (const setting of changedSettings) {
 			this.#applySettings(setting);
@@ -398,7 +431,7 @@ class Settings {
 
 	/**
 	 * Adds a listener for the given event
-	 * @param {'update:<setting>' | 'update:<setting>:after' | 'reset'} event
+	 * @param {`update:${string}` | 'reset'} event
 	 * @param {function():void} callback
 	 */
 	on(event, callback) {
@@ -436,11 +469,7 @@ class Settings {
 			...Object.keys(previous),
 			...Object.keys(this.value),
 		]);
-		return [...keys].filter((key) => {
-			const value = previous[key];
-			if (typeof value === "object") return !areEqual(value, this.value[key]);
-			return value !== this.value[key];
-		});
+		return [...keys].filter((key) => !areEqual(previous[key], this.value[key]));
 	}
 
 	#applySettings(setting) {
@@ -529,28 +558,6 @@ function parseSettings(text) {
 	}
 	if (settings?.constructor !== Object) throw new Error(invalidFormat);
 	return settings;
-}
-
-/**
- * Checks whether given objects are equal or not
- * @param {Object} obj1
- * @param {Object} obj2
- * @returns
- */
-function areEqual(obj1, obj2) {
-	if (obj1 === obj2) return true;
-	if (obj1 == null || obj2 == null) return false;
-	if (obj1.constructor !== obj2.constructor) return false;
-	if (Object.keys(obj1).length !== Object.keys(obj2).length) return false;
-
-	for (let key in obj1) {
-		if (!obj2.hasOwnProperty(key)) return false;
-		if (obj1[key] === obj2[key]) continue;
-		if (typeof obj1[key] !== "object") return false;
-		if (!areEqual(obj1[key], obj2[key])) return false;
-	}
-
-	return true;
 }
 
 export default new Settings();

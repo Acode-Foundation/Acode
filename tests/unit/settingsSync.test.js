@@ -1,0 +1,384 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import loadSettings from "../helpers/loadSettings";
+import createSyncServer from "../helpers/settingsSyncServer";
+
+const PLUGIN = "some.plugin";
+const ACCOUNT = { id: 7, acode_pro: 1 };
+
+let server;
+let account;
+let devices;
+
+beforeEach(() => {
+	server = createSyncServer();
+	account = ACCOUNT;
+	devices = [];
+	vi.stubGlobal("fetch", server.fetch);
+	vi.stubGlobal("window", new EventTarget());
+	vi.stubGlobal("document", new EventTarget());
+	vi.stubGlobal("KEYBINDING_FILE", "file:///data/.key-bindings.json");
+	vi.stubGlobal(
+		"strings",
+		new Proxy({}, { get: (_target, name) => String(name) }),
+	);
+});
+
+afterEach(() => {
+	for (const device of devices) device.sync.disable();
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
+
+it("backs up settings, plugin settings and key bindings", async () => {
+	const phone = await createDevice({
+		settings: { tabSize: 8, [PLUGIN]: { level: 3 }, addedInNewerVersion: "x" },
+		keyBindings: { save: "Ctrl-S" },
+	});
+	await phone.enable();
+
+	expect(server.data.settings).toMatchObject({
+		tabSize: 8,
+		[PLUGIN]: { level: 3 },
+		addedInNewerVersion: "x",
+	});
+	expect(server.data.keyBindings).toEqual({ save: "Ctrl-S" });
+	expect(phone.sync.status.state).toBe("synced");
+	expect(server.requests).toEqual(["GET", "PATCH"]);
+});
+
+it("brings the account's settings to a new device without asking", async () => {
+	const phone = await createDevice({
+		settings: { tabSize: 8, [PLUGIN]: { level: 3 }, addedInNewerVersion: "x" },
+		keyBindings: { save: "Ctrl-S" },
+	});
+	await phone.enable();
+	const tablet = await createDevice({ keyBindings: { open: "Ctrl-O" } });
+	const choose = vi.fn();
+	await tablet.enable(choose);
+
+	expect(choose).not.toHaveBeenCalled();
+	expect(tablet.file()).toMatchObject({
+		tabSize: 8,
+		[PLUGIN]: { level: 3 },
+		addedInNewerVersion: "x",
+	});
+	expect(tablet.keyBindings()).toEqual({ save: "Ctrl-S", open: "Ctrl-O" });
+	expect(server.data.keyBindings).toEqual(tablet.keyBindings());
+});
+
+it.each([
+	["account", 8],
+	["device", 3],
+])("keeps the settings of the %s when the user chooses it", async (choice, tabSize) => {
+	const phone = await createDevice({ settings: { tabSize: 8, autosave: 500 } });
+	await phone.enable();
+	const tablet = await createDevice({
+		settings: { tabSize: 3, onlyHere: true },
+	});
+	await tablet.enable(async () => choice);
+
+	expect(tablet.settings.value.tabSize).toBe(tabSize);
+	expect(server.data.settings).toMatchObject({ tabSize, onlyHere: true });
+});
+
+it("changes nothing when the user makes no choice", async () => {
+	const phone = await createDevice({ settings: { tabSize: 8 } });
+	await phone.enable();
+	const tablet = await createDevice({ settings: { tabSize: 3 } });
+	await tablet.enable(async () => undefined);
+
+	expect(tablet.sync.status.state).toBe("off");
+	expect(tablet.settings.value.tabSize).toBe(3);
+	expect(server.data.settings.tabSize).toBe(8);
+});
+
+it("merges changes made on two devices, down to nested values", async () => {
+	const [phone, tablet] = await createSyncedDevices({
+		[PLUGIN]: { level: 1, color: "red" },
+	});
+	await phone.change({ tabSize: 8, [PLUGIN]: { level: 2, color: "red" } });
+	await tablet.change({
+		softTab: false,
+		[PLUGIN]: { level: 1, color: "blue" },
+	});
+	await phone.run(() => phone.sync.sync());
+
+	const expected = {
+		tabSize: 8,
+		softTab: false,
+		[PLUGIN]: { level: 2, color: "blue" },
+	};
+	expect(server.data.settings).toMatchObject(expected);
+	expect(phone.settings.value).toMatchObject(expected);
+	expect(tablet.settings.value).toMatchObject(expected);
+});
+
+it("carries removed settings and key bindings over", async () => {
+	const [phone, tablet] = await createSyncedDevices(
+		{ [PLUGIN]: { level: 1 } },
+		{ save: "Ctrl-S", open: "Ctrl-O" },
+	);
+	delete phone.settings.value[PLUGIN];
+	phone.writeKeyBindings({ save: "Ctrl-S" });
+	await phone.change({});
+	await tablet.run(() => tablet.sync.sync());
+
+	expect(tablet.settings.value).not.toHaveProperty([PLUGIN]);
+	expect(tablet.keyBindings()).toEqual({ save: "Ctrl-S" });
+});
+
+it("never uploads secrets, and keeps those of each device", async () => {
+	const [phone, tablet] = await createSyncedDevices({
+		[PLUGIN]: { level: 1, apiKey: "phone-key", list: [{ password: "p" }] },
+		"other.plugin": { note: "ghp_abcdef" },
+	});
+	expect(JSON.stringify(server.data)).not.toMatch(/phone-key|password|ghp_/);
+	expect(server.data.settings).not.toHaveProperty(["other.plugin"]);
+
+	await tablet.change({ [PLUGIN]: { level: 5, token: "tablet-token" } });
+	await phone.run(() => phone.sync.sync());
+	expect(phone.settings.value[PLUGIN]).toEqual({
+		level: 5,
+		apiKey: "phone-key",
+		list: [{ password: "p" }],
+	});
+	expect(phone.settings.value["other.plugin"]).toEqual({ note: "ghp_abcdef" });
+});
+
+it("leaves settings alone that belong to one device", async () => {
+	const [phone, tablet] = await createSyncedDevices({
+		appIcon: "neon",
+		pluginsDisabled: { a: true },
+		appTheme: "system",
+	});
+	await phone.change({ editorTheme: "light" });
+
+	expect(server.data.settings).not.toHaveProperty("appIcon");
+	expect(server.data.settings).not.toHaveProperty("pluginsDisabled");
+	expect(server.data.settings).not.toHaveProperty("editorTheme");
+	expect(tablet.settings.value.appIcon).toBe("default");
+});
+
+it("doesn't replace a theme on other devices because it is missing here", async () => {
+	const [phone, tablet] = await createSyncedDevices({ appTheme: "dark" });
+	await phone.change({ appTheme: "plugin-theme" });
+	await tablet.change({ tabSize: 8 });
+
+	expect(tablet.settings.value.appTheme).toBe("dark");
+	expect(server.data.settings).toMatchObject({
+		appTheme: "plugin-theme",
+		tabSize: 8,
+	});
+});
+
+it("keeps a value whose type this version doesn't support in the account", async () => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 8 });
+	server.data.settings.tabSize = { width: 8 };
+	server.revision++;
+	await tablet.change({ softTab: false });
+
+	expect(tablet.settings.value.tabSize).toBe(8);
+	expect(server.data.settings.tabSize).toEqual({ width: 8 });
+	expect(phone.settings.value.tabSize).toBe(8);
+});
+
+it("gets the settings back when the settings file is lost", async () => {
+	const phone = await createDevice({ settings: { tabSize: 8 } });
+	await phone.enable();
+	const restarted = await phone.restart({ fileContent: "{ broken" });
+	await restarted.run(() => restarted.sync.start());
+	await restarted.settle();
+
+	expect(server.data.settings.tabSize).toBe(8);
+	expect(restarted.file().tabSize).toBe(8);
+});
+
+it("sends changes made while the app was closed or offline", async () => {
+	const phone = await createDevice({ settings: { tabSize: 8 } });
+	await phone.enable();
+	vi.spyOn(console, "error").mockImplementationOnce(() => {});
+	server.refuse = () => {
+		throw new TypeError("Failed to fetch");
+	};
+	await phone.change({ tabSize: 3 });
+	expect(phone.sync.status).toMatchObject({
+		state: "failed",
+		error: "sync failed",
+	});
+
+	server.refuse = null;
+	const restarted = await phone.restart();
+	await restarted.run(() => restarted.sync.start());
+	await restarted.settle();
+	expect(server.data.settings.tabSize).toBe(3);
+});
+
+it("syncs the rest when one setting is too large", async () => {
+	const phone = await createDevice({
+		settings: { tabSize: 8, [PLUGIN]: { cache: "large" } },
+	});
+	server.refuse = (method, body) =>
+		body?.changes.settings.set[PLUGIN] && {
+			status: 413,
+			body: { error: "Too large", key: `settings.${PLUGIN}` },
+		};
+	await phone.enable();
+
+	expect(server.data.settings.tabSize).toBe(8);
+	expect(phone.sync.status).toMatchObject({
+		state: "synced",
+		skipped: [PLUGIN],
+	});
+});
+
+it("turns off when the account's copy is deleted, without uploading it again", async () => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 8 });
+	await phone.run(() => phone.sync.erase());
+	await tablet.change({ tabSize: 3 });
+
+	expect(server.data).toBeNull();
+	expect(phone.sync.status.state).toBe("off");
+	expect(tablet.sync.status.state).toBe("off");
+	expect(tablet.settings.value.tabSize).toBe(3);
+});
+
+it("goes back to an earlier version and keeps settings added since", async () => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 8 });
+	await phone.change({ tabSize: 3, softTab: false });
+	const [version] = await phone.run(() => phone.sync.versions());
+	phone.settings.value.addedLater = 1;
+	await phone.run(() => phone.sync.restore(version.revision));
+	await tablet.run(() => tablet.sync.sync());
+
+	for (const { value } of [phone.settings, tablet.settings])
+		expect(value).toMatchObject({ tabSize: 8, softTab: true, addedLater: 1 });
+});
+
+it("needs a signed-in account with Pro, and never mixes accounts", async () => {
+	const phone = await createDevice({ settings: { tabSize: 8 } });
+	for (const [user, status] of [
+		[null, 401],
+		[{ id: 7, acode_pro: 0 }, 403],
+	]) {
+		account = user;
+		await expect(phone.enable()).rejects.toMatchObject({ status });
+	}
+	expect(server.requests).toEqual([]);
+
+	account = ACCOUNT;
+	await phone.enable();
+	account = { id: 8, acode_pro: 1 };
+	const { length } = server.requests;
+	await phone.change({ tabSize: 3 });
+	expect(phone.sync.status.state).toBe("off");
+	expect(server.requests).toHaveLength(length);
+});
+
+it("sends several changes together, and none when nothing changed", async () => {
+	const phone = await createDevice();
+	await phone.enable();
+	vi.useFakeTimers();
+	server.requests.length = 0;
+	await phone.run(() => phone.settings.update({ tabSize: 4 }, false));
+	await vi.advanceTimersByTimeAsync(6000);
+	await phone.run(() => phone.settings.update({ tabSize: 8 }, false));
+	await vi.advanceTimersByTimeAsync(6000);
+	expect(server.requests).toEqual(["PATCH"]);
+	expect(server.data.settings.tabSize).toBe(8);
+
+	await vi.advanceTimersByTimeAsync(600_000);
+	expect(server.requests).toEqual(["PATCH"]);
+});
+
+async function createSyncedDevices(settings, keyBindings) {
+	const phone = await createDevice({ settings, keyBindings });
+	await phone.enable();
+	const tablet = await createDevice();
+	await tablet.enable();
+	return [phone, tablet];
+}
+
+/** A device with the real settings store and its own copy of the sync client. */
+async function createDevice({
+	settings,
+	keyBindings = {},
+	fileContent = JSON.stringify({ appTheme: "dark", ...settings }),
+	storage = new Map(),
+} = {}) {
+	const files = {
+		settings: fileContent,
+		keyBindings: JSON.stringify(keyBindings),
+	};
+	const store = await loadSettings(createFile(files, "settings"));
+
+	vi.resetModules();
+	vi.doMock("lib/settings", () => ({ default: store }));
+	vi.doMock("lib/config", () => ({
+		default: { API_BASE: "https://acode.app/api" },
+	}));
+	vi.doMock("lib/auth", () => ({
+		default: { getLoggedInUser: async () => account },
+		loginEvents: { addListener: vi.fn() },
+	}));
+	vi.doMock("lib/reloadSettings", () => ({
+		applyChangedSettings: vi.fn(async () => {}),
+	}));
+	vi.doMock("lib/keyBindings", () => ({ default: {} }));
+	vi.doMock("fileSystem", () => ({
+		default: () => createFile(files, "keyBindings"),
+	}));
+	vi.doMock("cm/themes", () => ({ getThemeById: () => ({}) }));
+	vi.doMock("theme/list", () => ({
+		default: { get: (id) => ["dark", "system"].includes(id) },
+	}));
+	vi.doMock("components/toast", () => ({ default: vi.fn() }));
+	vi.stubGlobal("sdcard", { watchFile: vi.fn() });
+	const { default: sync } = await import("lib/settingsSync");
+
+	const device = {
+		sync,
+		settings: store,
+		file: () => JSON.parse(files.settings),
+		keyBindings: () => JSON.parse(files.keyBindings),
+		writeKeyBindings(bindings) {
+			files.keyBindings = JSON.stringify(bindings);
+		},
+		async run(task) {
+			vi.stubGlobal("localStorage", {
+				getItem: (key) => storage.get(key) ?? null,
+				setItem: (key, value) => storage.set(key, value),
+				removeItem: (key) => storage.delete(key),
+			});
+			return task();
+		},
+		settle: () => device.run(() => sync.sync(false)),
+		async enable(choose = vi.fn()) {
+			await device.run(() => sync.enable(choose));
+			await device.settle();
+		},
+		async change(settings) {
+			await device.run(() => store.update(settings, false));
+			await device.settle();
+		},
+		restart: (options) =>
+			createDevice({
+				fileContent: files.settings,
+				keyBindings: device.keyBindings(),
+				storage,
+				...options,
+			}),
+	};
+	devices.push(device);
+	return device;
+}
+
+function createFile(files, name) {
+	return {
+		exists: async () => true,
+		readFile: async (format) =>
+			format === "json" ? JSON.parse(files[name]) : files[name],
+		writeFile: async (content) => {
+			files[name] = content;
+		},
+	};
+}
