@@ -3,9 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const createIconImage = vi.hoisted(() => vi.fn());
 const measureGlyph = vi.hoisted(() => vi.fn());
+const forgetMeasurements = vi.hoisted(() => vi.fn());
 
 vi.mock("utils/iconMask", () => ({ default: createIconImage }));
-vi.mock("sidebarApps/glyphFit", () => ({ default: measureGlyph }));
+vi.mock("sidebarApps/glyphFit", () => ({
+	default: measureGlyph,
+	forgetMeasurements,
+}));
 vi.mock("utils/helpers", () => ({
 	default: {
 		debounce(callback, delay) {
@@ -146,6 +150,22 @@ describe("sidebar icon normalizer", () => {
 			timeout: 60,
 			interval: 5,
 		});
+	});
+
+	it("measures glyphs afresh once a font has loaded", async () => {
+		const fonts = new EventTarget();
+		Object.defineProperty(document, "fonts", {
+			configurable: true,
+			value: fonts,
+		});
+		beforeStyle = glyphStyle("\ue900");
+		normalizer.watch(addIcon(""));
+		await vi.waitFor(() => expect(measureGlyph).toHaveBeenCalledTimes(1));
+
+		fonts.dispatchEvent(new Event("loadingdone"));
+		expect(forgetMeasurements).toHaveBeenCalledTimes(1);
+		await vi.waitFor(() => expect(measureGlyph).toHaveBeenCalledTimes(2));
+		delete document.fonts;
 	});
 
 	it("doesn't wake itself up after sizing a glyph", async () => {

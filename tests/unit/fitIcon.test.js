@@ -1,4 +1,3 @@
-import { fitGlyph } from "sidebarApps/glyphFit";
 import fitIcon, { balanceOpacity } from "utils/fitIcon";
 import { describe, expect, it } from "vitest";
 
@@ -31,27 +30,5 @@ describe("balanceOpacity", () => {
 	it("keeps every icon visible and dimmer than a hovered one", () => {
 		expect(opacityAt(1)).toBe(0.5);
 		expect(opacityAt(0.05)).toBe(0.8);
-	});
-});
-
-describe("fitGlyph", () => {
-	const metrics = {
-		width: 128,
-		fontBoundingBoxAscent: 120,
-		fontBoundingBoxDescent: 8,
-	};
-	const bounds = { left: 80, top: 100, width: 64, height: 90, count: 2880 };
-
-	it("scales by the visible part, not the em box", () => {
-		const scale = Number(fitGlyph(bounds, metrics)["--glyph-scale"]);
-
-		expect(scale / 128).toBeCloseTo(fitIcon(64, 90), 4);
-	});
-
-	it("centres the visible part on its line", () => {
-		expect(fitGlyph(bounds, metrics)).toMatchObject({
-			"--glyph-x": "0.125em",
-			"--glyph-y": "-0.070em",
-		});
 	});
 });

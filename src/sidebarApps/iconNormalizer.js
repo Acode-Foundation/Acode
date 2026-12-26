@@ -1,6 +1,6 @@
 import helpers from "utils/helpers";
 import createIconImage from "utils/iconMask";
-import measureGlyph from "./glyphFit";
+import measureGlyph, { forgetMeasurements } from "./glyphFit";
 import { readCache, writeCache } from "./iconCache";
 import readIconSource from "./iconSource";
 
@@ -98,7 +98,7 @@ async function normalize(icon) {
 }
 
 /**
- * Always measures again, because the glyph's font may have loaded since.
+ * Always asks for the measurement, because the glyph's font may have loaded since.
  * @param {HTMLElement} icon
  * @param {import("./iconSource").GlyphSource} source
  */
@@ -229,7 +229,7 @@ function observeStyleChanges() {
 		childList: true,
 	});
 	document.addEventListener("load", onResourceLoad, true);
-	document.fonts?.addEventListener("loadingdone", rescan);
+	document.fonts?.addEventListener("loadingdone", onFontsLoad);
 }
 
 /**
@@ -240,6 +240,11 @@ function onBodyChange() {
 	for (const icon of icons) {
 		if (icon.isConnected && !icon.dataset.iconPaint) normalize(icon);
 	}
+	rescan();
+}
+
+function onFontsLoad() {
+	forgetMeasurements();
 	rescan();
 }
 
