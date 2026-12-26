@@ -91,6 +91,7 @@ import Color from "utils/color";
 import encodings, { decode, encode } from "utils/encodings";
 import helpers from "utils/helpers";
 import KeyboardEvent from "utils/keyboardEvent";
+import toCssUrl from "utils/toCssUrl";
 import Url from "utils/Url";
 import config from "./config";
 import quickToolsAdapters from "./quickToolsAdapter";
@@ -953,12 +954,13 @@ class Acode {
 	 * @param {string} className - The class name for the icon (used as .icon.className)
 	 * @param {string} src - URL or data URI of the icon image
 	 * @param {object} [options] - Optional settings
-	 * @param {boolean} [options.monochrome=false] - If true, icon will use currentColor and adapt to theme
+	 * @param {boolean} [options.monochrome] - If true, icon will use currentColor and adapt to theme.
+	 * If false, the sidebar also keeps the original image instead of turning it into a theme-coloured mask.
 	 */
 	addIcon(className, src, options = {}) {
 		let style = document.head.get(`style[icon="${className}"]`);
 		if (!style) {
-			const url = `url("${String(src).replace(/["\\\n]/g, "\\$&")}")`;
+			const url = toCssUrl(src);
 			let css;
 			if (options.monochrome) {
 				// Monochrome icons: use mask-image (on ::before) for currentColor/theme support
@@ -977,6 +979,7 @@ class Acode {
 				// Default: preserve original icon colors
 				css = `.icon.${className}{
 					background: ${url} no-repeat center / 24px;
+					${options.monochrome === false ? "--sidebar-icon: original;" : ""}
 				}`;
 			}
 			style = <style icon={className}>{css}</style>;

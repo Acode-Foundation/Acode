@@ -11,16 +11,15 @@ const LOAD_TIMEOUT = 10000;
  * @param {object} [options]
  * @param {boolean} [options.alphaOnly] the image is already a mask: keep its
  * shape and ignore its colours
- * @returns {Promise<string | null>} data URL, or null if the image can't be read
+ * @returns {Promise<string | null>} data URL, an empty string if the image has
+ * no usable monochrome shape, or null if it can't be read
  */
 export default async function createIconMask(src, options = {}) {
 	const imageData = (await readPixels(src)) || (await readPixelsViaBlob(src));
 	if (!imageData) return null;
 
 	const mask = extractMaskAlpha(imageData, options);
-	if (!mask) return null;
-
-	return renderMask(mask);
+	return mask ? renderMask(mask) : "";
 }
 
 /**
@@ -101,7 +100,7 @@ function drawToImageData(image) {
 }
 
 /**
- * @param {{alpha: Uint8ClampedArray, width: number, bounds: import("./extractMaskAlpha").Bounds}} mask
+ * @param {{alpha: Uint8ClampedArray, width: number, bounds: import("./pixels").Bounds}} mask
  * @returns {string}
  */
 function renderMask({ alpha, width, bounds }) {

@@ -82,8 +82,9 @@ body.no-animation {
         display: none;
       }
 
-      // Plugin icons reduced to a theme-coloured mask by sidebarApps/iconNormalizer
-      .icon.mono-icon {
+      // Plugin icons repainted by sidebarApps/iconNormalizer. A plugin keeps its own
+      // image with `--sidebar-icon: original`
+      .icon[data-icon-paint="mask"] {
         background-image: none !important;
         -webkit-mask: none !important;
         mask: none !important;
@@ -106,7 +107,7 @@ body.no-animation {
         }
       }
 
-      .icon.mono-icon-fallback {
+      .icon[data-icon-paint="greyscale"] {
         filter: grayscale(1);
         background-position: center !important;
         background-repeat: no-repeat !important;
