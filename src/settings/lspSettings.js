@@ -125,6 +125,7 @@ async function promptInstaller(binaryCommand) {
 				),
 				"",
 				"text",
+				{ required: true },
 			);
 			if (packagesInput === null) return null;
 			const packages = normalizePackages(packagesInput);
@@ -143,6 +144,7 @@ async function promptInstaller(binaryCommand) {
 				strings["lsp-install-command"],
 				"",
 				"textarea",
+				{ required: true },
 			);
 			if (installCommand === null) return null;
 			const updateCommand = await prompt(
@@ -298,6 +300,7 @@ export default function lspSettings() {
 		if (key === "add_custom_server") {
 			try {
 				const idInput = await prompt(strings["lsp-server-id"], "", "text", {
+					required: true,
 					placeholder: "my-python-server",
 				});
 				if (idInput === null) return;
@@ -319,7 +322,7 @@ export default function lspSettings() {
 					strings["lsp-language-ids"],
 					"",
 					"text",
-					{ placeholder: "python" },
+					{ required: true, placeholder: "python" },
 				);
 				if (languageInput === null) return;
 				const languages = normalizeLanguages(languageInput);
@@ -364,7 +367,7 @@ export default function lspSettings() {
 						strings["lsp-binary-command"],
 						"",
 						"text",
-						{ placeholder: "pylsp" },
+						{ required: true, placeholder: "pylsp" },
 					);
 					if (binaryCommand === null) return;
 					if (!String(binaryCommand).trim()) {

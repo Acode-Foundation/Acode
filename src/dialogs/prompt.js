@@ -60,7 +60,7 @@ export default function prompt(
 		const okBtn = tag("button", {
 			type: "submit",
 			textContent: strings.ok,
-			disabled: !defaultValue,
+			disabled: !defaultValue && (options.required || !isValid(input.value)),
 		});
 		const cancelBtn = tag("button", {
 			textContent: strings.cancel,
@@ -102,18 +102,7 @@ export default function prompt(
 		}
 
 		input.oninput = function () {
-			const { match, test } = options;
-			let isValid = true;
-
-			if (match) {
-				isValid = match.test(input.value);
-			}
-
-			if (test) {
-				isValid = test(input.value);
-			}
-
-			if (!isValid) {
+			if (!isValid(input.value)) {
 				okBtn.disabled = true;
 				errorMessage.textContent = strings["invalid value"];
 			} else {
@@ -149,6 +138,25 @@ export default function prompt(
 			}
 		}
 		if (inputType === "textarea") autosize(input);
+
+		function isValid(value) {
+			const { match, test } = options;
+			let valid = true;
+
+			if (match) {
+				valid = match.test(value);
+			}
+
+			if (test) {
+				try {
+					valid = test(value);
+				} catch {
+					valid = false;
+				}
+			}
+
+			return valid;
+		}
 
 		function submit(event) {
 			event.preventDefault();
