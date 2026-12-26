@@ -57,6 +57,7 @@ const $indexStatus = Reactive("");
 const FILE_LIST_WAIT_TIMEOUT = 250;
 const FILE_LIST_MAX_WAIT = 5000;
 const ROW_SPLICE_CHUNK_SIZE = 10000;
+const RESULT_LINES_AHEAD = 2000;
 let pendingDiscoveryVersion = null;
 const SEARCH_WORKER_COUNT = 1;
 
@@ -132,8 +133,9 @@ let replacing = false;
 let newFiles = 0;
 let searching = false;
 let searchVersion = 0;
-let pendingResultText = "";
+let pendingResultTexts = [];
 let pendingResultFlush = 0;
+let hasOutdatedHeaders = false;
 let nativeResultQueue = [];
 let nativeResultCursor = 0;
 let nativeResultFrame = 0;
@@ -182,6 +184,7 @@ function createResultView($el) {
 		getWords: () => words,
 		getFileInfo: (line) => fileNames[results[line]?.file],
 		getRegex: () => currentSearchRegex,
+		onViewportChange: schedulePendingResultText,
 	});
 	searchResult.view.scrollDOM?.addEventListener(
 		"scroll",
@@ -442,6 +445,8 @@ function appendSearchResult(data) {
 		if (filesSearched.length === 1) searchResult.setValue("");
 		resultOverview.filesCount += 1;
 		fileNames.push({ name: file.name, path: file.path, count: 0 });
+	} else {
+		hasOutdatedHeaders = true;
 	}
 	fileNames[index].count += matches.length;
 	resultOverview.matchesCount += matches.length;
@@ -456,7 +461,7 @@ function appendSearchResult(data) {
 	);
 	results.push(...rows);
 	const text = formatSearchResultText(file, displayRows, limited, continuation);
-	appendSearchResultText(`${hasResults ? "\n" : ""}${text}`);
+	appendSearchResultText(`${hasResults ? "\n" : ""}${text}`, rows.length);
 }
 
 function enqueueNativeSearchResults(batch, version) {
@@ -480,14 +485,11 @@ function drainNativeSearchResults(version) {
 	}
 
 	const start = performance.now();
-	let processed = 0;
 	while (
 		nativeResultCursor < nativeResultQueue.length &&
-		processed < 4 &&
 		performance.now() - start < 8
 	) {
 		appendSearchResult(nativeResultQueue[nativeResultCursor++]);
-		processed += 1;
 	}
 
 	if (nativeResultCursor < nativeResultQueue.length) {
@@ -887,38 +889,69 @@ function markIndexDirty(urls) {
 	fileIndex.markDirty(urls).catch(() => {});
 }
 
-function appendSearchResultText(text) {
-	pendingResultText += text;
-	if (pendingResultFlush) return;
+function appendSearchResultText(text, lineCount) {
+	pendingResultTexts.push({ text, lineCount });
+	schedulePendingResultText();
+}
+
+/**
+ * Keep only a limited number of rows ready below the visible ones. CodeMirror
+ * scales positions in very tall documents, so growing one on every frame makes
+ * the list drift while the user reads it.
+ */
+function schedulePendingResultText() {
+	if (pendingResultFlush || !pendingResultTexts.length) return;
+	if (
+		!hasOutdatedHeaders &&
+		searchResult.linesBelowViewport >= RESULT_LINES_AHEAD
+	) {
+		return;
+	}
 
 	const schedule =
 		window.requestAnimationFrame || ((callback) => setTimeout(callback, 16));
 	pendingResultFlush = schedule(() => {
-		searchResult.insert(pendingResultText);
-		pendingResultText = "";
 		pendingResultFlush = 0;
+		insertPendingResultText(
+			RESULT_LINES_AHEAD - searchResult.linesBelowViewport,
+		);
+		// Inserting rows updates their headers, so only held rows leave a
+		// visible header with an old count.
+		if (hasOutdatedHeaders && pendingResultTexts.length) {
+			searchResult.refreshHeaders();
+		}
+		hasOutdatedHeaders = false;
+		schedulePendingResultText();
 	});
 }
 
-function clearPendingResultText() {
-	if (!pendingResultFlush) return;
+function insertPendingResultText(maxLines) {
+	let lines = 0;
+	let count = 0;
+	while (count < pendingResultTexts.length && lines < maxLines) {
+		lines += pendingResultTexts[count++].lineCount;
+	}
+	const inserted = pendingResultTexts.splice(0, count);
+	searchResult.insert(inserted.map(({ text }) => text).join(""));
+}
 
-	const cancel = window.cancelAnimationFrame || clearTimeout;
-	cancel(pendingResultFlush);
-	pendingResultText = "";
-	pendingResultFlush = 0;
+function clearPendingResultText() {
+	cancelPendingResultFlush();
+	pendingResultTexts = [];
+	hasOutdatedHeaders = false;
 }
 
 function flushPendingResultText() {
+	cancelPendingResultFlush();
+	insertPendingResultText(Number.POSITIVE_INFINITY);
+}
+
+function cancelPendingResultFlush() {
 	if (!pendingResultFlush) return;
 
 	const cancel = window.cancelAnimationFrame || clearTimeout;
 	cancel(pendingResultFlush);
 	pendingResultFlush = 0;
-	if (pendingResultText) {
-		searchResult.insert(pendingResultText);
-		pendingResultText = "";
-	}
 }
 
 const TIMEOUT = Symbol("timeout");

@@ -36,6 +36,7 @@ export default async function findFile() {
 		hintsModification = hints;
 		const list = [];
 		const seen = new Set();
+		const recentFiles = new Set(recents.files);
 
 		editorManager.files.forEach((file) => {
 			const { uri, name } = file;
@@ -47,14 +48,14 @@ export default async function findFile() {
 			}
 
 			if (uri) seen.add(uri);
-			list.push(hintItem(name, location, uri));
+			list.push(hintItem({ name, path: location, url: uri }, recentFiles));
 		});
 
 		files().forEach((file) => {
 			if (seen.has(file.url)) return;
 			if (!matchesQuery(query, file.name, file.path)) return;
 			seen.add(file.url);
-			list.push(hintItem(file));
+			list.push(hintItem(file, recentFiles));
 		});
 
 		const nativeRoots = addedFolder
@@ -71,7 +72,7 @@ export default async function findFile() {
 				entries.forEach((file) => {
 					if (seen.has(file.url)) return;
 					seen.add(file.url);
-					list.push(hintItem(file));
+					list.push(hintItem(file, recentFiles));
 				});
 			} catch (error) {
 				console.warn("Unable to query native file index:", error);
@@ -98,16 +99,12 @@ function matchesQuery(query, ...values) {
 
 /**
  * Generates hint item for inputhints
- * @param {string|{name: string, path: string, url: string}} name Hint text
- * @param {string} path Hint subtext
- * @param {string} url Hint value
+ * @param {{name: string, path: string, url: string}} file
+ * @param {Set<string>} [recentFiles]
  * @returns {{text: string, value: string}}
  */
-function hintItem(name, path, url) {
-	if (typeof name === "object") {
-		({ name, path, url } = name);
-	}
-	const recent = recents.files.find((file) => file === url);
+function hintItem({ name, path, url }, recentFiles = new Set(recents.files)) {
+	const recent = url && recentFiles.has(url);
 	let subText = (path || url) ?? strings["new file"];
 	if (subText.length > 50) {
 		subText = `...${subText.slice(-50)}`;
@@ -121,10 +118,10 @@ function hintItem(name, path, url) {
 	};
 }
 
-function onAddFile({ name, url, path: visiblePath }) {
-	hintsModification?.add(hintItem(name, visiblePath, url));
+function onAddFile(file) {
+	hintsModification?.add(hintItem(file));
 }
 
-function onRemoveFile({ name, url, path: visiblePath }) {
-	hintsModification?.remove(hintItem(name, visiblePath, url));
+function onRemoveFile(file) {
+	hintsModification?.remove(hintItem(file));
 }
