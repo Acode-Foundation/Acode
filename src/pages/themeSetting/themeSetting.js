@@ -13,9 +13,9 @@ import alert from "dialogs/alert";
 import Ref from "html-tag-js/ref";
 import actionStack from "lib/actionStack";
 import config from "lib/config";
-import removeAds from "lib/removeAds";
 import appSettings from "lib/settings";
 import CustomTheme from "pages/customTheme";
+import openProPage from "pages/pro";
 import { updateActiveTerminals } from "settings/terminalSettings";
 import ThemeBuilder from "theme/builder";
 import themes from "theme/list";
@@ -316,12 +316,8 @@ export default function () {
 		if (!DOES_SUPPORT_THEME) return;
 
 		if (buy) {
-			try {
-				await removeAds();
-				renderAppThemes();
-			} catch (e) {
-				return;
-			}
+			if (!(await openProPage({ theme, source: "theme" }))) return;
+			renderAppThemes();
 		}
 
 		if (theme.id === "custom") {

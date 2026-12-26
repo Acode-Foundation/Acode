@@ -1,3 +1,4 @@
+import StoreKit
 import StoreKitTest
 import WebKit
 import XCTest
@@ -35,6 +36,12 @@ final class IapPurchaseUITests: BridgeTestCase {
             if(!row||row.hidden)throw Error('Remove ads not available before purchase');
             try {
                 row.click();
+                for(let n=0;n<100&&!document.querySelector('#pro-page .pro-buy');n++)
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                const buy=document.querySelector('#pro-page .pro-buy');
+                if(!buy)throw Error('Pro page did not open');
+                if(document.querySelector('#__loader:not(.hide)'))throw Error('Checkout started before the buy button was pressed');
+                buy.click();
                 await Promise.resolve();
                 const loading=!!document.querySelector('#__loader:not(.hide)');
                 for(let n=0;n<200;n++) {
@@ -74,16 +81,22 @@ final class IapPurchaseUITests: BridgeTestCase {
             if(!row||row.hidden)throw Error('Stale cache blocked purchasing after history reset');
             try {
                 row.click();
+                for(let n=0;n<100&&!document.querySelector('#pro-page .pro-buy');n++)
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                const buy=document.querySelector('#pro-page .pro-buy');
+                if(!buy)throw Error('Pro page did not open');
+                if(document.querySelector('#__loader:not(.hide)'))throw Error('Checkout started before the buy button was pressed');
+                buy.click();
                 await Promise.resolve();
                 for(let n=0;n<200;n++) {
-                    if(!document.querySelector('#__loader:not(.hide)')) {
-                        return !acode.require('config').HAS_PRO&&row.isConnected&&
+                    if(!buy.disabled&&!document.querySelector('#__loader:not(.hide)')) {
+                        return !acode.require('config').HAS_PRO&&buy.isConnected&&
                             !document.querySelector('.prompt.alert:not(#__loader):not(.hide)');
                     }
                     await new Promise(resolve=>setTimeout(resolve,50));
                 }
                 return false;
-            } finally {page.hide();}
+            } finally {document.querySelector('#pro-page')?.closest('wc-page').hide();page.hide();}
             """, arguments: [:], in: nil, contentWorld: .page) as? Bool
         XCTAssertEqual(cancelled, true)
         XCTAssertFalse(session.allTransactions().contains { $0.state == .purchased || $0.state == .restored })
@@ -95,13 +108,26 @@ final class IapPurchaseUITests: BridgeTestCase {
 
     func testVerificationFailureCannotRestoreStalePro() async throws {
         let webView = try await editorWebView()
-        _ = try await session.buyProduct(identifier: "acode_pro_new")
+        // StoreKit keeps the verification result a transaction was delivered with, so the error must be set before buying.
         try await session.setSimulatedError(.verification(.invalidSignature), forAPI: StoreKitVerificationAPI())
+        _ = try await session.buyProduct(identifier: "acode_pro_new")
+        try await waitForUnverifiedEntitlement("acode_pro_new")
         _ = try await webView.evaluateJavaScript("localStorage.setItem('acode_pro','true')")
         defer { webView.evaluateJavaScript("localStorage.removeItem('acode_pro')") }
         try await reloadOffline(webView)
         let restored = try await webView.evaluateJavaScript("acode.require('config').HAS_PRO") as? Bool
         XCTAssertEqual(restored, false)
+    }
+
+    private func waitForUnverifiedEntitlement(_ productID: String) async throws {
+        for _ in 0..<100 {
+            for await result in Transaction.currentEntitlements where result.unsafePayloadValue.productID == productID {
+                guard case .unverified = result else { return XCTFail("Expected invalid StoreKit signature") }
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Purchase never became an entitlement")
     }
 
     private func reloadOffline(_ webView: WKWebView) async throws {

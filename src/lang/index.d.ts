@@ -923,6 +923,7 @@ declare type LangStrings = {
 	"error-not-found": string;
 	"error-no-space": string;
 	"error-network": string;
+	"error-local-network": string;
 	"files saved count": string;
 	"files not saved count": string;
 	"use native index": string;
@@ -947,6 +948,14 @@ declare type LangStrings = {
 	"settings-info-app-cursor-controller-haptics": string;
 	"show welcome on startup": string;
 	"settings applied": string;
+	"settings-info-main-pro": string;
+	"pro get": string;
+	"pro one time": string;
+	"pro price unknown": string;
+	"pro theme included": string;
+	"pro benefit themes": string;
+	"pro benefit icon": string;
+	"pro benefit open source": string;
 };
 
 declare var strings: LangStrings;

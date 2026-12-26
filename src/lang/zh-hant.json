@@ -944,5 +944,13 @@
 	"settings-info-app-cursor-controller": "在快捷工具欄的兩列工具之間顯示一個指點桿式控制鈕。拖曳它即可用手指精確移動插入點；先按住不動即可選取文字。",
 	"settings-info-app-cursor-controller-haptics": "游標控制器每次移動插入點時，都會有輕微震動。此功能也遵循「點按時震動」和系統觸控回饋設定。",
 	"show welcome on startup": "啟動時顯示歡迎頁面",
-	"settings applied": "Settings applied"
+	"settings applied": "Settings applied",
+	"settings-info-main-pro": "Unlock more app themes and the Pro app icon.",
+	"pro get": "Get Acode Pro",
+	"pro one time": "One-time payment. No subscription.",
+	"pro price unknown": "You will see the price before you pay.",
+	"pro theme included": "{theme} is included in Acode Pro.",
+	"pro benefit themes": "{count} more app themes, plus your own custom theme",
+	"pro benefit icon": "The Acode Pro app icon, and all other icons without ads",
+	"pro benefit open source": "Support the open source Acode project"
 }

@@ -39,10 +39,7 @@ vi.mock("lib/openFolder", () => ({
 	addedFolder: [],
 }));
 vi.mock("lib/settings", () => ({ default: runtime.settings }));
-vi.mock("lib/startAd", () => ({
-	BANNER_SUPPRESSION_REASON: {},
-	setBannerSuppressed: vi.fn(),
-}));
+vi.mock("lib/removeAds", () => ({ enablePro: vi.fn() }));
 vi.mock("utils/helpers", () => ({
 	default: { error: vi.fn(), errorMessage: vi.fn() },
 }));
