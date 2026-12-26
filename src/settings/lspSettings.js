@@ -297,7 +297,9 @@ export default function lspSettings() {
 
 		if (key === "add_custom_server") {
 			try {
-				const idInput = await prompt(strings["lsp-server-id"], "", "text");
+				const idInput = await prompt(strings["lsp-server-id"], "", "text", {
+					placeholder: "my-python-server",
+				});
 				if (idInput === null) return;
 
 				const serverId = normalizeServerId(idInput);
@@ -317,6 +319,7 @@ export default function lspSettings() {
 					strings["lsp-language-ids"],
 					"",
 					"text",
+					{ placeholder: "python" },
 				);
 				if (languageInput === null) return;
 				const languages = normalizeLanguages(languageInput);
@@ -361,6 +364,7 @@ export default function lspSettings() {
 						strings["lsp-binary-command"],
 						"",
 						"text",
+						{ placeholder: "pylsp" },
 					);
 					if (binaryCommand === null) return;
 					if (!String(binaryCommand).trim()) {
