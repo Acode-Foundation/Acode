@@ -7,6 +7,7 @@ import {
 } from "@codemirror/view";
 import appSettings from "lib/settings";
 import helpers from "utils/helpers";
+import renderAhead from "./renderAhead";
 
 const NO_GROUPS = { decos: Decoration.none, lastHeader: 0, files: new Map() };
 
@@ -444,6 +445,7 @@ export function createSearchResultView(
 	});
 
 	view = new EditorView({ state, parent: container });
+	renderAhead(view);
 
 	return {
 		setValue(text) {
