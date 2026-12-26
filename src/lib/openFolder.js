@@ -1151,7 +1151,7 @@ function clearClipboard() {
  * @param {string} rootUrl
  * @returns {string}
  */
-function getRelativePath(url, rootUrl) {
+export function getRelativePath(url, rootUrl) {
 	// Try using Url.pathname for protocol-based URLs
 	const rootPath = Url.pathname(rootUrl);
 	const targetPath = Url.pathname(url);

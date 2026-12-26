@@ -17,7 +17,7 @@ import $_console from "views/console.hbs";
 import $_markdown from "views/markdown.hbs";
 import config from "./config";
 import EditorFile from "./editorFile";
-import openFolder from "./openFolder";
+import openFolder, { getRelativePath } from "./openFolder";
 import appSettings from "./settings";
 
 /**@type {Server} */
@@ -111,7 +111,7 @@ async function run(
 		return;
 	}
 
-	if (!runFile && filename !== "index.html" && pathName) {
+	if (!runFile && pathName) {
 		const folder = openFolder.find(activeFile.uri);
 
 		if (folder) {
@@ -119,12 +119,18 @@ async function run(
 			const fs = fsOperation(Url.join(url, "index.html"));
 
 			try {
-				if (await fs.exists()) {
+				if (filename !== "index.html" && (await fs.exists())) {
 					filename = "index.html";
 					extension = "html";
 					pathName = url;
 					start();
 					return;
+				}
+
+				const relativePath = getRelativePath(activeFile.uri, url);
+				if (Url.join(url, relativePath) === activeFile.uri) {
+					filename = relativePath;
+					pathName = url;
 				}
 
 				next();
@@ -579,7 +585,8 @@ async function run(
 	 */
 	function openBrowser() {
 		console.count("openBrowser");
-		const src = `http://127.0.0.1:${port}/${filename}`;
+		const path = filename.split("/").map(encodeURIComponent).join("/");
+		const src = `http://127.0.0.1:${port}/${path}`;
 		if (target === "browser") {
 			system.openInBrowser(src);
 			return;
