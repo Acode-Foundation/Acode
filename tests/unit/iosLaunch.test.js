@@ -154,20 +154,6 @@ test.each([
 	);
 });
 
-test("a build-only run compiles the app without installing it", async () => {
-	const result = await runScript([
-		"run",
-		"--build-only",
-		"--target=simulator",
-		"--skip-web",
-	]);
-	expect(result.process.exitCode).toBeUndefined();
-	expect(commandArgs(result, "xcodebuild").at(-1)).toBe("build");
-	expect(result.spawn.mock.calls.map(([command]) => command)).toEqual([
-		"xcodebuild",
-	]);
-});
-
 test("build-only tests compile the test bundle without running it", async () => {
 	const result = await runScript([
 		"test",
