@@ -23,6 +23,12 @@ on:
       - '.github/workflows/native-tests.yml'
   schedule:
     - cron: "0 5 * * *"
+  workflow_call:
+    inputs:
+      android_only:
+        description: Run the Android suites and skip iOS
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       alpine_node_tests:
@@ -38,7 +44,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A push to main must not cancel the daily run or another commit's result.
+  group: ${{ github.workflow }}-native-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -85,7 +92,7 @@ jobs:
   android:
     name: Android (${{ matrix.variant }}, ${{ matrix.distribution }})
     needs: changes
-    if: needs.changes.outputs.android == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: needs.changes.outputs.android == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.android_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -122,19 +129,25 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Install Android SDK packages
-        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+        run: |
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' && exit 0
+            sleep 10
+          done
+          exit 1
       - name: Select package
         run: npm pkg set androidPackageId=${{ matrix.package }}
       - name: Native unit tests
+        env:
+          GRADLE_OPTS: -Dorg.gradle.internal.repository.max.retries=5 -Dorg.gradle.internal.repository.initial.backoff=1000
         run: npm run test:android -- ${{ matrix.distribution }}
 
-  ios:
-    name: iOS
+  ios-build:
+    name: iOS build
     needs: changes
-    if: needs.changes.outputs.ios == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: (needs.changes.outputs.ios == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.android_only
     runs-on: macos-15
-    # A normal run takes about 30 minutes; slow simulator boots add 10 more.
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -149,42 +162,81 @@ jobs:
         run: brew install meson ninja llvm lld
       - name: Prepare local iOS configuration
         run: cp platforms/ios/Config.xcconfig.example platforms/ios/Config.xcconfig
-      - name: Select iPhone and iPad simulators with working StoreKit and icon testing
-        id: simulator
+      - name: Build the app and its tests
         run: |
-          node <<'JS'
-          const { execFileSync } = require('node:child_process');
-          const { appendFileSync } = require('node:fs');
-          const { devices } = JSON.parse(execFileSync('xcrun', ['simctl', 'list', 'devices', 'available', '--json']));
-          // 26.2 simulators fail alternate icon changes; 26.3–26.5 fails SKTestSession:
-          // https://developer.apple.com/forums/thread/826971
-          const runtime = 'com.apple.CoreSimulator.SimRuntime.iOS-18-6';
-          const supported = devices[runtime] || [];
-          for (const [type, output] of [['iPhone-16-Pro', 'id'], ['iPad-Air-11-inch-M3', 'ipad']]) {
-            const identifier = `com.apple.CoreSimulator.SimDeviceType.${type}`;
-            const device = supported.find(device => device.isAvailable && device.deviceTypeIdentifier === identifier);
-            if (!device) throw new Error(`Missing iOS 18.6 ${type} simulator for integration tests`);
-            console.log(`Using ${type} on iOS 18.6: ${device.udid}`);
-            appendFileSync(process.env.GITHUB_OUTPUT, `${output}=${device.udid}\n`);
-          }
-          JS
-      - name: Build and run simulator tests with SSH and FTP fixtures
+          simulator="$(node dev/ios/selectSimulator.js iPhone-16-Pro)"
+          npm run test:ios -- --build-only --target="$simulator"
+      # A tar keeps the symlinks and executable bits that artifacts drop.
+      - name: Pack built tests
+        run: tar -czf ios-tests.tar.gz -C .ios-build/Build/Products --exclude '*.swiftmodule' --exclude '*.o' .
+      - name: Upload built tests
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-tests
+          path: ios-tests.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+  ios:
+    name: iOS (${{ matrix.name }})
+    needs: ios-build
+    runs-on: macos-15
+    # Slow simulator boots can add 10 minutes.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iPhone 1
+            model: iPhone-16-Pro
+            shard: first
+          - name: iPhone 2
+            model: iPhone-16-Pro
+            shard: rest
+          - name: iPad
+            model: iPad-Air-11-inch-M3
+            shard: ipad
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download built tests
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-tests
+      - name: Unpack built tests
+        run: |
+          mkdir -p .ios-build/Build/Products
+          tar -xzf ios-tests.tar.gz -C .ios-build/Build/Products
+      - name: Run simulator tests with SSH and FTP fixtures
         env:
+          MODEL: ${{ matrix.model }}
+          SHARD: ${{ matrix.shard }}
           RUN_ALPINE_NODE_TESTS: ${{ inputs.alpine_node_tests || false }}
           RUN_SPONSOR_PRIVACY_TESTS: ${{ inputs.sponsor_privacy_tests || false }}
         run: |
+          simulator="$(node dev/ios/selectSimulator.js "$MODEL")"
           python3 -m venv .ios-build/ssh-fixture-venv
-          .ios-build/ssh-fixture-venv/bin/pip install -r tests/fixtures/ssh/requirements.txt
+          .ios-build/ssh-fixture-venv/bin/pip install --retries 5 -r tests/fixtures/ssh/requirements.txt
+          filters=()
+          only() { for test in "$@"; do filters+=("-only-testing:runnerTests/$test"); done; }
+          skip() { for test in "$@"; do filters+=("-skip-testing:$test"); done; }
+          # About half of the iPhone run. New test classes land in "rest" automatically.
+          first=(AdsBridgeTests AppBridgeTests ArchiveTests BrowserBridgeTests DocumentsPickerTests FileContentsTests PlatformUITests PreviewBrowserTests PreviewServerTests ShareTests TerminalRestoreTests)
+          case "$SHARD" in
+            first) only "${first[@]}" ;;
+            rest) skip "${first[@]/#/runnerTests/}" ;;
+            ipad) only AppBridgeTests SystemUITests KeyboardLayoutTests PlatformUITests HapticControlsTests DocumentsPickerTests ShareTests PreviewBrowserTests FilesBrowserTests BrowserBridgeTests ;;
+          esac
           # Temporarily exclude Alpine process exits on hosted runners (run 41789669396).
           # Local runs retain these tests; InAppRunnerTests and WebTerminalTests also start Alpine.
-          skips=()
           for test in AlpineInteractionTests AlpineLspTests AlpineNodeTests AlpinePackageTests AlpineSignalTests AlpineSimdTests AlpineTerminalServerTests AlpineTerminalTests InAppRunnerTests WebTerminalTests; do
             if [[ "$test" == AlpineNodeTests && "$RUN_ALPINE_NODE_TESTS" == true ]]; then continue; fi
-            skips+=("-skip-testing:runnerTests/$test")
+            skip "runnerTests/$test"
           done
           # StoreKit test sessions and these web UI interactions fail on every hosted run
           # (runs 46049120518, 46051042317); run them locally until that is resolved.
-          for test in \
+          skip \
             runnerTests/IapBridgeTests/testCancellationKeepsListenerAndPendingApprovalDeliversOnlyOnce \
             runnerTests/IapBridgeTests/testProductsPurchaseAcknowledgementRestoreAndRevocation \
             runnerTests/IapBridgeTests/testUnfinishedPurchasesSurviveReloadAndConsumablesCanBeBoughtAgain \
@@ -192,25 +244,16 @@ jobs:
             runnerTests/IapPurchaseUITests/testCancelledPurchaseAfterHistoryResetCannotRestoreStaleProWhenOffline \
             runnerTests/IapPurchaseUITests/testSettingsPurchaseUnlocksProAndShowsFeedbackWithoutReload \
             runnerUITests/AppIconUITests \
-            runnerUITests/WebContextMenuUITests; do
-            skips+=("-skip-testing:$test")
-          done
+            runnerUITests/WebContextMenuUITests
           if [[ "$RUN_SPONSOR_PRIVACY_TESTS" != true ]]; then
-            skips+=("-skip-testing:runnerTests/SponsorPurchaseTests")
-            skips+=("-skip-testing:runnerTests/AdsBridgeTests/testPrivacyBridgeReturnsOnlyCurrentIabSignals")
-            skips+=("-skip-testing:runnerTests/AdsBridgeTests/testPrivacySnapshotReflectsWithdrawalAndRemovedSignals")
+            skip runnerTests/SponsorPurchaseTests \
+              runnerTests/AdsBridgeTests/testPrivacyBridgeReturnsOnlyCurrentIabSignals \
+              runnerTests/AdsBridgeTests/testPrivacySnapshotReflectsWithdrawalAndRemovedSignals
           fi
-          .ios-build/ssh-fixture-venv/bin/python tests/fixtures/ssh/server.py -- npm run test:ios -- --target=${{ steps.simulator.outputs.id }} "${skips[@]}"
-      - name: Run iPad startup and native UI checks
-        run: |
-          checks=()
-          for test in AppBridgeTests SystemUITests KeyboardLayoutTests PlatformUITests HapticControlsTests DocumentsPickerTests ShareTests PreviewBrowserTests FilesBrowserTests BrowserBridgeTests; do
-            checks+=("-only-testing:runnerTests/$test")
-          done
-          xcodebuild -project platforms/ios/runner.xcodeproj -scheme runner \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.ipad }}' \
-            -derivedDataPath .ios-build -clonedSourcePackagesDirPath .ios-build/SourcePackages \
+          .ios-build/ssh-fixture-venv/bin/python tests/fixtures/ssh/server.py -- \
+            xcodebuild test-without-building \
+            -xctestrun .ios-build/Build/Products/*.xctestrun \
+            -destination "platform=iOS Simulator,id=$simulator" \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
             -retry-tests-on-failure -test-iterations 3 \
-            "${checks[@]}" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test-without-building
+            "${filters[@]}"

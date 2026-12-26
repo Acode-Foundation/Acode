@@ -15,8 +15,12 @@ permissions:
   contents: read
 
 concurrency:
-  # Allow only one workflow per any non-`main` branch.
-  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.ref_name == 'main' && github.sha || 'anysha' }}
+  # Only a newer preview of the same PR may cancel a running one; unrelated labels and pushes may not.
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{
+      (github.event.label.name == 'CI: RUN ON-DEMAND PREVIEW RELEASES' ||
+      github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'Bypass check - PREVIEW RELEASE'))
+      && 'preview' || github.run_id }}
   cancel-in-progress: true
 
 jobs:

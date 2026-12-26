@@ -154,6 +154,19 @@ test.each([
 	);
 });
 
+test("build-only tests compile the test bundle without running it", async () => {
+	const result = await runScript([
+		"test",
+		"--build-only",
+		"--target=simulator",
+		"--skip-web",
+	]);
+	expect(result.process.exitCode).toBeUndefined();
+	const args = commandArgs(result, "xcodebuild");
+	expect(args.at(-1)).toBe("build-for-testing");
+	expect(args).not.toContain("-parallel-testing-enabled");
+});
+
 function commandArgs(result, name) {
 	return result.spawn.mock.calls.find(([command]) => command === name)[1];
 }

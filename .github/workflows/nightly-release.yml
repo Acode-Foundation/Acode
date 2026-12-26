@@ -14,6 +14,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  unit-tests:
+    if: ${{ github.repository_owner == 'Acode-Foundation' }}
+    uses: ./.github/workflows/unit-tests.yml
+
+  android-tests:
+    if: ${{ github.repository_owner == 'Acode-Foundation' }}
+    uses: ./.github/workflows/native-tests.yml
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      android_only: true
+
   build:
     if: ${{ github.repository_owner == 'Acode-Foundation' }}
     uses: ./.github/workflows/nightly-build.yml
@@ -28,7 +41,7 @@ jobs:
       is_trusted_pr: false
 
   release:
-    needs: build
+    needs: [unit-tests, android-tests, build]
     runs-on: ubuntu-latest
     if: ${{ github.repository_owner == 'Acode-Foundation' && needs.build.result == 'success' }}
     permissions:
