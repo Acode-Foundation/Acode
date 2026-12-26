@@ -1,4 +1,8 @@
 import parseAcodeAPIURL from "./acodeApi";
+import getBuildFlavor, {
+	acceptsBuildFlavor,
+	BUILD_FLAVOR_HEADER,
+} from "./buildFlavor";
 
 export default function installAPIFetch(target) {
 	if (
@@ -12,11 +16,15 @@ export default function installAPIFetch(target) {
 	const transport = target.fetch.bind(target);
 	const appFetch = function (input, options) {
 		// Preserve Acode's legacy credential behavior for string URLs only.
-		if (
+		const apiURL =
 			typeof input === "string" &&
-			parseAcodeAPIURL(input, target.location.href)
-		) {
+			parseAcodeAPIURL(input, target.location.href);
+		if (apiURL) {
 			options = { ...options, credentials: "include" };
+			if (acceptsBuildFlavor(apiURL)) {
+				options.headers = new Headers(options.headers);
+				options.headers.set(BUILD_FLAVOR_HEADER, getBuildFlavor());
+			}
 		}
 		return transport(input, options);
 	};

@@ -134,6 +134,27 @@ test("does not force credentials on lookalikes, malformed hosts or non-API URLs"
 	);
 });
 
+test("names the build flavor to the main server and keeps caller headers", async () => {
+	window.appInstallSource = "com.android.vending";
+	vi.stubGlobal("window", window);
+	installAPIFetch(window);
+	const send = async (url) => {
+		const original = { "Content-Type": "application/json" };
+		await window.fetch(url, { headers: original });
+		expect(original).toEqual({ "Content-Type": "application/json" });
+		return new Headers(transport.mock.calls.at(-1)[1].headers);
+	};
+	const headers = await send("https://acode.app/api/plugins");
+	expect(headers.get("X-Build-Flavor")).toBe("play");
+	expect(headers.get("Content-Type")).toBe("application/json");
+	for (const url of [
+		"https://academy.acode.app/api/courses",
+		"https://example.test/api/plugins",
+	]) {
+		expect((await send(url)).has("X-Build-Flavor")).toBe(false);
+	}
+});
+
 test("preserves legacy Request and URL passthrough and forced credentials for strings", async () => {
 	installAPIFetch(window);
 	const request = new window.Request("https://service.acode.app/api/send", {

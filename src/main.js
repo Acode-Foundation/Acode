@@ -50,6 +50,10 @@ import actionStack from "lib/actionStack";
 import adRewards from "lib/adRewards";
 import ajax from "lib/ajax";
 import applySettings from "lib/applySettings";
+import getBuildFlavor, {
+	acceptsBuildFlavor,
+	BUILD_FLAVOR_HEADER,
+} from "lib/buildFlavor";
 import checkFiles from "lib/checkFiles";
 import { canSaveFile } from "lib/commands";
 import config from "lib/config";
@@ -105,8 +109,11 @@ ajax.response = (xhr) => {
 };
 
 ajax.configure = (xhr, url) => {
-	if (parseAcodeAPIURL(url, window.location.href)) {
-		xhr.withCredentials = true;
+	const apiURL = parseAcodeAPIURL(url, window.location.href);
+	if (!apiURL) return;
+	xhr.withCredentials = true;
+	if (acceptsBuildFlavor(apiURL)) {
+		xhr.setRequestHeader(BUILD_FLAVOR_HEADER, getBuildFlavor());
 	}
 };
 
