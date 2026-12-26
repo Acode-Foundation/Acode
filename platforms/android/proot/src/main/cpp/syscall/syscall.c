@@ -24,6 +24,9 @@
 #include <limits.h>      /* PATH_MAX, */
 #include <string.h>      /* strlen(3), */
 #include <errno.h>       /* errno(3), E* */
+#ifdef __ANDROID__
+#include <sys/mman.h>    /* PROT_READ, PROT_WRITE, */
+#endif
 
 #include "syscall/syscall.h"
 #include "syscall/chain.h"
@@ -272,8 +275,31 @@ void translate_syscall(Tracee *tracee)
 		else if (tracee->chain.sysnum_workaround_state == SYSNUM_WORKAROUND_PROCESS_FAULTY_CALL) {
 			tracee->chain.sysnum_workaround_state = SYSNUM_WORKAROUND_PROCESS_REPLACED_CALL;
 		}
-		else
+		else {
+#ifdef __ANDROID__
+			if (tracee->chain.mprotect_split_state == MPROTECT_SPLIT_PENDING) {
+				if ((int) peek_reg(tracee, CURRENT, SYSARG_RESULT) == 0)
+					tracee->chain.mprotect_split_state = MPROTECT_SPLIT_RETRYING;
+				else
+					tracee->chain.mprotect_split_state = MPROTECT_SPLIT_NONE;
+			}
+			else if (tracee->chain.mprotect_split_state == MPROTECT_SPLIT_RETRYING) {
+				int retry_result = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
+
+				tracee->chain.mprotect_split_state = MPROTECT_SPLIT_NONE;
+				if (retry_result < 0) {
+					/* The standalone VMA was still denied (e.g. execmem
+					 * forbidden); restore rw-p before returning the error.  */
+					if (register_chained_syscall(tracee, PR_mprotect,
+								     peek_reg(tracee, ORIGINAL, SYSARG_1),
+								     peek_reg(tracee, ORIGINAL, SYSARG_2),
+								     PROT_READ | PROT_WRITE, 0, 0, 0) == 0)
+						force_chain_final_result(tracee, (word_t) retry_result);
+				}
+			}
+#endif
 			(void) notify_extensions(tracee, SYSCALL_CHAINED_EXIT, 0, 0);
+		}
 
 		/* Reset the tracee's status. */
 		tracee->status = 0;
