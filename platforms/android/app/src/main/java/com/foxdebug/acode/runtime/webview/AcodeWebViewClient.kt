@@ -21,8 +21,11 @@ import java.io.IOException
 import java.net.URLConnection
 import java.util.Arrays
 
-class AcodeWebViewClient(private val activity: BaseWebActivity, private val bridge: Bridge) :
-    WebViewClient() {
+class AcodeWebViewClient(
+    private val activity: BaseWebActivity,
+    private val bridge: Bridge,
+    private val externalPages: ExternalPages,
+) : WebViewClient() {
     override fun onReceivedSslError(
         view: WebView?,
         handler: SslErrorHandler,
@@ -52,9 +55,12 @@ class AcodeWebViewClient(private val activity: BaseWebActivity, private val brid
         request: WebResourceRequest
     ): Boolean {
         val uri = request.getUrl()
-        if ("https" == uri.getScheme() || "http" == uri.getScheme()
-        ) return false
         if (!request.isForMainFrame()) return false
+        if ("https" == uri.getScheme() || "http" == uri.getScheme()) {
+            if (ExternalPages.isAppPage(uri)) return false
+            externalPages.open(uri, request.hasGesture())
+            return true
+        }
         try {
             activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
         } catch (ignored: ActivityNotFoundException) {
