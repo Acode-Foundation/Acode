@@ -51,6 +51,14 @@ it("saves the search that a picked pattern replaces", () => {
 	expect(context.$search.el.value).toBe("beta");
 });
 
+it("doesn't save a replacement that was only typed", () => {
+	context.$replace.el.value = "beta";
+	context.$replace.el.dispatchEvent(new Event("blur"));
+	document.dispatchEvent(new Event("pause"));
+
+	expect(context.replacePatterns.recent({ value: "" })).toEqual([]);
+});
+
 function search(value, { regExp = false } = {}) {
 	context.$regExp.el.checked = regExp;
 	type(value);

@@ -366,21 +366,20 @@ function setupPatternSuggestions() {
 		onSelect: ({ value }) => setTextareaValue($replace.el, value),
 	});
 
-	$search.el.addEventListener("blur", rememberPatterns);
-	$replace.el.addEventListener("blur", rememberPatterns);
-	document.addEventListener("pause", rememberPatterns);
+	$search.el.addEventListener("blur", rememberSearchPattern);
+	document.addEventListener("pause", rememberSearchPattern);
 	Sidebar.on("hide", onSidebarHide);
 
 	return () => {
 		onSidebarHide();
-		document.removeEventListener("pause", rememberPatterns);
+		document.removeEventListener("pause", rememberSearchPattern);
 		Sidebar.off("hide", onSidebarHide);
 	};
 
 	function onSidebarHide() {
 		searchSuggestions.hide();
 		replaceSuggestions.hide();
-		rememberPatterns();
+		rememberSearchPattern();
 	}
 }
 
@@ -388,10 +387,9 @@ function releaseSearchPattern() {
 	searchPatterns.release($search.el.value);
 }
 
-function rememberPatterns() {
+function rememberSearchPattern() {
 	releaseSearchPattern();
 	searchPatterns.add(getSearchPattern());
-	replacePatterns.add(getReplacePattern());
 }
 
 function getSearchPattern() {
@@ -429,7 +427,7 @@ function onSearchOptionChange(event) {
 	if (event.target === $regExp.el && $regExp.el.checked && foundNothing) {
 		searchPatterns.remove({ ...getSearchPattern(), regExp: false });
 	}
-	rememberPatterns();
+	rememberSearchPattern();
 }
 
 /**
@@ -1067,7 +1065,7 @@ async function replaceAll() {
 	if (!search) return;
 	const regex = toRegex(search, options);
 	if (!regex) return;
-	rememberPatterns();
+	rememberSearchPattern();
 
 	replacing = true;
 	activeReplaceTasks = 0;
@@ -1085,7 +1083,11 @@ async function replaceAll() {
 		activeReplaceTasks += 1;
 		sendMessage("replace-files", workerFiles, regex, options, replace);
 	}
-	if (!activeReplaceTasks) replacing = false;
+	if (!activeReplaceTasks) {
+		replacing = false;
+		return;
+	}
+	replacePatterns.add(getReplacePattern());
 }
 
 /**
