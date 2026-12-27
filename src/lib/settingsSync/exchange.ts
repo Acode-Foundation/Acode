@@ -182,7 +182,7 @@ async function send(
 		saveState(state);
 		const { status, body } = error;
 		if (status === 409) return body as AccountCopy;
-		const name = getRefusedSetting(error);
+		const name = getRefusedSetting(error, changes);
 		if (!name || skipped.has(name)) throw error;
 		skipped.set(name, changes.settings.set[name]);
 	}
@@ -252,10 +252,27 @@ async function settleConflict(
 	return true;
 }
 
-function getRefusedSetting({ status, body }: RequestError): string | null {
-	const isRefused = status === 413 || status === 400;
-	if (!isRefused || !body.key?.startsWith(SETTINGS_PREFIX)) return null;
-	return body.key.slice(SETTINGS_PREFIX.length);
+function getRefusedSetting(
+	{ status, body }: RequestError,
+	changes: DocumentChanges,
+): string | null {
+	if (status !== 413 && status !== 400) return null;
+	// A request that is too large isn't read, so the server can't name a setting.
+	const key = body.key ?? (status === 413 ? getLargestKey(changes) : null);
+	if (!key?.startsWith(SETTINGS_PREFIX)) return null;
+	return key.slice(SETTINGS_PREFIX.length);
+}
+
+/** @returns The key of the largest value that was sent, as `section.key` */
+function getLargestKey(changes: DocumentChanges): string | null {
+	let largest = { size: -1, key: null as string | null };
+	for (const [section, { set }] of Object.entries(changes)) {
+		for (const [key, value] of Object.entries(set)) {
+			const size = JSON.stringify(value).length;
+			if (size > largest.size) largest = { size, key: `${section}.${key}` };
+		}
+	}
+	return largest.key;
 }
 
 function getCompleteBase({ base }: SyncState): SettingsDocument | null {

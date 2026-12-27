@@ -609,6 +609,32 @@ it("sends a setting that is too large again only when it changes", async () => {
 	expect(phone.sync.status.skipped).toEqual([PLUGIN]);
 });
 
+it("leaves out the largest setting when the server can't read the request", async () => {
+	const phone = await createDevice({
+		settings: { tabSize: 8, [PLUGIN]: { cache: "a".repeat(5000) } },
+	});
+	refuseLargeRequests();
+	await phone.enable();
+
+	expect(server.data.settings.tabSize).toBe(8);
+	expect(phone.sync.status).toMatchObject({
+		state: "synced",
+		skipped: [PLUGIN],
+	});
+});
+
+it("leaves out no setting when a key binding makes the request too large", async () => {
+	const phone = await createDevice({
+		settings: { tabSize: 8 },
+		keyBindings: { save: "a".repeat(5000) },
+	});
+	refuseLargeRequests();
+	await phone.enable();
+	await phone.run(() => phone.sync.sync());
+
+	expect(phone.sync.status).toMatchObject({ state: "failed", skipped: [] });
+});
+
 it("turns off when the account's copy is deleted, without uploading it again", async () => {
 	const [phone, tablet] = await createSyncedDevices({ tabSize: 8 });
 	await phone.run(() => phone.sync.erase());
@@ -732,6 +758,15 @@ it("sends several changes together, and none when nothing changed", async () => 
 	await vi.advanceTimersByTimeAsync(600_000);
 	expect(server.requests).toEqual(["PATCH"]);
 });
+
+/** The server doesn't read such a request, so it can't name a setting. */
+function refuseLargeRequests() {
+	server.refuse = (_method, body) =>
+		JSON.stringify(body ?? {}).length > 5000 && {
+			status: 413,
+			body: { error: "Too large" },
+		};
+}
 
 function refuseLargeCache() {
 	server.refuse = (_method, body) =>
