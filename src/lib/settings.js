@@ -133,6 +133,7 @@ class Settings {
 			useCurrentFileForPreview: false,
 			host: "localhost",
 			search: this.#searchSettings,
+			searchInFilesOnType: true,
 			lang: "en-us",
 			uiZoom: 100,
 			fontSize: "12px",

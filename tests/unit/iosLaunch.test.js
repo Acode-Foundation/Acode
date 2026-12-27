@@ -125,6 +125,17 @@ test("a build without run creates a signed archive", async () => {
 	]);
 });
 
+test("an unsigned archive needs no team or provisioning", async () => {
+	const result = await runScript(["--unsigned", "--skip-web"], {
+		config: "DEVELOPMENT_TEAM =\n",
+	});
+	expect(result.process.exitCode).toBeUndefined();
+	const args = commandArgs(result, "xcodebuild");
+	expect(args.at(-1)).toBe("archive");
+	expect(args).toContain("CODE_SIGNING_ALLOWED=NO");
+	expect(args).not.toContain("-allowProvisioningUpdates");
+});
+
 test("tests reject a physical device", async () => {
 	const result = await runScript(["test", "--target=phone", "--skip-web"], {
 		device: phone,
