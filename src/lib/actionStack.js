@@ -81,9 +81,13 @@ export default {
 
 		// Back can be pressed on the splash screen, before the language is loaded.
 		if (globalThis.strings && appSettings.value.confirmOnExit) {
-			let closeMessage =
-				acode.exitAppMessage || strings["close app"].capitalize(0);
-			confirmation = await confirm(strings.warning, closeMessage);
+			const unsavedMessage = acode.exitAppMessage;
+			confirmation = await confirm(
+				strings.warning,
+				unsavedMessage || strings["close app"].capitalize(0),
+				false,
+				{ danger: Boolean(unsavedMessage) },
+			);
 		}
 
 		if (confirmation) {

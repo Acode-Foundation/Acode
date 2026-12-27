@@ -698,7 +698,9 @@ function execOperation(type, action, url, $target, name) {
 
 	async function deleteFile() {
 		const msg = strings["delete entry"].replace("{name}", name);
-		const confirmation = await confirm(strings.warning, msg);
+		const confirmation = await confirm(strings.warning, msg, false, {
+			danger: true,
+		});
 		if (!confirmation) return;
 		startLoading();
 		if (!(await deleteEntry(url, type))) return;
@@ -1009,6 +1011,8 @@ async function pasteEntry({ url: srcUrl, type: srcType }, targetUrl, action) {
 			strings["already exists"]
 				? strings["already exists"].replace("{name}", itemName)
 				: `"${itemName}" already exists in this location.`,
+			false,
+			{ danger: true },
 		);
 		if (!confirmation) return null;
 	}
@@ -1264,7 +1268,9 @@ async function handleSelectionAction(action, items, targetUrl) {
  */
 async function deleteEntries(items) {
 	const msg = strings["delete entries"].replace("{count}", items.length);
-	const confirmation = await confirm(strings.warning, msg);
+	const confirmation = await confirm(strings.warning, msg, false, {
+		danger: true,
+	});
 	if (!confirmation) return false;
 
 	const $titles = new Set(

@@ -395,6 +395,17 @@
       &:last-child {
         font-weight: 600;
       }
+
+      &.danger {
+        background-color: rgb(220, 38, 38);
+        background-color: var(--danger-color);
+        color: rgb(255, 255, 255);
+        color: var(--danger-text-color);
+
+        &:active {
+          background-color: color-mix(in srgb, var(--danger-color) 85%, black);
+        }
+      }
     }
   }
 }

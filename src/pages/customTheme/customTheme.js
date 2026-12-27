@@ -66,6 +66,8 @@ export default function CustomThemeInclude() {
 				const confirmation = await confirm(
 					strings["info"],
 					strings["reset warning"],
+					false,
+					{ danger: true },
 				);
 				if (!confirmation) return;
 				settings.reset("customTheme");

@@ -232,6 +232,7 @@ light.preferredTerminalTheme = "light";
 
 const system = createBuiltInTheme("System", "dark", "free");
 system.autoDarkened = true;
+system.dangerColor = "rgb(220, 38, 38)";
 
 export function getSystemEditorTheme(darkTheme) {
 	if (darkTheme) {

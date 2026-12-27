@@ -84,9 +84,30 @@ describe("actionStack app exit", () => {
 
 		await actionStack.pop();
 
-		expect(mocks.confirm).toHaveBeenCalledWith("Warning", "Close Acode?");
+		expect(mocks.confirm).toHaveBeenCalledWith(
+			"Warning",
+			"Close Acode?",
+			false,
+			{ danger: true },
+		);
 		expect(mocks.showInterstitialIfReady).not.toHaveBeenCalled();
 		expect(mocks.exitApp).toHaveBeenCalledOnce();
+	});
+
+	it("does not mark the exit as dangerous when nothing is unsaved", async () => {
+		mocks.settings.value.confirmOnExit = true;
+		mocks.confirm.mockResolvedValue(false);
+		globalThis.acode = { exitAppMessage: null };
+		globalThis.strings["close app"] = { capitalize: () => "Close the app?" };
+
+		await actionStack.pop();
+
+		expect(mocks.confirm).toHaveBeenCalledWith(
+			"Warning",
+			"Close the app?",
+			false,
+			{ danger: false },
+		);
 	});
 
 	it("does not show an interstitial or exit when confirmation is cancelled", async () => {

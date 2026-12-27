@@ -368,6 +368,8 @@ export default function fontManager() {
 		const shouldDelete = await confirm(
 			"Delete Font",
 			`Are you sure you want to delete "${fontName}"?`,
+			false,
+			{ danger: true },
 		);
 
 		if (shouldDelete) {

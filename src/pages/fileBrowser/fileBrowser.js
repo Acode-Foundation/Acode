@@ -556,7 +556,9 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 									"Are you sure you want to remove {count} saved paths?"
 								).replace("{count}", removable.length);
 
-					const confirmation = await confirm(strings.warning, message);
+					const confirmation = await confirm(strings.warning, message, false, {
+						danger: true,
+					});
 					if (!confirmation) break;
 
 					isSelectionMode = false;
@@ -670,7 +672,12 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 									selectedItems.size,
 								);
 
-					const confirmation = await confirm(strings.warning, confirmMessage);
+					const confirmation = await confirm(
+						strings.warning,
+						confirmMessage,
+						false,
+						{ danger: true },
+					);
 					if (!confirmation) break;
 
 					const loadingDialog = loader.create(
@@ -1074,6 +1081,8 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 											name,
 										)
 									: `"${name}" already exists in this location.`,
+								false,
+								{ danger: true },
 							);
 							if (!confirmation) return false;
 
@@ -1394,7 +1403,12 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 							message = strings["remove entry"].replace("{name}", name);
 						}
 
-						const confirmation = await confirm(strings.warning, message);
+						const confirmation = await confirm(
+							strings.warning,
+							message,
+							false,
+							{ danger: true },
+						);
 						if (!confirmation) break;
 						await deleteFunction();
 						break;
