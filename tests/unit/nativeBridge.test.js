@@ -205,7 +205,7 @@ describe("Acode bridge", () => {
 	test("registers synchronous callbacks first and retains streaming callbacks until completion", async () => {
 		const { window } = await createBridge();
 		const received = [];
-		window.Android.exec = (service, action, args, id) => {
+		window.Android.exec = (token, service, action, args, id) => {
 			window.Android.callback({ id, status: 1, keep: true, data: "chunk" });
 			window.Android.callback({ id, status: 1, keep: false, data: "done" });
 			window.Android.callback({ id, status: 1, keep: false, data: "stale" });
@@ -1090,7 +1090,7 @@ async function createBridge(
 	);
 	if (platform === "android")
 		window.Android = {
-			exec(service, action, args, id) {
+			exec(token, service, action, args, id) {
 				pending.push({ service, action, args, id });
 				return true;
 			},

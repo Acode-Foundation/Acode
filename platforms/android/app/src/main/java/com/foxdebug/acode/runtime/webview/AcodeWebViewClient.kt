@@ -78,7 +78,7 @@ class AcodeWebViewClient(
         if ("https" != uri.getScheme() || "localhost" != uri.getHost()
         ) return null
         var path = uri.getPath()
-        if (path == null || path == "/") path = "/index.html"
+        if (path == null || path == "/") path = APP_PAGE
         // Document ids contain encoded slashes that must stay encoded.
         if (path.startsWith(CONTENT_PATH)) path = uri.encodedPath!!
         val file = bridge.getService(ServiceName.FILE)
@@ -87,6 +87,7 @@ class AcodeWebViewClient(
             .pathHandler!!
             .handle(path.substring(1))
         if (response != null) return response
+        if (path == APP_PAGE && request.isForMainFrame) return appPage()
         if (listOf(*path.split("/".toRegex()).dropLastWhile { it.isEmpty() }
                 .toTypedArray()).contains("..") ||
             path.indexOf('\u0000') != -1
@@ -114,7 +115,17 @@ class AcodeWebViewClient(
         }
     }
 
+    private fun appPage(): WebResourceResponse {
+        val html = activity.assets.open("bundle$APP_PAGE").bufferedReader().use { it.readText() }
+        val page = html.replaceFirst(
+            "<head>",
+            "<head><meta name=\"bridge-token\" content=\"${bridge.token}\">",
+        )
+        return WebResourceResponse("text/html", "UTF-8", page.byteInputStream())
+    }
+
     companion object {
+        private const val APP_PAGE = "/index.html"
         private val CONTENT_PATH = "/${LocalFilesystemURL.fsNameToCdvKeyword("content")}/"
 
         private fun missing(): WebResourceResponse = emptyResponse(404, "Not Found")

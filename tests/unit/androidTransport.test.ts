@@ -10,6 +10,7 @@ const android = {
 beforeEach(() => {
 	vi.resetAllMocks();
 	vi.stubGlobal("window", { Android: android });
+	vi.stubGlobal("document", { querySelector: () => ({ content: "token" }) });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -21,7 +22,13 @@ function write(text: string) {
 
 it("sends ordinary calls without checking memory", () => {
 	const failure = write("text");
-	expect(android.exec).toHaveBeenCalledOnce();
+	expect(android.exec).toHaveBeenCalledExactlyOnceWith(
+		"token",
+		"SDcard",
+		"write",
+		'["text"]',
+		1,
+	);
 	expect(android.hasMemoryFor).not.toHaveBeenCalled();
 	expect(failure).not.toHaveBeenCalled();
 });
