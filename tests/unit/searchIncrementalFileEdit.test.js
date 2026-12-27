@@ -839,6 +839,8 @@ function createIncrementalHarness({
 		MAX_HL_WORDS: 400,
 		ROW_SPLICE_CHUNK_SIZE: 10000,
 		searchVersion: 1,
+		searchPatterns: { hold() {} },
+		getSearchPattern() {},
 		searching,
 		replacing,
 		activeSearchTasks: 0,

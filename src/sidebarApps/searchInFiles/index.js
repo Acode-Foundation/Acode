@@ -353,6 +353,8 @@ export default [
 ];
 
 function setupPatternSuggestions() {
+	// Before the suggestions listen, so that they include the replaced pattern.
+	$search.el.addEventListener("input", releaseSearchPattern);
 	const searchSuggestions = patternSuggestions($search.el, {
 		history: searchPatterns,
 		getCurrent: getSearchPattern,
@@ -382,7 +384,12 @@ function setupPatternSuggestions() {
 	}
 }
 
+function releaseSearchPattern() {
+	searchPatterns.release($search.el.value);
+}
+
 function rememberPatterns() {
+	releaseSearchPattern();
 	searchPatterns.add(getSearchPattern());
 	replacePatterns.add(getReplacePattern());
 }
@@ -403,6 +410,7 @@ function applySearchPattern({
 	regExp = false,
 }) {
 	setTextareaValue($search.el, value);
+	releaseSearchPattern();
 	$caseSensitive.el.checked = store.caseSensitive = caseSensitive;
 	$wholeWord.el.checked = store.wholeWord = wholeWord;
 	$regExp.el.checked = store.regExp = regExp;
@@ -523,7 +531,10 @@ function appendSearchResult(data) {
 	if (index < 0) {
 		index = filesSearched.length;
 		filesSearched.push(Tree.fromJSON(file));
-		if (filesSearched.length === 1) searchResult.setValue("");
+		if (filesSearched.length === 1) {
+			searchResult.setValue("");
+			searchPatterns.hold(getSearchPattern());
+		}
 		resultOverview.filesCount += 1;
 		fileNames.push({ name: file.name, path: file.path, count: 0 });
 	} else {

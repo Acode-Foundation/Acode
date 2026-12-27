@@ -22,6 +22,7 @@ const REGEX = {
 let history;
 let $input;
 let onSelect;
+let suggestions;
 
 beforeEach(() => {
 	localStorage.clear();
@@ -36,14 +37,17 @@ beforeEach(() => {
 	$input = document.querySelector("textarea");
 	history = new PatternHistory("test-patterns");
 	onSelect = vi.fn();
-	patternSuggestions($input, {
+	suggestions = patternSuggestions($input, {
 		history,
 		getCurrent: () => ({ value: $input.value }),
 		onSelect,
 	});
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	suggestions.hide();
+	vi.unstubAllGlobals();
+});
 
 describe("pattern history", () => {
 	it("persists patterns with their options, newest first and without duplicates", () => {
@@ -93,6 +97,23 @@ describe("pattern history", () => {
 		expect(history.match({ value: "alpha" }).map(({ value }) => value)).toEqual(
 			["Alphabet", "my alpha"],
 		);
+	});
+
+	it("saves a held pattern once other text replaces it", () => {
+		history.hold(REGEX);
+		history.release(`${REGEX.value} =`);
+		expect(history.recent({ value: "" })).toEqual([]);
+
+		history.release("");
+		expect(history.recent({ value: "" })).toEqual([REGEX]);
+	});
+
+	it("doesn't bring back a held pattern after clearing", () => {
+		history.hold(REGEX);
+		history.clear();
+		history.release("");
+
+		expect(history.recent({ value: "" })).toEqual([]);
 	});
 
 	it("starts empty when the stored value is damaged", () => {
@@ -227,6 +248,27 @@ describe("pattern suggestions", () => {
 		$input.value = "one\ntwo";
 		expect(press("ArrowDown").defaultPrevented).toBe(false);
 		expect(press("ArrowUp").defaultPrevented).toBe(false);
+	});
+
+	it("cleans up when a tap swaps the panel's sidebar app out", async () => {
+		history.add({ value: "alpha" });
+		$input.focus();
+		const $container = document.body.firstElementChild;
+		const $icon = document.createElement("span");
+		$icon.onclick = () => $container.remove();
+		document.body.append($icon);
+		$icon.click();
+		await vi.waitFor(() =>
+			expect(actionStack.remove).toHaveBeenCalledExactlyOnceWith(
+				"pattern-suggestions",
+			),
+		);
+
+		document.body.append($container);
+		expect(panel()).toBeNull();
+		$input.click();
+		expect(panel()).not.toBeNull();
+		expect(actionStack.push).toHaveBeenCalledTimes(2);
 	});
 
 	it("closes with back, Escape and a tap outside", async () => {

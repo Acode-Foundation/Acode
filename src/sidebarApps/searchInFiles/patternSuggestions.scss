@@ -63,9 +63,13 @@
     opacity: 0.6;
   }
 
-  .pattern {
+  .details {
     flex: 1;
     min-width: 0;
+    padding: 4px 0;
+  }
+
+  .pattern {
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
@@ -74,8 +78,7 @@
     font-size: 0.85rem;
     line-height: 1.3;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    word-break: break-all;
   }
 
   mark {
@@ -85,9 +88,9 @@
   }
 
   .option {
-    flex: 0 0 auto;
-    margin-left: 6px;
-    padding: 1px 5px;
+    display: inline-block;
+    margin: 2px 4px 0 0;
+    padding: 0 5px;
     border: 1px solid var(--border-color);
     border-radius: 4px;
     font-size: 0.7rem;

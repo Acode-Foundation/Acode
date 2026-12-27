@@ -16,6 +16,8 @@ export default class PatternHistory {
 	#storageKey;
 	/**@type {Pattern[]} */
 	#patterns;
+	/**@type {Pattern | null} */
+	#held = null;
 
 	/**
 	 * @param {string} storageKey
@@ -32,8 +34,26 @@ export default class PatternHistory {
 	 */
 	add(pattern) {
 		const { value } = pattern;
+		this.#held = null;
 		if (!value.trim() || value.length > MAX_PATTERN_LENGTH) return;
 		this.#save([pattern, ...this.recent(pattern)].slice(0, MAX_PATTERNS));
+	}
+
+	/**
+	 * Keep a pattern that found something, to save once it is replaced.
+	 * @param {Pattern} pattern
+	 */
+	hold(pattern) {
+		this.#held = pattern;
+	}
+
+	/**
+	 * Save the held pattern unless the new text only continues it.
+	 * @param {string} value The text now in the input
+	 */
+	release(value) {
+		const held = this.#held;
+		if (held && !value.includes(held.value)) this.add(held);
 	}
 
 	/**
@@ -44,6 +64,7 @@ export default class PatternHistory {
 	}
 
 	clear() {
+		this.#held = null;
 		this.#save([]);
 	}
 

@@ -4,8 +4,8 @@ import tag from "html-tag-js";
 import actionStack from "lib/actionStack";
 
 const ACTION_ID = "pattern-suggestions";
-// Three rows and half of the next, which shows that the list scrolls.
-const MAX_HEIGHT = 192;
+// Three rows and part of the next, which shows that the list scrolls.
+const MAX_HEIGHT = 204;
 // Few enough to leave the results below visible.
 const MAX_COMPACT = 3;
 
@@ -50,6 +50,7 @@ export default function patternSuggestions(
 	/**@type {Pattern[]} */
 	let patterns = [];
 	let activeIndex = -1;
+	let isOpen = false;
 	let pressedOutside = false;
 
 	$list.setAttribute("role", "listbox");
@@ -74,7 +75,7 @@ export default function patternSuggestions(
 	}
 
 	function onInputClick() {
-		if (!$input.value && !$panel.isConnected) showRecent();
+		if (!$input.value && !isOpen) showRecent();
 	}
 
 	function show(list, query = "") {
@@ -89,11 +90,12 @@ export default function patternSuggestions(
 			...patterns.map((pattern) => createItem(pattern, query)),
 		);
 		$panel.classList.toggle("compact", isCompact);
-		if (!$panel.isConnected) open();
+		if (!isOpen) open();
 		limitHeight();
 	}
 
 	function open() {
+		isOpen = true;
 		$input.parentElement.after($panel);
 		pressedOutside = false;
 		window.addEventListener("resize", limitHeight);
@@ -104,7 +106,8 @@ export default function patternSuggestions(
 	}
 
 	function hide() {
-		if (!$panel.isConnected) return;
+		if (!isOpen) return;
+		isOpen = false;
 		$panel.remove();
 		window.removeEventListener("resize", limitHeight);
 		document.removeEventListener("pointerdown", onPointerDown, true);
@@ -178,7 +181,6 @@ export default function patternSuggestions(
 	function onKeydown(event) {
 		if (event.isComposing) return;
 		const { key } = event;
-		const isOpen = $panel.isConnected;
 
 		if (key === "Escape" && isOpen) {
 			hide();
@@ -215,13 +217,18 @@ function createItem(pattern, query) {
 		title: pattern.value,
 		children: [
 			tag("span", { className: "icon historyrestore" }),
-			tag("span", {
-				className: "pattern",
-				children: highlight(pattern.value, query),
+			tag("div", {
+				className: "details",
+				children: [
+					tag("span", {
+						className: "pattern",
+						children: highlight(pattern.value, query),
+					}),
+					...getOptionLabels(pattern).map((label) =>
+						tag("span", { className: "option", textContent: label }),
+					),
+				],
 			}),
-			...getOptionLabels(pattern).map((label) =>
-				tag("span", { className: "option", textContent: label }),
-			),
 			tag("button", {
 				type: "button",
 				className: "icon clearclose remove-pattern",
