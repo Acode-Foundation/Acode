@@ -23,6 +23,11 @@ export default function loadThemes({
 	};
 	const setUiTheme = vi.fn();
 	const updateActiveTerminals = vi.fn();
+	const glass = {
+		__esModule: true,
+		default: vi.fn(() => ""),
+		onTransparencyChange: vi.fn(),
+	};
 	const globals = {
 		tag,
 		document,
@@ -56,7 +61,7 @@ export default function loadThemes({
 			"settings/terminalSettings": { updateActiveTerminals },
 			"utils/color": color,
 			"./builder": builder,
-			"./glass": () => "",
+			"./glass": glass,
 			"./preInstalled": preInstalled,
 		},
 		globals,
@@ -79,6 +84,7 @@ export default function loadThemes({
 	return {
 		ThemeBuilder: builder.default,
 		builtInThemes: preInstalled.default,
+		glass,
 		list,
 		localStorage: globals.localStorage,
 		lockPaidTheme,

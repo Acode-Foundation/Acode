@@ -49,6 +49,17 @@ final class SplashTests: BridgeTestCase {
         XCTAssertEqual(reduced, UIAccessibility.isReduceTransparencyEnabled)
     }
 
+    func testPageLearnsWhenTransparencyChanges() async throws {
+        let webView = try await editorWebView()
+        _ = try await webView.evaluateJavaScript("""
+            window.REDUCE_TRANSPARENCY='stale';
+            window.addEventListener('reducetransparencychange',()=>{window.changedTransparency=window.REDUCE_TRANSPARENCY},{once:true});true
+            """)
+        NotificationCenter.default.post(name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+        let reported = try await webView.evaluateJavaScript("window.changedTransparency") as? Bool
+        XCTAssertEqual(reported, UIAccessibility.isReduceTransparencyEnabled)
+    }
+
     func testNativeBackgroundStartsInTheSavedThemeColor() async throws {
         let restore = keepSavedTheme()
         defer { restore() }

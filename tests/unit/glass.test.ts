@@ -47,6 +47,21 @@ describe("getGlassStyles", () => {
 		expect(await getStyles(TINT, device)).toBe("");
 	});
 
+	it("reports transparency changes from the iOS app and the browser", async () => {
+		const window = new EventTarget();
+		const mediaQuery = new EventTarget();
+		vi.stubGlobal("window", window);
+		vi.stubGlobal("matchMedia", () => mediaQuery);
+		const { onTransparencyChange } = await import("theme/glass");
+		const listener = vi.fn();
+		onTransparencyChange(listener);
+
+		window.dispatchEvent(new Event("reducetransparencychange"));
+		mediaQuery.dispatchEvent(new Event("change"));
+
+		expect(listener).toHaveBeenCalledTimes(2);
+	});
+
 	it("leaves other themes alone", async () => {
 		expect(await getStyles(null, { isIOS: true })).toBe("");
 	});

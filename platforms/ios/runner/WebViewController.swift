@@ -46,10 +46,7 @@ final class WebViewController: UIViewController {
         }
         #endif
         WebShadowCaret.install(on: contentController)
-        // WebKit has no prefers-reduced-transparency.
-        contentController.addUserScript(WKUserScript(
-            source: "window.REDUCE_TRANSPARENCY=\(UIAccessibility.isReduceTransparencyEnabled)",
-            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        contentController.addUserScript(reduceTransparencyScript())
         contentController.add(WeakScriptMessageHandler(bridge), name: "exec")
         config.userContentController = contentController
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -118,6 +115,7 @@ final class WebViewController: UIViewController {
 
         NotificationCenter.default.addObserver(self, selector: #selector(appMovedToBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appCameToForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reduceTransparencyChanged), name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
     }
 
     override func viewWillLayoutSubviews() {
@@ -162,6 +160,20 @@ final class WebViewController: UIViewController {
     @objc func appCameToForeground() {
         let script = "document.dispatchEvent(new CustomEvent('resume'));"
         webView.evaluateJavaScript(script, completionHandler: nil)
+    }
+
+    /// WebKit has no prefers-reduced-transparency.
+    private func reduceTransparencyScript() -> WKUserScript {
+        WKUserScript(
+            source: "window.REDUCE_TRANSPARENCY=\(UIAccessibility.isReduceTransparencyEnabled);",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    }
+
+    @objc private func reduceTransparencyChanged() {
+        let script = reduceTransparencyScript()
+        // Runs after the earlier script on the next load, so the page keeps the newer value.
+        webView.configuration.userContentController.addUserScript(script)
+        webView.evaluateJavaScript(script.source + "window.dispatchEvent(new Event('reducetransparencychange'));", completionHandler: nil)
     }
 
     private func observeKeyboard() {

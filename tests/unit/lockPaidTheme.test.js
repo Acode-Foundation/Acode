@@ -52,7 +52,10 @@ function loadThemes(builtIn) {
 			"settings/terminalSettings": { updateActiveTerminals: vi.fn() },
 			"utils/color": asDefault(vi.fn()),
 			"./builder": asDefault(ThemeBuilder),
-			"./glass": asDefault(() => ""),
+			"./glass": {
+				...asDefault(() => ""),
+				onTransparencyChange: vi.fn(),
+			},
 			"./preInstalled": { ...asDefault(builtIn), updateSystemTheme: vi.fn() },
 		},
 		{ window: { matchMedia: () => ({ matches: true }) } },

@@ -5,7 +5,7 @@ import { isDeviceDarkTheme } from "lib/systemConfiguration";
 import { updateActiveTerminals } from "settings/terminalSettings";
 import color from "utils/color";
 import ThemeBuilder from "./builder";
-import getGlassStyles from "./glass";
+import getGlassStyles, { onTransparencyChange } from "./glass";
 import themes, { updateSystemTheme } from "./preInstalled";
 
 /** Free and never changes, unlike System, whose colors follow the device. */
@@ -24,6 +24,7 @@ function init() {
 	themes.forEach((theme) => add(theme));
 	updateSystemThemeWatcher(settings.value.appTheme);
 	settings.on("update:appTheme", updateSystemThemeWatcher);
+	onTransparencyChange(refresh);
 }
 
 /**

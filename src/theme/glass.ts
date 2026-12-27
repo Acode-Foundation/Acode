@@ -6,6 +6,7 @@ const BLURRED_OPACITY = 0.68;
 const PLAIN_OPACITY = 0.88;
 export const PAGE_OPACITY = 0.72;
 
+const REDUCED_TRANSPARENCY = "(prefers-reduced-transparency: reduce)";
 const ANDROID_12 = 31;
 const MINIMUM_MEMORY_GB = 4;
 
@@ -32,12 +33,15 @@ export default function getGlassStyles(tint: GlassTint | null): string {
 	return `:root {--glass-color: rgba(${floating}, ${BLURRED_OPACITY});--glass-page-color: rgba(${page}, ${PAGE_OPACITY});--glass-filter: ${BLUR} ${backdropFilter};}`;
 }
 
+/** Calls back when the device starts or stops reducing transparency. */
+export function onTransparencyChange(listener: () => void): void {
+	window.addEventListener("reducetransparencychange", listener);
+	matchMedia(REDUCED_TRANSPARENCY).addEventListener("change", listener);
+}
+
 /** WebKit doesn't know the media query, so the iOS app sets the flag. */
 function reducesTransparency(): boolean {
-	return (
-		window.REDUCE_TRANSPARENCY ||
-		matchMedia("(prefers-reduced-transparency: reduce)").matches
-	);
+	return window.REDUCE_TRANSPARENCY || matchMedia(REDUCED_TRANSPARENCY).matches;
 }
 
 /** Blurring what's behind is repainted on every frame, so weak GPUs stutter. */
