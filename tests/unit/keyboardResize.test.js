@@ -90,6 +90,30 @@ it("keeps Android software-keyboard show and hide events", async () => {
 	]);
 });
 
+it("sends the start events when the configuration arrives after the resize", async () => {
+	mocks.platform.isIOS = false;
+	await lateResize(650, { hardKeyboardHidden: 2, keyboardHeight: 350 });
+	await lateResize(1000, { hardKeyboardHidden: 2, keyboardHeight: 0 });
+	expect(events).toEqual([
+		"keyboardShowStart",
+		"keyboardShow",
+		"keyboardHideStart",
+		"keyboardHide",
+	]);
+});
+
+async function lateResize(height, configuration) {
+	vi.stubGlobal("innerHeight", height);
+	const { promise, resolve } = Promise.withResolvers();
+	mocks.configuration.mockReturnValue(promise);
+	const handled = [
+		mocks.resize.get("resizeStart")(),
+		mocks.resize.get("resize")(),
+	];
+	resolve(configuration);
+	await Promise.all(handled);
+}
+
 async function resize(height, configuration) {
 	vi.stubGlobal("innerHeight", height);
 	mocks.configuration.mockResolvedValue(configuration);

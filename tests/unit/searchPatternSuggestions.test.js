@@ -3,11 +3,15 @@
 import PatternHistory from "sidebarApps/searchInFiles/patternHistory";
 import patternSuggestions from "sidebarApps/searchInFiles/patternSuggestions";
 import confirm from "dialogs/confirm";
+import keyboardHandler from "handlers/keyboard";
 import actionStack from "lib/actionStack";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("sidebarApps/searchInFiles/patternSuggestions.scss", () => ({}));
 vi.mock("dialogs/confirm", () => ({ default: vi.fn() }));
+vi.mock("handlers/keyboard", () => ({
+	default: { on: vi.fn(), off: vi.fn() },
+}));
 vi.mock("lib/actionStack", () => ({
 	default: { push: vi.fn(), remove: vi.fn() },
 }));
@@ -275,6 +279,21 @@ describe("pattern suggestions", () => {
 		$input.click();
 		expect(panel()).not.toBeNull();
 		expect(actionStack.push).toHaveBeenCalledTimes(2);
+	});
+
+	it("closes as soon as the keyboard starts hiding", () => {
+		history.add({ value: "alpha" });
+		$input.focus();
+		const [eventName, onKeyboardHide] = keyboardHandler.on.mock.calls[0];
+		expect(eventName).toBe("keyboardHideStart");
+
+		onKeyboardHide();
+		expect(panel()).toBeNull();
+		expect(document.activeElement).toBe($input);
+		expect(keyboardHandler.off).toHaveBeenCalledExactlyOnceWith(
+			"keyboardHideStart",
+			onKeyboardHide,
+		);
 	});
 
 	it("closes with back, Escape and a tap outside", async () => {

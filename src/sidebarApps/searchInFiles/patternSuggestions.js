@@ -1,5 +1,6 @@
 import "./patternSuggestions.scss";
 import confirm from "dialogs/confirm";
+import keyboardHandler from "handlers/keyboard";
 import tag from "html-tag-js";
 import actionStack from "lib/actionStack";
 
@@ -102,6 +103,8 @@ export default function patternSuggestions(
 		document.addEventListener("pointerdown", onPointerDown, true);
 		document.addEventListener("pointercancel", onPointerCancel, true);
 		document.addEventListener("click", onDocumentClick, true);
+		// The input loses focus only after the keyboard has finished closing.
+		keyboardHandler.on("keyboardHideStart", hide);
 		actionStack.push({ id: ACTION_ID, action: hide });
 	}
 
@@ -113,6 +116,7 @@ export default function patternSuggestions(
 		document.removeEventListener("pointerdown", onPointerDown, true);
 		document.removeEventListener("pointercancel", onPointerCancel, true);
 		document.removeEventListener("click", onDocumentClick, true);
+		keyboardHandler.off("keyboardHideStart", hide);
 		actionStack.remove(ACTION_ID);
 	}
 

@@ -6,6 +6,9 @@ import vm from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("dialogs/confirm", () => ({ default: vi.fn() }));
+vi.mock("handlers/keyboard", () => ({
+	default: { on: vi.fn(), off: vi.fn() },
+}));
 vi.mock("lib/actionStack", () => ({
 	default: { push: vi.fn(), remove: vi.fn() },
 }));
