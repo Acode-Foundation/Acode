@@ -64,12 +64,19 @@
   }
 
   .details {
+    display: flex;
     flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
     min-width: 0;
     padding: 4px 0;
   }
 
+  // Leaves the options on the same line only when the whole pattern fits there.
   .pattern {
+    flex: 1 1 auto;
+    max-width: 100%;
     display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
@@ -87,9 +94,12 @@
     font-weight: 700;
   }
 
+  .pattern-options {
+    display: flex;
+    gap: 4px;
+  }
+
   .option {
-    display: inline-block;
-    margin: 2px 4px 0 0;
     padding: 0 5px;
     border: 1px solid var(--border-color);
     border-radius: 4px;

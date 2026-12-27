@@ -5,7 +5,7 @@ import actionStack from "lib/actionStack";
 
 const ACTION_ID = "pattern-suggestions";
 // Three rows and part of the next, which shows that the list scrolls.
-const MAX_HEIGHT = 204;
+const MAX_HEIGHT = 198;
 // Few enough to leave the results below visible.
 const MAX_COMPACT = 3;
 
@@ -224,9 +224,12 @@ function createItem(pattern, query) {
 						className: "pattern",
 						children: highlight(pattern.value, query),
 					}),
-					...getOptionLabels(pattern).map((label) =>
-						tag("span", { className: "option", textContent: label }),
-					),
+					tag("span", {
+						className: "pattern-options",
+						children: getOptionLabels(pattern).map((label) =>
+							tag("span", { className: "option", textContent: label }),
+						),
+					}),
 				],
 			}),
 			tag("button", {
