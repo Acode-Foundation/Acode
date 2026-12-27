@@ -50,7 +50,8 @@ export function merge(base: Values, local: Values, remote: Values): Values {
 
 /**
  * The base that makes the values of `winner` win in a merge with `loser`. What
- * only `loser` has is kept, unless `winner` removed it since `base`.
+ * only `loser` has is kept, also within a setting such as a plugin's, unless
+ * `winner` removed it since `base`.
  */
 export function getBaseToPrefer(
 	winner: Values,
@@ -58,7 +59,15 @@ export function getBaseToPrefer(
 	base: Values = {},
 ): Values {
 	return Object.fromEntries(
-		Object.entries(loser).filter(([key]) => key in winner || key in base),
+		Object.entries(loser)
+			.filter(([key]) => key in winner || key in base)
+			.map(([key, value]) => {
+				const preferred = winner[key];
+				if (!isPlainObject(value) || !isPlainObject(preferred))
+					return [key, value];
+				const synced = isPlainObject(base[key]) ? base[key] : {};
+				return [key, getBaseToPrefer(preferred, value, synced)];
+			}),
 	);
 }
 

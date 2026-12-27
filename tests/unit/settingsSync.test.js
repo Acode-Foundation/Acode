@@ -143,6 +143,39 @@ it.each([
 	expect(server.data.keyBindings).toEqual(tablet.keyBindings());
 });
 
+it.each([
+	["account", { level: 1, onlyPhone: true, onlyTablet: true }],
+	["device", { level: 2, onlyPhone: true, onlyTablet: true }],
+])("keeps plugin options only one side has when choosing the %s", async (choice, expected) => {
+	const [phone, tablet] = await createSyncedDevices({ [PLUGIN]: { level: 0 } });
+	await phone.change({ [PLUGIN]: { level: 1, onlyPhone: true } });
+	await tablet.change(
+		{ [PLUGIN]: { level: 2, onlyTablet: true } },
+		async () => choice,
+	);
+
+	expect(tablet.choose).toHaveBeenCalledOnce();
+	expect(tablet.settings.value[PLUGIN]).toEqual(expected);
+	expect(server.data.settings[PLUGIN]).toEqual(expected);
+});
+
+it.each([
+	["account", { level: 1 }],
+	["device", { level: 2, old: true }],
+])("removes a plugin option the account removed only when choosing the account: %s", async (choice, expected) => {
+	const [phone, tablet] = await createSyncedDevices({
+		[PLUGIN]: { level: 0, old: true },
+	});
+	await phone.change({ [PLUGIN]: { level: 1 } });
+	await tablet.change(
+		{ [PLUGIN]: { level: 2, old: true } },
+		async () => choice,
+	);
+
+	expect(tablet.settings.value[PLUGIN]).toEqual(expected);
+	expect(server.data.settings[PLUGIN]).toEqual(expected);
+});
+
 it("recognizes its own changes when the reply to them got lost", async () => {
 	const [phone] = await createSyncedDevices({ tabSize: 2 });
 	let isOffline = false;
