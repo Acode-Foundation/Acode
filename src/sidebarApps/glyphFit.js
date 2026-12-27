@@ -5,6 +5,7 @@ const SAMPLE_SIZE = 128;
 const MARGIN = SAMPLE_SIZE / 2;
 const CANVAS_HEIGHT = SAMPLE_SIZE * 2;
 const LINE_CENTRE = CANVAS_HEIGHT / 2;
+const UPRIGHT = [1, 0, 0, 1];
 
 /**@type {Map<string, {fontFaces: FontFace[], properties: Record<string, string> | null}>} */
 const measurements = new Map();
@@ -106,14 +107,15 @@ export function fitGlyph(bounds, advance, transform) {
 	const { left, top, width, height } = bounds;
 	const offsetX = left + width / 2 - (MARGIN + advance / 2);
 	const offsetY = top + height / 2 - LINE_CENTRE;
-	const [a, b, c, d] = readOrientation(transform);
+	const orientation = readOrientation(transform);
+	const [a, b, c, d] = orientation;
 
 	return {
 		"--icon-opacity": balanceOpacity(bounds),
 		"--glyph-scale": (fitIcon(width, height) * SAMPLE_SIZE).toFixed(3),
 		"--glyph-x": toEm(-(a * offsetX + c * offsetY)),
 		"--glyph-y": toEm(-(b * offsetX + d * offsetY)),
-		"--glyph-transform": `matrix(${a}, ${b}, ${c}, ${d}, 0, 0)`,
+		"--glyph-transform": toTransform(orientation),
 	};
 }
 
@@ -128,8 +130,21 @@ function readOrientation(transform = "none") {
 	const [a, b, c, d] =
 		name === "matrix3d" ? [matrix[0], matrix[1], matrix[4], matrix[5]] : matrix;
 	const scale = Math.sqrt(Math.abs(a * d - b * c));
-	if (!scale) return [1, 0, 0, 1];
+	if (!scale) return UPRIGHT;
 	return [a, b, c, d].map((value) => Number((value / scale).toFixed(4)));
+}
+
+/**
+ * An upright glyph gets `none`, because an animation that only declares its end,
+ * such as `to { transform: rotate(360deg) }`, stands still if it starts at a matrix.
+ * @param {number[]} orientation first four values of a CSS `matrix()`
+ * @returns {string}
+ */
+function toTransform(orientation) {
+	const isUpright = orientation.every(
+		(value, index) => value === UPRIGHT[index],
+	);
+	return isUpright ? "none" : `matrix(${orientation.join(", ")}, 0, 0)`;
 }
 
 /**

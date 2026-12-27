@@ -78,6 +78,14 @@ describe("fitGlyph", () => {
 		});
 	});
 
+	it("gives an upright glyph no transform, so it can be animated", () => {
+		for (const transform of ["none", "matrix(2, 0, 0, 2, 5, 5)"]) {
+			expect(fitGlyph(bounds, 128, transform)["--glyph-transform"]).toBe(
+				"none",
+			);
+		}
+	});
+
 	it("ignores a transform that collapses the glyph", () => {
 		expect(fitGlyph(bounds, 128, "matrix(0, 0, 0, 0, 0, 0)")).toEqual(
 			fitGlyph(bounds, 128),

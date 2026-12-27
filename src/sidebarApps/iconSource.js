@@ -13,14 +13,26 @@ const TEXT_PATTERN = /^(["'])((?:\\.|(?!\1).)+)\1/s;
 /**
  * Reads what an icon's own CSS paints: an image, or a glyph in `::before`.
  * Returns null when the icon has to be left alone: it paints neither, it adds text
- * such as a badge to its image or inline SVG, or it opted out with
+ * such as a badge to its image or to an icon inside it, or it opted out with
  * `--sidebar-icon: original`.
  * @param {HTMLElement} icon
  * @returns {ImageSource | GlyphSource | null}
  */
 export default function readIconSource(icon) {
 	const source = readOwnSource(icon);
-	return source?.text && icon.querySelector(INLINE_IMAGE) ? null : source;
+	return source?.text && hasInnerIcon(icon) ? null : source;
+}
+
+/**
+ * Tells a plugin's own icon, such as an inline SVG or a font icon, from an
+ * element that only adds to it, such as a counter.
+ * @param {HTMLElement} icon
+ * @returns {boolean}
+ */
+function hasInnerIcon(icon) {
+	return [...icon.querySelectorAll("*")].some(
+		(element) => element.matches(INLINE_IMAGE) || readStyles(element),
+	);
 }
 
 /**

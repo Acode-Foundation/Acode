@@ -95,7 +95,11 @@ body.no-animation {
       opacity: var(--icon-opacity, $idle-opacity);
     }
 
+    // A block has a line of its own, which the glyph is centred on, and unlike an
+    // inline box it can be transformed
     .icon[data-icon-paint="glyph"]::before {
+      display: block;
+      line-height: inherit;
       font-size: calc(var(--glyph-scale) * #{$icon-box});
       position: relative;
       left: var(--glyph-x);

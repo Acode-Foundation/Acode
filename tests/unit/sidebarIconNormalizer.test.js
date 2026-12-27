@@ -21,14 +21,16 @@ vi.mock("utils/helpers", () => ({
 const readStyle = window.getComputedStyle.bind(window);
 let normalizer;
 let beforeStyle;
+let innerStyles;
 
 beforeEach(async () => {
 	vi.resetModules();
 	localStorage.clear();
 	document.body.replaceChildren();
 	beforeStyle = { content: "none" };
+	innerStyles = new Map();
 	vi.stubGlobal("getComputedStyle", (element, pseudo) =>
-		pseudo ? beforeStyle : readStyle(element),
+		pseudo ? (innerStyles.get(element) ?? beforeStyle) : readStyle(element),
 	);
 	vi.stubGlobal("DOMTokenList", document.body.classList.constructor);
 	const { default: loadPolyFill } = await import("utils/polyfill");
@@ -144,6 +146,31 @@ describe("sidebar icon normalizer", () => {
 
 		expect(icon.dataset.iconPaint).toBeUndefined();
 		expect(measureGlyph).not.toHaveBeenCalled();
+	});
+
+	it("leaves a text badge on a font icon inside the icon alone", async () => {
+		beforeStyle = glyphStyle("3");
+		const icon = addIcon("");
+		const fontIcon = document.createElement("i");
+		innerStyles.set(fontIcon, glyphStyle("\ue900"));
+		icon.append(fontIcon);
+		normalizer.watch(icon);
+		await Promise.resolve();
+
+		expect(icon.dataset.iconPaint).toBeUndefined();
+		expect(measureGlyph).not.toHaveBeenCalled();
+	});
+
+	it("still sizes a glyph that has a counter element", async () => {
+		beforeStyle = glyphStyle("\ue900");
+		const icon = addIcon("");
+		const counter = document.createElement("span");
+		counter.textContent = "3";
+		innerStyles.set(counter, { content: "none" });
+		icon.append(counter);
+		normalizer.watch(icon);
+
+		await vi.waitFor(() => expect(icon.dataset.iconPaint).toBe("glyph"));
 	});
 
 	it("lets go of a glyph once an inline SVG is added", async () => {
