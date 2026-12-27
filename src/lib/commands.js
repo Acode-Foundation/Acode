@@ -142,7 +142,10 @@ async function closeTabs(files, options = {}) {
 			if (!doSave) return false;
 			save = true;
 		} else {
-			const doClose = await confirm(strings["warning"], closeWarning);
+			const doClose = await confirm(strings["warning"], closeWarning, false, {
+				confirmText: strings.close,
+				danger: true,
+			});
 			if (!doClose) return false;
 		}
 	}

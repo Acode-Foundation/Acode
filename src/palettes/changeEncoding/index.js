@@ -27,7 +27,9 @@ export async function reopenWithNewEncoding(encoding) {
 	const message = strings["change encoding"]
 		.replace("{file}", file.filename)
 		.replace("{encoding}", encoding);
-	const confirmation = await confirm(strings.warning, message);
+	const confirmation = await confirm(strings.warning, message, false, {
+		danger: file.isUnsaved,
+	});
 
 	if (!confirmation) return;
 

@@ -147,6 +147,8 @@ export default function CustomThemeInclude({ onSave } = {}) {
 			const discard = await confirm(
 				strings.warning,
 				strings["theme-editor:discard"],
+				false,
+				{ danger: true },
 			);
 			if (!discard) return;
 		}

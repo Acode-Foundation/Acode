@@ -615,6 +615,8 @@ export default function lspServerDetail(serverId) {
 							fillTemplate(strings["lsp-remove-custom-server-confirm"], {
 								server: snapshot.liveServer.label || serverId,
 							}),
+							false,
+							{ danger: true },
 						))
 					) {
 						break;
@@ -676,6 +678,8 @@ export default function lspServerDetail(serverId) {
 							fillTemplate(strings["lsp-remove-installed-files"], {
 								server: snapshot.liveServer.label || serverId,
 							}),
+							false,
+							{ danger: true },
 						))
 					) {
 						break;
