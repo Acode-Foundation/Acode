@@ -305,6 +305,7 @@ glass.glassTint = {
 	page: "243, 244, 251",
 	floating: "255, 255, 255",
 	backdropFilter: "contrast(0.2) brightness(1.8)",
+	unfilteredOpacity: 0.88,
 };
 
 const neon = createBuiltInTheme("Neon");
@@ -355,7 +356,8 @@ glassDark.preferredTerminalTheme = "glassDark";
 glassDark.glassTint = {
 	page: "31, 31, 42",
 	floating: "42, 42, 57",
-	backdropFilter: "brightness(0.3)",
+	backdropFilter: "brightness(0.2)",
+	unfilteredOpacity: 1,
 };
 
 const sunset = createBuiltInTheme("Sunset", "light");

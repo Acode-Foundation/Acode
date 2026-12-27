@@ -4,6 +4,7 @@ const TINT = {
 	page: "243, 244, 251",
 	floating: "255, 255, 255",
 	backdropFilter: "brightness(0.45)",
+	unfilteredOpacity: 0.88,
 };
 const BLURRED =
 	":root {--glass-color: rgba(255, 255, 255, 0.68);--glass-page-color: rgba(243, 244, 251, 0.72);--glass-filter: blur(18px) saturate(1.6) brightness(0.45);}";

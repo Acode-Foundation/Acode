@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { PAGE_OPACITY } from "theme/glass";
+import { FLOATING_OPACITY, PAGE_OPACITY } from "theme/glass";
 import { expect, it } from "vitest";
 import loadThemes, { readChannels } from "../helpers/loadThemes";
 
@@ -30,12 +30,13 @@ it("keeps links and errors on glass readable over any editor", () => {
 	const { builtInThemes } = loadThemes();
 	for (const theme of builtInThemes.filter(({ glassTint }) => glassTint)) {
 		for (const editor of ["rgb(0, 0, 0)", "rgb(255, 255, 255)"]) {
-			const page = seeThroughPage(theme, editor);
-			for (const color of [theme.linkTextColor, theme.errorTextColor]) {
-				expect(
-					getContrast(readChannels(color), page),
-					`${theme.name}: ${color} over ${editor}`,
-				).toBeGreaterThan(READABLE_CONTRAST);
+			for (const [surface, background] of getSurfaces(theme, editor)) {
+				for (const color of [theme.linkTextColor, theme.errorTextColor]) {
+					expect(
+						getContrast(readChannels(color), background),
+						`${theme.name} ${surface}: ${color} over ${editor}`,
+					).toBeGreaterThan(READABLE_CONTRAST);
+				}
 			}
 		}
 	}
@@ -60,13 +61,27 @@ it("updates glass when the device changes how transparent it is", () => {
 	expect(setUiTheme.mock.lastCall).toBe(dimmedBars);
 });
 
-function seeThroughPage({ glassTint, secondaryColor }, editor) {
-	const behind = readChannels(editor).map((channel) =>
+function getSurfaces(theme, editor) {
+	const { glassTint } = theme;
+	const page = readChannels(theme.secondaryColor);
+	const floating = readChannels(theme.popupBackgroundColor);
+	const unfiltered = readChannels(editor);
+	const filtered = unfiltered.map((channel) =>
 		applyFilters(channel, glassTint.backdropFilter),
 	);
-	return readChannels(secondaryColor).map(
-		(channel, index) =>
-			channel * PAGE_OPACITY + behind[index] * (1 - PAGE_OPACITY),
+	return [
+		["page", overlay(page, PAGE_OPACITY, filtered)],
+		["menu", overlay(floating, FLOATING_OPACITY, filtered)],
+		[
+			"menu without blur",
+			overlay(floating, glassTint.unfilteredOpacity, unfiltered),
+		],
+	];
+}
+
+function overlay(top, opacity, bottom) {
+	return top.map(
+		(channel, index) => channel * opacity + bottom[index] * (1 - opacity),
 	);
 }
 

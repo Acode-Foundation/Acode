@@ -1,9 +1,7 @@
 import platform from "lib/platform";
 
 const BLUR = "blur(18px) saturate(1.6)";
-const BLURRED_OPACITY = 0.68;
-/** Text behind the surface stays sharp here, so less of it may show through. */
-const PLAIN_OPACITY = 0.88;
+export const FLOATING_OPACITY = 0.68;
 export const PAGE_OPACITY = 0.72;
 
 const REDUCED_TRANSPARENCY = "(prefers-reduced-transparency: reduce)";
@@ -18,6 +16,11 @@ export interface GlassTint {
 	 * the opposite type doesn't make the text hard to read.
 	 */
 	backdropFilter: string;
+	/**
+	 * Opacity of dialogs and menus on devices that can't blur or filter what's
+	 * behind them.
+	 */
+	unfilteredOpacity: number;
 }
 
 /**
@@ -27,10 +30,10 @@ export interface GlassTint {
 export default function getGlassStyles(tint: GlassTint | null): string {
 	if (!tint || reducesTransparency()) return "";
 	if (!canBlur()) {
-		return `:root {--glass-color: rgba(${tint.floating}, ${PLAIN_OPACITY});}`;
+		return `:root {--glass-color: rgba(${tint.floating}, ${tint.unfilteredOpacity});}`;
 	}
 	const { page, floating, backdropFilter } = tint;
-	return `:root {--glass-color: rgba(${floating}, ${BLURRED_OPACITY});--glass-page-color: rgba(${page}, ${PAGE_OPACITY});--glass-filter: ${BLUR} ${backdropFilter};}`;
+	return `:root {--glass-color: rgba(${floating}, ${FLOATING_OPACITY});--glass-page-color: rgba(${page}, ${PAGE_OPACITY});--glass-filter: ${BLUR} ${backdropFilter};}`;
 }
 
 /** Calls back when the device starts or stops reducing transparency. */
