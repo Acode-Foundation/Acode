@@ -31,41 +31,50 @@ export class RequestError extends Error {
 	}
 }
 
+/** Every request names its account, so that the server refuses it if another one is signed in by then. */
 export default {
-	read(knownRevision?: number): Promise<AccountCopy> {
-		return request(knownRevision ? `?revision=${knownRevision}` : "");
+	read(userId: number, knownRevision?: number): Promise<AccountCopy> {
+		return request(userId, knownRevision ? `?revision=${knownRevision}` : "");
 	},
 	write(
+		userId: number,
 		baseRevision: number,
 		changes: DocumentChanges,
 	): Promise<{ revision: number }> {
-		return request("", {
+		return request(userId, "", {
 			method: "PATCH",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ baseRevision, changes }),
 		});
 	},
-	erase(): Promise<void> {
-		return request("", {
+	erase(userId: number): Promise<void> {
+		return request(userId, "", {
 			method: "DELETE",
 			headers: { "X-Requested-With": "XMLHttpRequest" },
 		});
 	},
-	async versions(): Promise<Version[]> {
-		return (await request("/history")).versions;
+	async versions(userId: number): Promise<Version[]> {
+		return (await request(userId, "/history")).versions;
 	},
 	readVersion(
+		userId: number,
 		revision: number,
 	): Promise<{ revision: number; data: SettingsDocument }> {
-		return request(`/history/${revision}`);
+		return request(userId, `/history/${revision}`);
 	},
 };
 
-async function request(path: string, options: RequestInit = {}): Promise<any> {
+async function request(
+	userId: number,
+	path: string,
+	options: RequestInit = {},
+): Promise<any> {
+	const url = new URL(`${config.API_BASE}/settings-sync${path}`);
+	url.searchParams.set("user", String(userId));
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
 	try {
-		const response = await fetch(`${config.API_BASE}/settings-sync${path}`, {
+		const response = await fetch(url.href, {
 			cache: "no-store",
 			...options,
 			signal: controller.signal,

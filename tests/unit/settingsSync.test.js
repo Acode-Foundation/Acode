@@ -10,7 +10,7 @@ let account;
 let devices;
 
 beforeEach(() => {
-	server = createSyncServer();
+	server = createSyncServer(ACCOUNT.id);
 	account = ACCOUNT;
 	devices = [];
 	vi.stubGlobal("fetch", server.fetch);
@@ -310,6 +310,13 @@ it.each([
 	["value", "Bearer abc"],
 	["server", "https://user:hunter2@example.com"],
 	["value", "-----BEGIN PRIVATE KEY-----"],
+	["passwordValue", "hunter2"],
+	["clientSecretText", "hunter2"],
+	["openaiApiKeyValue", "abc"],
+	["smtpPass", "hunter2"],
+	["token2", "abc"],
+	["value", "0123456789abcdef0123456789abcdef"],
+	["value", `${"Ab1/".repeat(21)}Ab==`],
 ])("never uploads a secret kept as %s: %s", async (name, secret) => {
 	const phone = await createDevice({
 		settings: { [PLUGIN]: { level: 1, [name]: secret } },
@@ -330,6 +337,9 @@ it("uploads plugin settings that only resemble secrets", async () => {
 		language: "sk-SK",
 		theme: "Basic dark",
 		url: "https://example.com/user@home",
+		profile: "0b8f7c1e-7d1b-4c57-9f5e-2a6f0c9d1e3b",
+		folder: "/storage/emulated/0/Documents/projects/website",
+		tokenColor: "red",
 	};
 	const phone = await createDevice({ settings: { [PLUGIN]: settings } });
 	await phone.enable();
@@ -506,6 +516,31 @@ it("goes back to an earlier version and keeps settings added since", async () =>
 		expect(value).toMatchObject({ tabSize: 8, softTab: true, addedLater: 1 });
 });
 
+it.each([
+	["there are changes", { tabSize: 3 }],
+	["nothing changed", {}],
+])("stops when the server sees another account than the app and %s", async (_name, changes) => {
+	const phone = await createDevice({ settings: { tabSize: 8 } });
+	await phone.enable();
+	const { data } = server;
+	server.userId = 8;
+
+	await phone.change(changes);
+	await phone.run(() => phone.sync.sync());
+	expect(server.data).toEqual(data);
+	expect(await phone.run(() => phone.sync.status.state)).toBe("off");
+	expect(phone.settings.value.tabSize).toBe(changes.tabSize ?? 8);
+});
+
+it("doesn't delete another account's copy", async () => {
+	const phone = await createDevice({ settings: { tabSize: 8 } });
+	await phone.enable();
+	server.userId = 8;
+
+	await expect(phone.run(() => phone.sync.erase())).rejects.toThrow();
+	expect(server.data.settings.tabSize).toBe(8);
+});
+
 it("needs a signed-in account with Pro, and never mixes accounts", async () => {
 	const phone = await createDevice({ settings: { tabSize: 8 } });
 	for (const [user, status] of [
@@ -532,7 +567,7 @@ it.each([
 ])("stops when another account signs in while it %s", async (_name, during) => {
 	const phone = await createDevice({ settings: { tabSize: 8 } });
 	await phone.enable();
-	const other = createSyncServer();
+	const other = createSyncServer(8);
 	other.revision = server.revision + 5;
 	other.data = { settings: { tabSize: 3 }, keyBindings: {} };
 	server.refuse = (method) => {

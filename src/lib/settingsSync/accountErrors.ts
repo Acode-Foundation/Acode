@@ -12,6 +12,11 @@ export function isAccountError(error: unknown): boolean {
 	return [401, 403].includes(getStatus(error));
 }
 
+/** Whether the server refused a request because someone else is signed in. */
+export function isOtherAccount(error: unknown): boolean {
+	return getStatus(error) === 412;
+}
+
 function getStatus(error: unknown): number {
 	return error instanceof RequestError ? error.status : 0;
 }

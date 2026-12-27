@@ -50,7 +50,7 @@ export default async function exchange(
 
 		const base = getCompleteBase(state);
 		if (!base) {
-			const interruption = await receive(await api.read(), skipped);
+			const interruption = await receive(await api.read(state.userId), skipped);
 			if (interruption) return interruption;
 			isCurrent = true;
 			continue;
@@ -77,7 +77,7 @@ export default async function exchange(
 		}
 
 		if (isCurrent) return "synced";
-		const copy = await api.read(state.revision);
+		const copy = await api.read(state.userId, state.revision);
 		isCurrent = true;
 		if (copy.unchanged) {
 			saveState({ ...state, syncedAt: Date.now() });
@@ -163,7 +163,7 @@ async function send(
 ): Promise<AccountCopy | undefined> {
 	saveState({ ...state, sent: local });
 	try {
-		const { revision } = await api.write(state.revision, changes);
+		const { revision } = await api.write(state.userId, state.revision, changes);
 		saveState({ ...state, revision, base: local, syncedAt: Date.now() });
 	} catch (error) {
 		if (!(error instanceof RequestError) || error.status >= 500) throw error;
@@ -184,7 +184,7 @@ async function confirmSent(
 	state: SyncState,
 	sent: SettingsDocument,
 ): Promise<void> {
-	const { revision, data } = await api.read(state.revision);
+	const { revision, data } = await api.read(state.userId, state.revision);
 	const hasArrived =
 		data &&
 		isEmpty(getChanges(sent.settings, data.settings)) &&

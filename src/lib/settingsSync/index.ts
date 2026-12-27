@@ -1,7 +1,11 @@
 import toast from "components/toast";
 import auth, { loginEvents } from "lib/auth";
 import appSettings from "lib/settings";
-import { getErrorMessage, isAccountError } from "./accountErrors";
+import {
+	getErrorMessage,
+	isAccountError,
+	isOtherAccount,
+} from "./accountErrors";
 import api, { type SettingsDocument, type Version } from "./api";
 import choosePreference, { type Preference } from "./choosePreference";
 import { applyToDevice, hasOwnChoices, readDevice } from "./device";
@@ -76,7 +80,7 @@ class SettingsSync {
 	enable(choose: Choose): Promise<boolean> {
 		return this.#enqueue(async () => {
 			const user = await getProUser(true);
-			const copy = await api.read();
+			const copy = await api.read(user.id);
 			let preference: Preference | undefined = "device";
 			if (copy.data) {
 				const local = await readDevice(NOTHING, this.#skipped);
@@ -106,19 +110,19 @@ class SettingsSync {
 	/** Deletes the account's copy, which also turns sync off on other devices. */
 	erase(): Promise<void> {
 		return this.#enqueue(async () => {
-			await api.erase();
+			await api.erase(getUserId());
 			this.#stop();
 		});
 	}
 
-	versions(): Promise<Version[]> {
-		return api.versions();
+	async versions(): Promise<Version[]> {
+		return api.versions(getUserId());
 	}
 
 	/** Goes back to an earlier version. Settings it doesn't know stay as they are. */
 	restore(revision: number): Promise<void> {
 		const restoring = this.#enqueue(async () => {
-			const { data } = await api.readVersion(revision);
+			const { data } = await api.readVersion(getUserId(), revision);
 			const local = await readDevice(NOTHING, this.#skipped);
 			const target = {
 				settings: { ...local.settings, ...data.settings },
@@ -167,6 +171,7 @@ class SettingsSync {
 			if (outcome !== "synced") this.#stop();
 			else if (checkAccount) this.#checkedAt = Date.now();
 		} catch (error) {
+			if (isOtherAccount(error)) return this.#stop();
 			this.#checkAccount ||= checkAccount;
 			throw error;
 		}
@@ -235,3 +240,9 @@ class SettingsSync {
 }
 
 export default new SettingsSync();
+
+function getUserId(): number {
+	const state = loadState();
+	if (!state) throw new Error("Settings sync is off");
+	return state.userId;
+}

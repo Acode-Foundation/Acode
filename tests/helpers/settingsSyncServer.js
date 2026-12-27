@@ -1,6 +1,8 @@
 /** Answers `/api/settings-sync` like the server does. Limits and storage are tested there. */
-export default function createSyncServer() {
+export default function createSyncServer(userId) {
 	const server = {
+		/** Who is signed in when a request arrives. */
+		userId,
 		requests: [],
 		revision: 0,
 		data: null,
@@ -8,9 +10,11 @@ export default function createSyncServer() {
 		refuse: null,
 		async fetch(url, { method = "GET", body } = {}) {
 			server.requests.push(method);
+			const { pathname, searchParams } = new URL(url);
 			const refused = server.refuse?.(method, body && JSON.parse(body));
 			if (refused) return Response.json(refused.body, refused);
-			const { pathname, searchParams } = new URL(url);
+			if (Number(searchParams.get("user")) !== server.userId)
+				return Response.json({ error: "Another account" }, { status: 412 });
 			const [, version] = pathname.split("/history");
 			if (version === "")
 				return Response.json({
