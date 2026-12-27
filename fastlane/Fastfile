@@ -28,6 +28,8 @@ lane :upload_build do |options|
       skip_screenshots: true,
       skip_app_version_update: true,
       run_precheck_before_submit: false,
+      # fastlane/metadata holds platform folders, which fastlane would reject as unknown languages.
+      ignore_language_directory_validation: true,
       force: true
     )
   end
