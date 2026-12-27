@@ -144,6 +144,7 @@ final class BackgroundSession {
 
     private func enterBackground() {
         background = true
+        guest.setUnattended(true)
         // Work can also start while the app is inactive but still visible.
         leave()
         guard leftAt != nil else {
@@ -152,7 +153,6 @@ final class BackgroundSession {
             endRuntime(success: true)
             return
         }
-        guest.setUnattended(true)
         held?.start()
         graceTask = grace.begin { [weak self] in self?.graceExpired() }
         if graceTask == .invalid, !extended { finish(success: false) }

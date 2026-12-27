@@ -15,7 +15,7 @@ final class BackgroundSessionTests: XCTestCase {
         busy = false
         let session = makeSession()
         leaveApp()
-        XCTAssertEqual(events, ["suspend"])
+        XCTAssertEqual(events, ["unattended", "suspend"])
         XCTAssertEqual(runtime.events, [])
         XCTAssertNil(grace.onExpire)
         withExtendedLifetime(session) {}
@@ -194,7 +194,7 @@ final class BackgroundSessionTests: XCTestCase {
         let session = makeSession()
         session.enabled = false
         leaveApp()
-        XCTAssertEqual(events, ["suspend"])
+        XCTAssertEqual(events, ["unattended", "suspend"])
         XCTAssertEqual(runtime.events, [])
     }
 

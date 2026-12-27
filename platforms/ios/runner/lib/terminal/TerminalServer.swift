@@ -18,6 +18,7 @@ final class TerminalServer {
     private let runtime = AlpineRuntime.shared
     private(set) var shell = ""
     private var accelerated = false
+    private var unattended = false
     private let sessions = TerminalSessionRegistry()
 
     init(queue: DispatchQueue, notifications: NotificationCenter, makeListener: @escaping LocalHTTPServer.ListenerFactory) {
@@ -47,6 +48,7 @@ final class TerminalServer {
 
     func setUnattended(_ unattended: Bool) {
         queue.async { [self] in
+            self.unattended = unattended
             for session in sessions.live.values { session.setUnattended(unattended) }
         }
     }
@@ -99,6 +101,8 @@ final class TerminalServer {
         // Browsers send cross-origin simple POSTs and WebSocket upgrades without a
         // preflight, so preview or in-app browser pages could otherwise run commands.
         guard Self.allows(origin: request.headers["origin"]) else { respond(403, ["error": "Origin not allowed"]); return }
+        // Other apps can reach this port and need no Origin. Open terminals stay connected meanwhile.
+        guard !unattended else { respond(503, ["error": "Acode is in the background"]); return }
         let pid = parts.count >= 2 && parts[0] == "terminals" ? Int32(parts[1]) : nil
         switch (request.method, parts.count) {
         case ("OPTIONS", _): respond(204, "")

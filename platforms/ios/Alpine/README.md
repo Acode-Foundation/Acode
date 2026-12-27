@@ -25,6 +25,8 @@ in place across app updates. The Node limits below apply to Linux commands.
 The Swift session sends the first output after an idle period immediately
 and batches bursts for up to 8 ms, flushing earlier at 8 KiB.
 The AXS binary stays in the guest as `axs` for users and plugins.
+While Acode is in the background the server answers new requests with 503,
+because other apps can reach its port. Open terminals stay connected.
 
 The native Executor services use guest processes and pipes. Apple
 Network.framework supplies the raw process WebSocket transport for
