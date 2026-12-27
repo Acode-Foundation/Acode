@@ -58,7 +58,7 @@ describe("actionStack app exit", () => {
 		actionStack.onCloseApp = undefined;
 		actionStack.unfreeze();
 		globalThis.acode = { exitAppMessage: "Close Acode?" };
-		globalThis.strings = { warning: "Warning" };
+		globalThis.strings = { warning: "Warning", close: "Close" };
 		setNavigator();
 	});
 
@@ -88,7 +88,7 @@ describe("actionStack app exit", () => {
 			"Warning",
 			"Close Acode?",
 			false,
-			{ danger: true },
+			{ confirmText: "Close", danger: true },
 		);
 		expect(mocks.showInterstitialIfReady).not.toHaveBeenCalled();
 		expect(mocks.exitApp).toHaveBeenCalledOnce();
@@ -106,7 +106,7 @@ describe("actionStack app exit", () => {
 			"Warning",
 			"Close the app?",
 			false,
-			{ danger: false },
+			{ confirmText: "Close", danger: false },
 		);
 	});
 

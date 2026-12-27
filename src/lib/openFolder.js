@@ -699,6 +699,7 @@ function execOperation(type, action, url, $target, name) {
 	async function deleteFile() {
 		const msg = strings["delete entry"].replace("{name}", name);
 		const confirmation = await confirm(strings.warning, msg, false, {
+			confirmText: strings.delete,
 			danger: true,
 		});
 		if (!confirmation) return;
@@ -1269,6 +1270,7 @@ async function handleSelectionAction(action, items, targetUrl) {
 async function deleteEntries(items) {
 	const msg = strings["delete entries"].replace("{count}", items.length);
 	const confirmation = await confirm(strings.warning, msg, false, {
+		confirmText: strings.delete,
 		danger: true,
 	});
 	if (!confirmation) return false;

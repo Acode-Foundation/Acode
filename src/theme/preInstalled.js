@@ -63,6 +63,7 @@ ocean.popupBackgroundColor = "rgb(32, 32, 44)";
 ocean.popupTextColor = WHITE;
 ocean.popupActiveColor = "rgb(255, 215, 0)";
 ocean.boxShadowColor = "rgba(0, 0, 0, 0.5)";
+ocean.dangerColor = "rgb(220, 38, 38)";
 ocean.preferredEditorTheme = "solarizedDark";
 ocean.preferredFont = "Fira Code";
 ocean.preferredTerminalTheme = "ocean";
@@ -550,10 +551,13 @@ blossom.preferredTerminalTheme = "light";
 const custom = createBuiltInTheme("Custom");
 custom.autoDarkened = true;
 
+const legacy = createBuiltInTheme("Legacy", "dark", "free");
+legacy.dangerColor = "rgb(220, 38, 38)";
+
 export default [
 	system,
 	custom,
-	createBuiltInTheme("Legacy", "dark", "free"),
+	legacy,
 	dark,
 	light,
 	glass,

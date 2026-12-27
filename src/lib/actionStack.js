@@ -86,7 +86,7 @@ export default {
 				strings.warning,
 				unsavedMessage || strings["close app"].capitalize(0),
 				false,
-				{ danger: Boolean(unsavedMessage) },
+				{ confirmText: strings.close, danger: Boolean(unsavedMessage) },
 			);
 		}
 

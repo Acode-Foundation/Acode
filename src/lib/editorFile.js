@@ -1438,7 +1438,7 @@ export default class EditorFile {
 				strings.warning,
 				strings["unsaved file"],
 				false,
-				{ danger: true },
+				{ confirmText: strings.close, danger: true },
 			);
 			if (!confirmation) return false;
 		}

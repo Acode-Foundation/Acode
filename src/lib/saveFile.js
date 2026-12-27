@@ -174,7 +174,7 @@ async function saveFile(
 					strings.warning || "Warning",
 					`${file.filename}: the source has changed or its saved version could not be verified. Overwrite it with this document?`,
 					false,
-					{ danger: true },
+					{ confirmText: strings.overwrite, danger: true },
 				);
 				if (!overwrite || !isCurrent()) return false;
 			}

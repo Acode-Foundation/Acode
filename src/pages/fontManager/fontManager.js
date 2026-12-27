@@ -369,7 +369,7 @@ export default function fontManager() {
 			"Delete Font",
 			`Are you sure you want to delete "${fontName}"?`,
 			false,
-			{ danger: true },
+			{ confirmText: strings.delete, danger: true },
 		);
 
 		if (shouldDelete) {

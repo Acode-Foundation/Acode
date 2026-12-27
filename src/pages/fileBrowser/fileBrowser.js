@@ -557,6 +557,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 								).replace("{count}", removable.length);
 
 					const confirmation = await confirm(strings.warning, message, false, {
+						confirmText: strings.remove,
 						danger: true,
 					});
 					if (!confirmation) break;
@@ -676,7 +677,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 						strings.warning,
 						confirmMessage,
 						false,
-						{ danger: true },
+						{ confirmText: strings.delete, danger: true },
 					);
 					if (!confirmation) break;
 
@@ -1082,7 +1083,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 										)
 									: `"${name}" already exists in this location.`,
 								false,
-								{ danger: true },
+								{ confirmText: strings.overwrite, danger: true },
 							);
 							if (!confirmation) return false;
 
@@ -1407,7 +1408,10 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 							strings.warning,
 							message,
 							false,
-							{ danger: true },
+							{
+								confirmText: uuid ? strings.remove : strings.delete,
+								danger: true,
+							},
 						);
 						if (!confirmation) break;
 						await deleteFunction();
