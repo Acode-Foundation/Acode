@@ -11,6 +11,11 @@ function setup(files, capabilities = platform) {
 	const toast = vi.fn(),
 		error = vi.fn();
 	const progress = { setMessage: vi.fn(), destroy: vi.fn() };
+	const palettes = {
+		"palettes/changeMode": vi.fn(),
+		"palettes/commandPalette": vi.fn(),
+		"palettes/findFile": vi.fn(),
+	};
 	const dependencies = Object.fromEntries(
 		[
 			"fileSystem",
@@ -39,6 +44,7 @@ function setup(files, capabilities = platform) {
 		{
 			"./platform": capabilities,
 			...dependencies,
+			...palettes,
 			"dialogs/confirm": async () => true,
 			"dialogs/select": async () => "save",
 			"dialogs/loader": { create: () => progress },
@@ -47,7 +53,7 @@ function setup(files, capabilities = platform) {
 		},
 		{ editorManager: manager, strings: {}, toast },
 	);
-	return { ...module, manager, toast, error, progress };
+	return { ...module, manager, toast, error, progress, palettes };
 }
 function tab(id, type = "docs") {
 	const file = {
@@ -304,4 +310,14 @@ it.each([
 	}
 	expect(commands.share).toBeTypeOf("function");
 	expect(commands["open-with"]).toBeTypeOf("function");
+});
+
+it.each([
+	["command-palette", "palettes/commandPalette"],
+	["find-file", "palettes/findFile"],
+	["syntax", "palettes/changeMode"],
+])("opens %s before the keyboard can start hiding", (command, palette) => {
+	const { default: commands, palettes } = setup([]);
+	commands[command]();
+	expect(palettes[palette]).toHaveBeenCalledOnce();
 });
