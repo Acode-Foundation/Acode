@@ -1,3 +1,4 @@
+import { loadTerminalManager } from "components/terminal/loader";
 import fsOperation from "../fileSystem";
 import Url from "../utils/Url";
 import fileTypeHandler from "./fileTypeHandler";
@@ -90,6 +91,13 @@ export default async function loadPlugins(loadOnlyTheme = false) {
 					enabledMap[pluginId] !== true &&
 					!BROKEN_PLUGINS.has(pluginId)
 				);
+			});
+		}
+
+		if (!loadOnlyTheme && pluginsToLoad.length) {
+			// Plugins may use the synchronous terminal APIs, so have them ready.
+			await loadTerminalManager().catch((error) => {
+				console.error("Failed to load terminal module:", error);
 			});
 		}
 

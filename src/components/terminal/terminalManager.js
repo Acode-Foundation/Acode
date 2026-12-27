@@ -19,11 +19,10 @@ import {
 	applyBackgroundSessions,
 	syncBackgroundSource,
 } from "./backgroundSessions";
+import { TERMINAL_SESSION_STORAGE_KEY } from "./loader";
 import TerminalComponent from "./terminal";
 import { getTerminalSettings } from "./terminalDefaults";
 import TerminalTouchSelection from "./terminalTouchSelection";
-
-const TERMINAL_SESSION_STORAGE_KEY = "acodeTerminalSessions";
 
 class TerminalManager {
 	constructor() {
