@@ -68,6 +68,7 @@ import { initFileList } from "lib/fileList";
 import fonts from "lib/fonts";
 import lang from "lib/lang";
 import loadPlugins from "lib/loadPlugins";
+import lockPaidTheme from "lib/lockPaidTheme";
 import Logger from "lib/logger";
 import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
@@ -336,8 +337,7 @@ async function onDeviceReady() {
 		toast(`Error: ${error.message}`);
 	} finally {
 		// Only the purchase check can upgrade a non-Pro user, so settle it before
-		// the UI is usable: restoreTheme() resets a paid theme while HAS_PRO is
-		// false.
+		// the UI is usable and Pro features look locked.
 		if (!config.HAS_PRO) {
 			await proPurchaseCheck;
 		}
@@ -462,7 +462,7 @@ async function getAndroidSdkInt() {
 /**
  * Hides the splash and loads everything that is not needed for the first
  * frame: plugins, login state and ads.
- * @param {Promise<void>} proPurchaseCheck
+ * @param {Promise<boolean>} proPurchaseCheck
  */
 async function onAppRendered(proPurchaseCheck) {
 	reviewPrompt.recordLaunch();
@@ -511,7 +511,7 @@ async function onAppRendered(proPurchaseCheck) {
 	applySettings.afterRender();
 
 	// The purchase result must be applied before login can upgrade to Pro.
-	await proPurchaseCheck;
+	const isPurchaseCheckFinal = await proPurchaseCheck;
 
 	// Check login status before emitting events
 	try {
@@ -519,6 +519,10 @@ async function onAppRendered(proPurchaseCheck) {
 		if (user) {
 			if (user.acode_pro) enablePro();
 			loginEvents.emit();
+		}
+		// Where the store can't sell Pro it never answers, and only a login grants it.
+		if (isPurchaseCheckFinal || helpers.shouldAllowExternalPurchase()) {
+			lockPaidTheme();
 		}
 	} catch (error) {
 		console.error("Error checking login status:", error);

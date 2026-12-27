@@ -194,6 +194,7 @@ class Settings {
 			scrollSpeed: config.SCROLL_SPEED_NORMAL,
 			scrollPastEnd: "medium",
 			customTheme: this.#customTheme,
+			savedThemes: [],
 			relativeLineNumbers: false,
 			elasticTabstops: false,
 			rtlText: false,
