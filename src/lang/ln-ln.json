@@ -999,7 +999,7 @@
 	"theme-editor:popupBackgroundColor": "Dialog background",
 	"theme-editor:popupTextColor": "Dialog text",
 	"theme-editor:popupIconColor": "Dialog icons",
-	"theme-editor:popupActiveColor": "Dialog buttons",
+	"theme-editor:popupActiveColor": "Selected item in dialogs",
 	"theme-editor:popupBorderColor": "Dialog border",
 	"theme-editor:errorTextColor": "Warnings and errors",
 	"theme-editor:successTextColor": "Success",

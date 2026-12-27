@@ -5,6 +5,7 @@ import {
 	applyBackground,
 	applyMode,
 	applyRandomColors,
+	getBackground,
 	hasBackground,
 	hasTintedBars,
 	setTintedBars,
@@ -52,7 +53,7 @@ export default function quickControls({
 	const backgrounds = swatchRow({
 		title: strings["theme-editor:background"],
 		isActive: (color) => hasBackground(draft.theme, color),
-		getColor: () => draft.theme.secondaryColor,
+		getColor: () => getBackground(draft.theme),
 		onSelect: (color) => draft.edit((theme) => applyBackground(theme, color)),
 		pickColor,
 	});

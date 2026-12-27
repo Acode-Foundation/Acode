@@ -57,8 +57,8 @@ $subtle-surface: rgba(127, 127, 127, 0.14);
 
     &.active {
       box-shadow:
-        0 0 0 2px var(--secondary-color),
-        0 0 0 4px var(--secondary-text-color);
+        inset 0 0 0 2px var(--secondary-text-color),
+        inset 0 0 0 4px var(--secondary-color);
     }
   }
 
@@ -190,17 +190,34 @@ $subtle-surface: rgba(127, 127, 127, 0.14);
   }
 
   .swatches {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    padding: 4px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 34px);
+    justify-content: space-between;
+    gap: 12px 6px;
+    max-width: 440px;
 
     .custom .icon {
-      width: 24px;
-      height: 24px;
+      width: 20px;
+      height: 20px;
       font-size: 0.9rem;
       color: #fff;
       background: rgba(0, 0, 0, 0.45);
+    }
+
+    // Older Android WebViews would collapse the empty buttons.
+    @supports (aspect-ratio: 1) {
+      grid-template-columns: repeat(auto-fill, clamp(28px, 10%, 44px));
+
+      .swatch {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1;
+      }
+
+      .custom .icon {
+        width: 60%;
+        height: 60%;
+      }
     }
   }
 

@@ -104,6 +104,13 @@ export function hasBackground(
 	return isSameColor(theme.secondaryColor, getSurfaces(background).secondary);
 }
 
+/** The color applyBackground() would need to make the current page. */
+export function getBackground(theme: ThemeBuilder): string {
+	return hasBackground(theme, theme.primaryColor)
+		? theme.primaryColor
+		: getPlainBarColor(theme);
+}
+
 export function hasTintedBars(theme: ThemeBuilder): boolean {
 	return isSameColor(theme.primaryColor, getBarColor(theme.activeColor));
 }
@@ -114,8 +121,7 @@ export function setTintedBars(theme: ThemeBuilder, tinted: boolean): void {
 		tintBars(theme);
 		return;
 	}
-	const step = isDarkColor(theme.secondaryColor) ? -0.035 : 0.02;
-	theme.primaryColor = shiftLightness(theme.secondaryColor, step);
+	theme.primaryColor = getPlainBarColor(theme);
 	theme.primaryTextColor = getTextOn(theme.primaryColor);
 }
 
@@ -158,6 +164,10 @@ function getSurfaces(background: string) {
 			background,
 		),
 	};
+}
+
+function getPlainBarColor({ secondaryColor, type }: ThemeBuilder): string {
+	return shiftLightness(secondaryColor, type === "dark" ? -0.035 : 0.02);
 }
 
 function tintBars(theme: ThemeBuilder): void {

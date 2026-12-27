@@ -1,3 +1,5 @@
+import { isSameColor } from "theme/contrast";
+
 /**
  * A row of suggested colors, ending with a button to pick any other one
  * @param {object} options
@@ -58,7 +60,8 @@ export default function swatchRow({
 	}
 
 	async function pickOther() {
-		const color = await pickColor(getColor(), title);
-		if (color) onSelect(color);
+		const current = getColor();
+		const color = await pickColor(current, title);
+		if (color && !isSameColor(color, current)) onSelect(color);
 	}
 }

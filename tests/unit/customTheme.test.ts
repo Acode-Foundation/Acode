@@ -20,6 +20,7 @@ import {
 	applyMode,
 	applyRandomColors,
 	copyTheme,
+	getBackground,
 	hasBackground,
 	hasTintedBars,
 	setColor,
@@ -56,6 +57,19 @@ describe("palette", () => {
 		expect(hasBackground(theme, "#fbf4e8")).toBe(true);
 		applyMode(theme, "dark");
 		expect(theme.type).toBe("dark");
+	});
+
+	it("keeps the page when its own background is picked again", () => {
+		for (const background of ["#000000", "#202020", "#ffffff", "#eef4fd"]) {
+			applyBackground(theme, background);
+			expect(getBackground(theme)).toBe(background);
+			setTintedBars(theme, true);
+			const { secondaryColor } = theme;
+			applyBackground(theme, getBackground(theme));
+			expect(hasBackground(theme, background)).toBe(true);
+			expect(theme.secondaryColor).toBe(secondaryColor);
+			setTintedBars(theme, false);
+		}
 	});
 
 	it("changes the accent without touching the page", () => {

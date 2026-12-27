@@ -60,8 +60,8 @@ export default function CustomThemeInclude({ onSave } = {}) {
 
 	$page.header.append(
 		$undo,
-		$more,
 		<span className="icon check" attr-action="save" onclick={save}></span>,
+		$more,
 	);
 	Contextmenu({
 		toggler: $more,

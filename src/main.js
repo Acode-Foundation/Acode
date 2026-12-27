@@ -462,7 +462,7 @@ async function getAndroidSdkInt() {
 /**
  * Hides the splash and loads everything that is not needed for the first
  * frame: plugins, login state and ads.
- * @param {Promise<void>} proPurchaseCheck
+ * @param {Promise<boolean>} proPurchaseCheck
  */
 async function onAppRendered(proPurchaseCheck) {
 	reviewPrompt.recordLaunch();
@@ -511,7 +511,7 @@ async function onAppRendered(proPurchaseCheck) {
 	applySettings.afterRender();
 
 	// The purchase result must be applied before login can upgrade to Pro.
-	await proPurchaseCheck;
+	const isPurchaseCheckFinal = await proPurchaseCheck;
 
 	// Check login status before emitting events
 	try {
@@ -520,7 +520,10 @@ async function onAppRendered(proPurchaseCheck) {
 			if (user.acode_pro) enablePro();
 			loginEvents.emit();
 		}
-		lockPaidTheme();
+		// Where the store can't sell Pro it never answers, and only a login grants it.
+		if (isPurchaseCheckFinal || helpers.shouldAllowExternalPurchase()) {
+			lockPaidTheme();
+		}
 	} catch (error) {
 		console.error("Error checking login status:", error);
 	}

@@ -45,8 +45,6 @@ function onselect(value) {
 
 	const selection = JSON.parse(value);
 
-	updateSystemThemeWatcher(selection.theme);
-
 	if (selection.type === "editor") {
 		editorManager.editor.setTheme(selection.theme);
 		appSettings.update(
@@ -60,6 +58,8 @@ function onselect(value) {
 			CustomTheme();
 			return;
 		}
+		// The settings listener misses a switch back to the last saved theme.
+		updateSystemThemeWatcher(selection.theme);
 		themes.apply(selection.theme, true);
 	}
 }
