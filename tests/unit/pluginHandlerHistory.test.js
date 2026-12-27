@@ -10,9 +10,11 @@ afterEach(() => vi.useRealTimers());
  */
 function setup(plugins) {
 	const markHandledExtensionsKnown = vi.fn();
+	const loadTerminalManager = vi.fn(async () => {});
 	const module = loadSourceModule(
 		"src/lib/loadPlugins.js",
 		{
+			"components/terminal/loader": { __esModule: true, loadTerminalManager },
 			"../fileSystem": {
 				__esModule: true,
 				default: () => ({
@@ -52,7 +54,11 @@ function setup(plugins) {
 			window: { log: () => {} },
 		},
 	);
-	return { loadPlugins: module.default, markHandledExtensionsKnown };
+	return {
+		loadPlugins: module.default,
+		markHandledExtensionsKnown,
+		loadTerminalManager,
+	};
 }
 
 it("records handler history once every plugin has loaded", async () => {
@@ -82,4 +88,16 @@ it("leaves the history unset while a plugin never finishes loading", async () =>
 	await loading;
 	await vi.advanceTimersByTimeAsync(120000);
 	expect(f.markHandledExtensionsKnown).not.toHaveBeenCalled();
+});
+
+it("loads the terminal module only when there are plugins to load", async () => {
+	const withoutPlugins = setup({});
+	await withoutPlugins.loadPlugins();
+	expect(withoutPlugins.loadTerminalManager).not.toHaveBeenCalled();
+
+	const withPlugin = setup({ fast: 100 });
+	const loading = withPlugin.loadPlugins();
+	await vi.advanceTimersByTimeAsync(100);
+	await loading;
+	expect(withPlugin.loadTerminalManager).toHaveBeenCalledOnce();
 });
