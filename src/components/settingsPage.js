@@ -18,6 +18,9 @@ import searchBar from "./searchbar";
  * @typedef {object} SettingsPage
  * @property {(goTo:string)=>void} show show settings page
  * @property {()=>void} hide hide settings page
+ * @property {boolean} isOpen whether the page is shown, also beneath another page
+ * @property {ListItem[]} items settings of the page
+ * @property {(page:SettingsPage)=>void} takeValues show the values of a newer page of the same settings
  * @property {(key:string)=>HTMLElement[]} search search for a setting
  * @property {(title:string)=>void} setTitle set title of settings page
  * @property {()=>void} restoreList restore list to original state
@@ -55,6 +58,7 @@ export default function settingsPage(
 	options = {},
 ) {
 	let hideSearchBar = () => {};
+	let isOpen = false;
 	const closeCallbacks = new Set();
 	const $page = Page(title);
 	$page.id = "settings";
@@ -76,6 +80,7 @@ export default function settingsPage(
 	/** DISCLAIMER: do not assign hideSearchBar directly because it can change  */
 	$page.ondisconnect = () => hideSearchBar();
 	$page.onhide = () => {
+		isOpen = false;
 		actionStack.remove(title);
 		for (const callback of closeCallbacks) {
 			try {
@@ -138,6 +143,7 @@ export default function settingsPage(
 		 * @returns {void}
 		 */
 		show(goTo) {
+			isOpen = true;
 			actionStack.push({
 				id: title,
 				action: $page.hide,
@@ -158,6 +164,23 @@ export default function settingsPage(
 		},
 		hide() {
 			$page.hide();
+		},
+		get isOpen() {
+			return isOpen;
+		},
+		get items() {
+			return settings;
+		},
+		/**
+		 * Shows the values of a newer page of the same settings, without closing
+		 * this one: the user may be in the middle of it.
+		 * @param {SettingsPage} newerPage
+		 */
+		takeValues(newerPage) {
+			for (const item of newerPage.items) {
+				state.updateItem(item);
+				this.setItemVisibility(item.key, !item.hidden);
+			}
 		},
 		/**
 		 * Search for a setting
@@ -284,7 +307,21 @@ function listItems($list, items, callback, options = {}) {
 		children: topLevelChildren,
 		itemElements,
 		searchItems: $searchItems,
+		updateItem,
 	};
+
+	function updateItem({ key, value, checkbox }) {
+		const item = itemByKey.get(key);
+		const $item = itemElements.get(key);
+		if (!item || !$item) return;
+		if (isBooleanSetting(item)) {
+			$item.get(".input-checkbox").checked = checkbox ?? value;
+			return;
+		}
+		if (value === item.value) return;
+		item.value = value;
+		updateItemValueDisplay($item, item, options, useInfoAsDescription);
+	}
 
 	/**
 	 * Click handler for $list

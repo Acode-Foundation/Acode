@@ -30,7 +30,7 @@ export default function searchSettings() {
 	});
 
 	function callback(key, value) {
-		values[key] = value;
+		appSettings.value.search[key] = value;
 		appSettings.update();
 	}
 }

@@ -80,6 +80,7 @@ import requestStoragePermissions from "lib/requestStoragePermissions";
 import restoreFiles from "lib/restoreFiles";
 import reviewPrompt from "lib/reviewPrompt";
 import settings from "lib/settings";
+import { loadState } from "lib/settingsSync/state";
 import { migrateLegacySftpProfiles } from "lib/sftpProfiles";
 import startAd from "lib/startAd";
 import { discardStartupLogs } from "lib/startupLogBuffer";
@@ -528,8 +529,19 @@ async function onAppRendered(proPurchaseCheck) {
 		console.error("Error checking login status:", error);
 	}
 
+	startSettingsSync();
 	fetchPromotions();
 	startAd();
+}
+
+async function startSettingsSync() {
+	if (!loadState()) return;
+	try {
+		const { default: settingsSync } = await import("lib/settingsSync");
+		settingsSync.start();
+	} catch (error) {
+		console.error("Failed to start settings sync:", error);
+	}
 }
 
 async function startDevTools() {

@@ -34,10 +34,11 @@ describe("Pro page", () => {
 		const { page } = h.open();
 		await vi.waitFor(() => expect(priceOf(page)).toBe("$8.00"));
 		expect(h.iap.getProducts.mock.calls[0][0]).toEqual(["acode_pro_new"]);
-		expect(page.textContent).toContain("2 more app themes");
-		expect(page.textContent).toContain("Support the open source Acode project");
+		expect(page.textContent).toContain("2 more themes");
+		expect(page.textContent).toContain("Support open source Acode");
 		expect(page.textContent).toContain("One-time payment. No subscription.");
 		expect(page.textContent).toContain("Use same Google account");
+		expect(page.textContent).not.toContain("Settings sync and backup");
 		expect(page.querySelector(".pro-reason")).toBeNull();
 		expect(h.removeAds.requestProPurchase).not.toHaveBeenCalled();
 	});
@@ -48,6 +49,7 @@ describe("Pro page", () => {
 		await vi.waitFor(() => expect(priceOf(page)).toBe("₹580"));
 		expect(h.iap.getProducts).not.toHaveBeenCalled();
 		expect(page.querySelector(".pro-restore")).toBeNull();
+		expect(page.textContent).toContain("Settings sync and backup");
 	});
 
 	it.each([
