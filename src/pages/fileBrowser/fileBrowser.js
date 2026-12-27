@@ -1550,16 +1550,20 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 		}
 
 		async function listAllStorages() {
-			let hasInternalStorage = !!Bridge.file.externalRootDirectory;
+			const { internalStorageDirectory } = Bridge.file;
+			let hasInternalStorage = !!internalStorageDirectory;
 			allStorages.length = 0;
 
 			if (ANDROID_SDK_INT === 29) {
-				const rootDirName = Bridge.file.externalRootDirectory;
 				const testDirName = "Acode_Test_file" + helpers.uuid();
-				const testDirFs = fsOperation(Url.join(rootDirName, testDirName));
+				const testDirFs = fsOperation(
+					Url.join(internalStorageDirectory, testDirName),
+				);
 
 				try {
-					await fsOperation(rootDirName).createDirectory(testDirName);
+					await fsOperation(internalStorageDirectory).createDirectory(
+						testDirName,
+					);
 					await testDirFs.createFile("test" + helpers.uuid());
 
 					hasInternalStorage = !!(await testDirFs.lsDir()).length;
@@ -1576,7 +1580,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 				util.pushFolder(
 					allStorages,
 					"Internal storage",
-					Bridge.file.externalRootDirectory,
+					internalStorageDirectory,
 					{
 						uuid: "internal-storage",
 						notRemovable: true,
