@@ -16,6 +16,8 @@ import helpers from "utils/helpers";
 import { createSearchResultView } from "./cmResultView";
 import createIncrementalSearch, { pushInChunks } from "./incrementalSearch";
 import navigateToResult from "./navigateToResult";
+import PatternHistory from "./patternHistory";
+import patternSuggestions from "./patternSuggestions";
 import {
 	armSearchWatchdog,
 	cancelNativeJob,
@@ -118,6 +120,9 @@ const store = {
 	},
 };
 
+const searchPatterns = new PatternHistory("search-in-files-search-patterns");
+const replacePatterns = new PatternHistory("search-in-files-replace-patterns");
+
 const debounceSearch = helpers.debounce(searchAll, 500);
 
 let showReplace = false;
@@ -158,9 +163,9 @@ const incrementalSearch = createIncrementalSearch({
 	applyResults: applyIncrementalSearchResults,
 });
 
-addEventListener($regExp, "change", onInput);
-addEventListener($wholeWord, "change", onInput);
-addEventListener($caseSensitive, "change", onInput);
+addEventListener($regExp, "change", onSearchOptionChange);
+addEventListener($wholeWord, "change", onSearchOptionChange);
+addEventListener($caseSensitive, "change", onSearchOptionChange);
 addEventListener($useIndex, "change", onInput);
 addEventListener($search, "input", onInput);
 addEventListener($include, "input", onInput);
@@ -335,13 +340,89 @@ export default [
 				></div>
 			</>
 		);
-		return () => Sidebar.off("show", restoreResultScroll);
+		const removePatternSuggestions = setupPatternSuggestions();
+		return () => {
+			Sidebar.off("show", restoreResultScroll);
+			removePatternSuggestions();
+		};
 	},
 	false, // show as first item
 	() => {
 		if (!searchResult) createResultView($container.el);
 	},
 ];
+
+function setupPatternSuggestions() {
+	const searchSuggestions = patternSuggestions($search.el, {
+		history: searchPatterns,
+		getCurrent: getSearchPattern,
+		onSelect: applySearchPattern,
+	});
+	const replaceSuggestions = patternSuggestions($replace.el, {
+		history: replacePatterns,
+		getCurrent: getReplacePattern,
+		onSelect: ({ value }) => setTextareaValue($replace.el, value),
+	});
+
+	$search.el.addEventListener("blur", rememberPatterns);
+	$replace.el.addEventListener("blur", rememberPatterns);
+	document.addEventListener("pause", rememberPatterns);
+	Sidebar.on("hide", onSidebarHide);
+
+	return () => {
+		onSidebarHide();
+		document.removeEventListener("pause", rememberPatterns);
+		Sidebar.off("hide", onSidebarHide);
+	};
+
+	function onSidebarHide() {
+		searchSuggestions.hide();
+		replaceSuggestions.hide();
+		rememberPatterns();
+	}
+}
+
+function rememberPatterns() {
+	searchPatterns.add(getSearchPattern());
+	replacePatterns.add(getReplacePattern());
+}
+
+function getSearchPattern() {
+	const { caseSensitive, wholeWord, regExp } = getOptions();
+	return { value: $search.el.value, caseSensitive, wholeWord, regExp };
+}
+
+function getReplacePattern() {
+	return { value: $replace.el.value };
+}
+
+function applySearchPattern({
+	value,
+	caseSensitive = false,
+	wholeWord = false,
+	regExp = false,
+}) {
+	setTextareaValue($search.el, value);
+	$caseSensitive.el.checked = store.caseSensitive = caseSensitive;
+	$wholeWord.el.checked = store.wholeWord = wholeWord;
+	$regExp.el.checked = store.regExp = regExp;
+	onInput();
+}
+
+function setTextareaValue($textarea, value) {
+	$textarea.value = value;
+	autosize.update($textarea);
+}
+
+function onSearchOptionChange(event) {
+	const foundNothing = !resultOverview.matchesCount;
+	onInput(event);
+	// Typing a regex before turning the option on saves it as plain text too.
+	if (event.target === $regExp.el && $regExp.el.checked && foundNothing) {
+		searchPatterns.remove({ ...getSearchPattern(), regExp: false });
+	}
+	rememberPatterns();
+}
 
 /**
  * Worker message handler
@@ -975,6 +1056,7 @@ async function replaceAll() {
 	if (!search) return;
 	const regex = toRegex(search, options);
 	if (!regex) return;
+	rememberPatterns();
 
 	replacing = true;
 	activeReplaceTasks = 0;
@@ -1151,7 +1233,15 @@ function searchResultText(files, matches) {
  */
 function Textarea({ name, placeholder, ref }) {
 	return autosize(
-		<textarea ref={ref} name={name} placeholder={placeholder}></textarea>,
+		<textarea
+			ref={ref}
+			name={name}
+			placeholder={placeholder}
+			attr-autocapitalize="off"
+			attr-autocomplete="off"
+			attr-autocorrect="off"
+			attr-spellcheck="false"
+		></textarea>,
 	);
 }
 
