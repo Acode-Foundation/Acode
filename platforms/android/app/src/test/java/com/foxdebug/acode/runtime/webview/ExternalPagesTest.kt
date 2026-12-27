@@ -99,6 +99,25 @@ class ExternalPagesTest {
     }
 
     @Test
+    fun formPostsCannotReplaceTheApp() {
+        val client = appWebView.webViewClient
+        val post = Request(Uri.parse(SITE), mainFrame = true)
+        assertEquals(204, client.shouldInterceptRequest(appWebView, post)!!.statusCode)
+        val iframe = Request(Uri.parse(SITE), mainFrame = false)
+        assertNull(client.shouldInterceptRequest(appWebView, iframe))
+    }
+
+    @Test
+    fun abandonedBlankPopupsAreReleased() {
+        val popups = List(10) { createPopup(isUserGesture = false) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(6, popups.count { shadowOf(it).wasDestroyCalled() })
+        navigate(popups.last(), SITE)
+        answer(AlertDialog.BUTTON_POSITIVE)
+        assertOpened(SITE)
+    }
+
+    @Test
     fun onlyTheAppOriginCountsAsAnAppPage() {
         assertTrue(ExternalPages.isAppPage(Uri.parse("https://localhost/index.html")))
         listOf(

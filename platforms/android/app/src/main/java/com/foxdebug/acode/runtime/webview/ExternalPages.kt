@@ -27,6 +27,7 @@ class ExternalPages(private val activity: BaseWebActivity) {
 
     /** Android only reveals a popup's URL to the WebView that receives it. */
     fun openPopup(resultMessage: Message, isTapped: Boolean) {
+        if (popups.size >= MAX_POPUPS) close(popups.first())
         val popup = WebView(activity)
         popups.add(popup)
         popup.webViewClient = PopupClient(isTapped)
@@ -57,7 +58,7 @@ class ExternalPages(private val activity: BaseWebActivity) {
         try {
             BrowserIntent.open(activity, uri)
         } catch (exception: Exception) {
-            Log.e(TAG, "Unable to open $uri", exception)
+            Log.e(TAG, "Unable to open ${uri.scheme} link", exception)
         }
     }
 
@@ -82,7 +83,11 @@ class ExternalPages(private val activity: BaseWebActivity) {
 
     companion object {
         private const val TAG = "ExternalPages"
+        private const val MAX_POPUPS = 4
 
         fun isAppPage(uri: Uri): Boolean = uri.scheme == "https" && uri.authority == "localhost"
+
+        fun isWebsite(uri: Uri): Boolean =
+            (uri.scheme == "https" || uri.scheme == "http") && !isAppPage(uri)
     }
 }

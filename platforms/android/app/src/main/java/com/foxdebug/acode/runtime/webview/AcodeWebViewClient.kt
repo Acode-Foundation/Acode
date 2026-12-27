@@ -56,8 +56,8 @@ class AcodeWebViewClient(
     ): Boolean {
         val uri = request.getUrl()
         if (!request.isForMainFrame()) return false
-        if ("https" == uri.getScheme() || "http" == uri.getScheme()) {
-            if (ExternalPages.isAppPage(uri)) return false
+        if (ExternalPages.isAppPage(uri)) return false
+        if (ExternalPages.isWebsite(uri)) {
             externalPages.open(uri, request.hasGesture())
             return true
         }
@@ -73,6 +73,8 @@ class AcodeWebViewClient(
         request: WebResourceRequest
     ): WebResourceResponse? {
         val uri = request.getUrl()
+        // Form posts skip shouldOverrideUrlLoading. An empty 204 keeps the current page.
+        if (request.isForMainFrame && ExternalPages.isWebsite(uri)) return noContent()
         if ("https" != uri.getScheme() || "localhost" != uri.getHost()
         ) return null
         var path = uri.getPath()
@@ -115,12 +117,16 @@ class AcodeWebViewClient(
     companion object {
         private val CONTENT_PATH = "/${LocalFilesystemURL.fsNameToCdvKeyword("content")}/"
 
-        private fun missing(): WebResourceResponse {
+        private fun missing(): WebResourceResponse = emptyResponse(404, "Not Found")
+
+        private fun noContent(): WebResourceResponse = emptyResponse(204, "No Content")
+
+        private fun emptyResponse(status: Int, reason: String): WebResourceResponse {
             return WebResourceResponse(
                 "text/plain",
                 "UTF-8",
-                404,
-                "Not Found",
+                status,
+                reason,
                 mutableMapOf<String?, String?>(),
                 ByteArrayInputStream(ByteArray(0))
             )
