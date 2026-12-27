@@ -1,10 +1,10 @@
-import "./style.scss";
 import palette from "components/palette";
 import config from "lib/config";
 import appSettings from "lib/settings";
 import CustomTheme from "pages/customTheme";
 import themes, { updateSystemThemeWatcher } from "theme/list";
 import changeEditorTheme from "../changeEditorTheme";
+import themeItem from "../themeItem";
 
 export default function changeTheme(type = "editor") {
 	if (type === "editor") return changeEditorTheme();
@@ -25,17 +25,17 @@ function generateHints(type) {
 		.filter((theme) => !(theme.version === "paid" && !config.HAS_PRO));
 
 	return availableThemes.map((theme) => {
-		const isCurrent = theme.id === currentTheme;
-
 		return {
 			value: JSON.stringify({
 				type: "app",
 				theme: theme.id,
 			}),
-			text: `<div class="theme-item">
-								<span>${theme.name}</span>
-								${isCurrent ? '<span class="current">current</span>' : ""}
-						</div>`,
+			search: theme.name,
+			text: themeItem({
+				name: theme.name,
+				isDark: theme.type === "dark",
+				isCurrent: theme.id === currentTheme,
+			}),
 		};
 	});
 }

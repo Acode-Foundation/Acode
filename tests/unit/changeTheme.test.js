@@ -20,7 +20,26 @@ it("leaves the System theme alone until a custom theme is saved", () => {
 	expect(apply).not.toHaveBeenCalled();
 });
 
-function setup() {
+it("shows whether each theme is light or dark", () => {
+	const { rows } = setup([
+		{ id: "glass", name: "Glass", type: "light" },
+		{ id: "dark", name: "Dark", type: "dark" },
+	]);
+
+	expect(rows()).toEqual([
+		'<div class="theme-item"><span>Glass</span><span class="current">current</span><small>Hell</small></div>',
+		'<div class="theme-item"><span>Dark</span><small>Dunkel</small></div>',
+	]);
+});
+
+it("finds themes by name, not by their light or dark label", () => {
+	const { hints } = setup([{ id: "ocean", name: "Ocean", type: "dark" }]);
+
+	expect(hints()[0].search).toBe("Ocean");
+});
+
+function setup(themes = []) {
+	const strings = { light: "Hell", dark: "Dunkel" };
 	const palette = vi.fn();
 	const apply = vi.fn();
 	const updateSystemThemeWatcher = vi.fn();
@@ -28,23 +47,32 @@ function setup() {
 	const { default: changeTheme } = loadSourceModule(
 		"src/palettes/changeTheme/index.js",
 		{
-			"./style.scss": {},
 			"components/palette": asDefault(palette),
 			"lib/config": asDefault({}),
-			"lib/settings": asDefault({}),
+			"lib/settings": asDefault({ value: { appTheme: "glass" } }),
 			"pages/customTheme": asDefault(openCustomTheme),
-			"theme/list": { ...asDefault({ apply }), updateSystemThemeWatcher },
+			"theme/list": {
+				...asDefault({ apply, list: () => themes }),
+				updateSystemThemeWatcher,
+			},
 			"../changeEditorTheme": asDefault(vi.fn()),
+			"../themeItem": loadSourceModule(
+				"src/palettes/themeItem/index.js",
+				{ "./style.scss": {} },
+				{ strings },
+			),
 		},
-		{ strings: {} },
+		{ strings },
 	);
 	changeTheme("app");
-	const onselect = palette.mock.calls[0][1];
+	const [generateHints, onselect] = palette.mock.calls[0];
 
 	return {
 		apply,
 		updateSystemThemeWatcher,
 		openCustomTheme,
+		hints: generateHints,
+		rows: () => generateHints().map(({ text }) => text),
 		pick: (theme) => onselect(JSON.stringify({ type: "app", theme })),
 	};
 }

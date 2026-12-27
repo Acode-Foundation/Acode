@@ -1,6 +1,4 @@
 wc-page.font-manager-page {
-	background: var(--secondary-color);
-
 	.font-manager-list {
 		display: flex;
 		flex-direction: column;
@@ -9,7 +7,6 @@ wc-page.font-manager-page {
 		margin: 0 auto;
 		padding: 0.5rem 0 5.5rem;
 		box-sizing: border-box;
-		background: var(--secondary-color);
 	}
 
 	.font-manager-list > .list-item {

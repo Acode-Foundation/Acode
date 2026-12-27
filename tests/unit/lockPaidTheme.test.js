@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
 vi.mock("utils/color", () => ({
-	default: () => ({ darken: () => ({ hex: "#000000" }) }),
+	default: () => ({ blend: () => ({ hex: "#000000" }) }),
 }));
 
 it("keeps Custom paid when its saved colors load before the built-in themes", () => {
@@ -45,12 +45,14 @@ function loadThemes(builtIn) {
 	return loadSourceModule(
 		"src/theme/list.js",
 		{
+			"components/terminal/terminalDefaults": {},
 			"lib/fonts": asDefault({}),
 			"lib/settings": asDefault(settings),
 			"lib/systemConfiguration": { isDeviceDarkTheme: () => true },
 			"settings/terminalSettings": { updateActiveTerminals: vi.fn() },
 			"utils/color": asDefault(vi.fn()),
 			"./builder": asDefault(ThemeBuilder),
+			"./glass": asDefault(() => ""),
 			"./preInstalled": { ...asDefault(builtIn), updateSystemTheme: vi.fn() },
 		},
 		{ window: { matchMedia: () => ({ matches: true }) } },

@@ -1,0 +1,51 @@
+import platform from "lib/platform";
+
+const BLUR = "blur(18px) saturate(1.6)";
+const BLURRED_OPACITY = 0.68;
+/** Text behind the surface stays sharp here, so less of it may show through. */
+const PLAIN_OPACITY = 0.88;
+export const PAGE_OPACITY = 0.72;
+
+const ANDROID_12 = 31;
+const MINIMUM_MEMORY_GB = 4;
+
+export interface GlassTint {
+	page: string;
+	floating: string;
+	/**
+	 * CSS filters that bring what's behind closer to the tint, so an editor of
+	 * the opposite type doesn't make the text hard to read.
+	 */
+	backdropFilter: string;
+}
+
+/**
+ * Styles for see-through pages, dialogs and menus.
+ * @param tint Colors of the glass, or null for a solid theme
+ */
+export default function getGlassStyles(tint: GlassTint | null): string {
+	if (!tint || reducesTransparency()) return "";
+	if (!canBlur()) {
+		return `:root {--glass-color: rgba(${tint.floating}, ${PLAIN_OPACITY});}`;
+	}
+	const { page, floating, backdropFilter } = tint;
+	return `:root {--glass-color: rgba(${floating}, ${BLURRED_OPACITY});--glass-page-color: rgba(${page}, ${PAGE_OPACITY});--glass-filter: ${BLUR} ${backdropFilter};}`;
+}
+
+/** WebKit doesn't know the media query, so the iOS app sets the flag. */
+function reducesTransparency(): boolean {
+	return (
+		window.REDUCE_TRANSPARENCY ||
+		matchMedia("(prefers-reduced-transparency: reduce)").matches
+	);
+}
+
+/** Blurring what's behind is repainted on every frame, so weak GPUs stutter. */
+function canBlur(): boolean {
+	if (!CSS.supports("backdrop-filter", "blur(1px)")) return false;
+	if (platform.isIOS) return true;
+	const { deviceMemory = 0 } = navigator as Navigator & {
+		deviceMemory?: number;
+	};
+	return ANDROID_SDK_INT >= ANDROID_12 && deviceMemory >= MINIMUM_MEMORY_GB;
+}

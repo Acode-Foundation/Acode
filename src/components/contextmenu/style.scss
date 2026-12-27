@@ -1,3 +1,5 @@
+@use "../../styles/mixins.scss";
+
 body.no-animation {
   .context-menu {
     border: solid 1px rgba($color: #000000, $alpha: 0.2);
@@ -16,7 +18,7 @@ body.no-animation {
   overflow-y: auto;
   user-select: none;
   background-color: rgb(255, 255, 255);
-  background-color: var(--popup-background-color);
+  @include mixins.floating-surface(var(--popup-background-color));
   box-shadow: 0 0 4px rgba(0, 0, 0, 0.2);
   box-shadow: 0 0 4px var(--box-shadow-color);
   border-radius: var(--popup-border-radius);

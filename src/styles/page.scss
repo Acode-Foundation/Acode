@@ -467,3 +467,10 @@ wc-page {
     height: 100%;
   }
 }
+
+// The root page has nothing behind it to show. `:where` keeps this as easy to
+// override as the plain `wc-page` rule, since plugins color their own pages.
+wc-page:where(:not(#root)) {
+  background-color: var(--glass-page-color, var(--secondary-color));
+  backdrop-filter: var(--glass-filter, none);
+}

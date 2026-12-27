@@ -41,6 +41,20 @@ class Color {
 		return this;
 	}
 
+	/**
+	 * Lays another color over this one, the way CSS opacity does
+	 * @param {string} color The color on top
+	 * @param {number} opacity Opacity of the color on top, between 0 and 1
+	 */
+	blend(color, opacity) {
+		const top = new Color(color).rgb;
+		const { r, g, b, a } = this.rgb;
+		const mix = (below, above) =>
+			Math.round(below * (1 - opacity) + above * opacity);
+		this.rgb = new Rgb(mix(r, top.r), mix(g, top.g), mix(b, top.b), a);
+		return this;
+	}
+
 	get isDark() {
 		return this.luminance < 0.5;
 	}

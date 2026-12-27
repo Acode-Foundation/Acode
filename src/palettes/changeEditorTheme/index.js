@@ -1,6 +1,7 @@
 import { getThemes } from "cm/themes";
 import palette from "components/palette";
 import appSettings from "lib/settings";
+import themeItem from "../themeItem";
 
 export default function changeEditorTheme() {
 	palette(generateHints, onselect, strings["editor theme"]);
@@ -12,10 +13,14 @@ function generateHints() {
 		appSettings.value.editorTheme || "one_dark",
 	).toLowerCase();
 	return themes.map((t) => {
-		const isCurrent = current === t.id;
 		return {
 			value: t.id,
-			text: `<div class="theme-item"><span>${t.caption}</span>${isCurrent ? '<span class="current">current</span>' : ""}</div>`,
+			search: t.caption,
+			text: themeItem({
+				name: t.caption,
+				isDark: t.isDark,
+				isCurrent: current === t.id,
+			}),
 		};
 	});
 }

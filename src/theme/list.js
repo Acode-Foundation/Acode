@@ -1,10 +1,15 @@
+import { getTerminalSettings } from "components/terminal/terminalDefaults";
 import fonts from "lib/fonts";
 import settings from "lib/settings";
 import { isDeviceDarkTheme } from "lib/systemConfiguration";
 import { updateActiveTerminals } from "settings/terminalSettings";
 import color from "utils/color";
 import ThemeBuilder from "./builder";
+import getGlassStyles from "./glass";
 import themes, { updateSystemTheme } from "./preInstalled";
+
+/** Free and never changes, unlike System, whose colors follow the device. */
+const FALLBACK_THEME = "dark";
 
 /** @type {Map<string, ThemeBuilder>} */
 const appThemes = new Map();
@@ -35,6 +40,8 @@ function init() {
  * @returns {Theme[]}
  */
 function list() {
+	// Nothing keeps System up to date while another theme is in use.
+	updateSystemTheme(isDeviceDarkTheme(), false);
 	return Array.from(appThemes.keys()).map((name) => {
 		const { id, type, primaryColor, version } = appThemes.get(name);
 		return {
@@ -54,6 +61,15 @@ function list() {
  */
 function get(name) {
 	return appThemes.get(name.toLowerCase());
+}
+
+/**
+ * Gets the theme to use for a saved id, which may no longer exist.
+ * @param {string} id
+ * @returns {ThemeBuilder}
+ */
+function resolve(id) {
+	return (DOES_SUPPORT_THEME && get(id)) || get(FALLBACK_THEME);
 }
 
 /**
@@ -85,22 +101,20 @@ function add(theme) {
  * @param {boolean} init Whether or not this is the first time the theme is being applied
  */
 export async function apply(id, init) {
-	if (!DOES_SUPPORT_THEME) {
-		id = "default";
-	}
-	if (id.toLowerCase() === "system") {
+	const theme = resolve(id);
+	if (theme.id === "system") {
 		// Refresh the mutable System theme before reading its preferred editor
-		// theme. Do not re-enter apply() while appTheme is being updated below.
+		// and terminal themes. Do not re-enter apply() while appTheme is being
+		// updated below.
 		updateSystemTheme(isDeviceDarkTheme(), false);
 	}
 
 	themeApplied = true;
-	const theme = get(id);
 	const update = {
-		appTheme: id,
+		appTheme: theme.id,
 	};
 
-	if (id === "custom") {
+	if (theme.id === "custom") {
 		update.customTheme = theme.toJSON();
 	}
 
@@ -116,29 +130,27 @@ export async function apply(id, init) {
 		fonts.setFont(theme.preferredFont);
 	}
 
-	if (init && firstTime && theme.preferredTerminalTheme) {
-		update.terminalSettings = {
-			...(settings.value.terminalSettings || {}),
+	if (init && theme.preferredTerminalTheme) {
+		// update() ignores settings that were never saved, such as these before
+		// the first terminal is opened.
+		settings.value.terminalSettings = {
+			...getTerminalSettings(),
 			theme: theme.preferredTerminalTheme,
 		};
-	}
-
-	settings.update(update, false);
-
-	if (init && firstTime && theme.preferredTerminalTheme) {
 		if (editorManager != null) {
 			updateActiveTerminals("theme", theme.preferredTerminalTheme);
 		}
 	}
+
+	settings.update(update, false);
 
 	render(theme);
 }
 
 /** Show the app theme from the settings without saving them. */
 export function refresh() {
-	const id = DOES_SUPPORT_THEME ? settings.value.appTheme : "default";
 	themeApplied = true;
-	render(get(id) ?? get("dark"));
+	render(resolve(settings.value.appTheme));
 }
 
 /** @param {ThemeBuilder} theme */
@@ -147,9 +159,11 @@ function render(theme) {
 		<style id="app-theme"></style>
 	);
 
-	localStorage.__primary_color = theme.primaryColor;
+	// The splash follows the device for System, which may have changed by then.
+	localStorage.__primary_color =
+		theme.id === "system" ? "" : theme.primaryColor;
 	document.body.setAttribute("theme-type", theme.type);
-	$style.textContent = theme.css;
+	$style.textContent = theme.css + getGlassStyles(theme.glassTint);
 	document.head.append($style);
 
 	const primaryColor = color(theme.primaryColor).hex.toString();
@@ -233,6 +247,7 @@ export default {
 	init,
 	list,
 	get,
+	resolve,
 	add,
 	apply,
 	refresh,

@@ -16,7 +16,7 @@ export default function restoreTheme(darken = false) {
 	if (darken !== !!count) return;
 	if (darken && document.body.classList.contains("loading")) return;
 
-	const theme = themes.get(appSettings.value.appTheme) ?? themes.get("dark");
+	const theme = themes.resolve(appSettings.value.appTheme);
 
 	if (
 		!theme.darkenedPrimaryColor ||
