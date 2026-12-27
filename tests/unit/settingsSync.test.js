@@ -305,7 +305,7 @@ it.each([
 	["azureKey", "Zm9vYmFyMTIzNDU2Nzg5MA=="],
 	["value", "sk_live_abc123"],
 	["value", "sk-proj-abcdefghijklmnop"],
-	["value", "Basic dXNlcjpodW50ZXIy"],
+	["value", "Basic abcdefghijklmnop"],
 	["value", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"],
 	["value", "Bearer abc"],
 	["server", "https://user:hunter2@example.com"],
