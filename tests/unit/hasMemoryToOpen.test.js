@@ -7,8 +7,9 @@ vi.mock("lib/adRewards", () => ({ default: {} }));
 vi.mock("lib/config", () => ({ default: {} }));
 vi.mock("lib/fileIcons", () => ({ default: {} }));
 vi.mock("lib/startAd", () => ({
-	interstitialAd: null,
+	isInterstitialReady: vi.fn(),
 	requestBannerForPage: vi.fn(),
+	showInterstitial: vi.fn(),
 }));
 
 const { default: helpers } = await import("utils/helpers");

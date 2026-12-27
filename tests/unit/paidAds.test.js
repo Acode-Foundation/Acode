@@ -4,6 +4,9 @@ import showRewardedAd, {
 } from "../../src/lib/paid/rewardedAd";
 import startAd, {
 	getPrivacyState,
+	isInterstitialReady,
+	loadInterstitial,
+	showInterstitial,
 	showPrivacyOptions,
 	subscribePrivacyState,
 } from "../../src/lib/paid/startAd";
@@ -23,6 +26,9 @@ test("paid APIs preserve unavailable-ad behavior without a native advertising br
 	await expect(showPrivacyOptions()).rejects.toThrow(
 		"Privacy Choices are unavailable",
 	);
+	await expect(isInterstitialReady()).resolves.toBe(false);
+	await expect(loadInterstitial()).resolves.toBeUndefined();
+	await expect(showInterstitial()).resolves.toBe(false);
 	const listener = vi.fn();
 	const unsubscribe = subscribePrivacyState(listener);
 	expect(listener).toHaveBeenCalledWith({
