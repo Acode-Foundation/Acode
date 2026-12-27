@@ -1,4 +1,5 @@
 import fsOperation from "fileSystem";
+import InstallProgress from "components/installProgress";
 import TabView from "components/tabView";
 import toast from "components/toast";
 import dayjs from "dayjs/esm";
@@ -225,6 +226,7 @@ export default (props) => {
 					) : null}
 				</div>
 				<div className="action-buttons">
+					<InstallProgress id={id} />
 					<Buttons {...props} />
 				</div>
 				{showPurchaseWarning || props.purchased ? (

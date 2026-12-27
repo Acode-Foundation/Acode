@@ -1,0 +1,233 @@
+import JSZip from "jszip";
+import { expect, it, vi } from "vitest";
+import loadPluginInstaller, { joinUrl } from "../helpers/loadPluginInstaller";
+
+const REMOTE_URL = "https://remote.invalid/plugin.zip";
+
+it("reports the download and then the written files", async () => {
+	const fixture = await setup();
+	await fixture.installPlugin("fixture", "Fixture");
+	expect(fixture.updates).toEqual([
+		["active", "installing", null],
+		["active", "downloading...", null],
+		["active", "downloading... 50.00%", 50],
+		["active", "downloading... 100.00%", 100],
+		["active", "installing", null],
+		["active", "installing", null],
+		["active", "installing 66.67%", expect.closeTo(66.67, 1)],
+		["active", "installing 100.00%", 100],
+		["active", "loading...", null],
+		["installed", "loading...", null],
+	]);
+	expect(fixture.getActiveInstall("fixture")).toBeUndefined();
+});
+
+it("shares one install between repeated requests", async () => {
+	const fixture = await setup();
+	const first = fixture.installPlugin("fixture");
+	expect(fixture.installPlugin("fixture")).toBe(first);
+	await first;
+	expect(fixture.read).toHaveBeenCalledOnce();
+});
+
+it("finishes the install when a view fails to update", async () => {
+	const fixture = await setup();
+	const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+	fixture.onInstallChange(() => {
+		throw new Error("view failed");
+	});
+	await fixture.installPlugin("fixture");
+	expect(fixture.updates.at(-1)[0]).toBe("installed");
+	expect(logError).toHaveBeenCalled();
+	logError.mockRestore();
+});
+
+it("reports a plugin error that mentions cancelling as a failure", async () => {
+	const fixture = await setup({
+		loadPlugin: async () => {
+			throw new Error("cancelIdleCallback is not a function");
+		},
+	});
+	await expect(fixture.installPlugin("fixture")).rejects.toThrow("cancelIdle");
+	expect(fixture.updates.at(-1)[0]).toBe("failed");
+});
+
+it("writes a plugin's directory for one install at a time", async () => {
+	const { lockPluginDirectory } = await setup();
+	const order = [];
+	const unlockFirst = await lockPluginDirectory("shared");
+	const second = lockPluginDirectory("shared").then((unlock) => {
+		order.push("second");
+		unlock();
+	});
+	(await lockPluginDirectory("other"))();
+	order.push("first");
+	unlockFirst();
+	await second;
+	expect(order).toEqual(["first", "second"]);
+});
+
+it("cancels a download without touching the installed version", async () => {
+	const fixture = await setup({ installed: true });
+	fixture.read.mockImplementation(
+		(progress, signal) =>
+			new Promise((resolve, reject) => {
+				signal.addEventListener("abort", () => reject(null));
+				progress(1, 2);
+				fixture.getActiveInstall("fixture").cancel();
+			}),
+	);
+	await expect(fixture.installPlugin("fixture")).rejects.toMatchObject({
+		code: 0,
+	});
+	expect(fixture.updates.at(-1)[0]).toBe("cancelled");
+	expect(fixture.files.get("file:///plugins/fixture/main.js")).toBe("old");
+	expect(fixture.loadPlugin).not.toHaveBeenCalled();
+});
+
+it("cannot be cancelled once files are being written", async () => {
+	const fixture = await setup();
+	fixture.onInstallChange((install) => {
+		if (install.message.startsWith("installing ")) install.cancel();
+	});
+	await fixture.installPlugin("fixture");
+	expect(fixture.updates.at(-1)[0]).toBe("installed");
+});
+
+it.each([
+	["a dropped connection", null, "error-network"],
+	["a server error", '{"error":"Not allowed"}', "Not allowed"],
+])("keeps the installed version after %s", async (name, reason, message) => {
+	const fixture = await setup({ installed: true });
+	fixture.read.mockRejectedValue(reason);
+	await expect(fixture.installPlugin("fixture")).rejects.toThrow(message);
+	expect(fixture.updates.at(-1)[0]).toBe("failed");
+	expect(fixture.files.get("file:///plugins/fixture/main.js")).toBe("old");
+});
+
+it("treats declined dependencies as a cancelled install", async () => {
+	const fixture = await setup({
+		manifest: { dependencies: ["dependency"] },
+		confirm: async () => false,
+	});
+	await expect(fixture.installPlugin("fixture")).rejects.toMatchObject({
+		code: 0,
+	});
+	expect(fixture.updates.at(-1)[0]).toBe("cancelled");
+	expect(fixture.files.has("file:///plugins/fixture/main.js")).toBe(false);
+});
+
+it("does not ask about an empty dependency list", async () => {
+	const confirm = vi.fn();
+	const fixture = await setup({ manifest: { dependencies: [] }, confirm });
+	await fixture.installPlugin("fixture");
+	expect(confirm).not.toHaveBeenCalled();
+	expect(fixture.updates.at(-1)[0]).toBe("installed");
+});
+
+it("streams remote archives on iOS with their progress", async () => {
+	const fixture = await setup();
+	fixture.httpStream.mockResolvedValue(
+		new Response(fixture.archive, {
+			headers: { "Content-Length": fixture.archive.byteLength },
+		}),
+	);
+	await fixture.installPlugin(REMOTE_URL);
+	expect(fixture.updates).toContainEqual([
+		"active",
+		"downloading... 100.00%",
+		100,
+	]);
+	expect(
+		JSON.parse(fixture.files.get("file:///plugins/fixture/plugin.json")).source,
+	).toBe(REMOTE_URL);
+});
+
+it("ignores the length of an encoded remote archive", async () => {
+	const fixture = await setup();
+	fixture.httpStream.mockResolvedValue(
+		new Response(fixture.archive, {
+			headers: { "Content-Length": 10, "Content-Encoding": "gzip" },
+		}),
+	);
+	await fixture.installPlugin(REMOTE_URL);
+	expect(fixture.updates).toContainEqual([
+		"active",
+		"downloading... 0.0 MB",
+		null,
+	]);
+});
+
+it("reports the status of a failed remote download", async () => {
+	const fixture = await setup();
+	const cancel = vi.fn();
+	fixture.httpStream.mockResolvedValue(
+		new Response(new ReadableStream({ cancel }), { status: 404 }),
+	);
+	await expect(fixture.installPlugin(REMOTE_URL)).rejects.toThrow("HTTP 404");
+	expect(cancel).toHaveBeenCalledOnce();
+});
+
+async function setup({
+	installed = false,
+	manifest,
+	confirm,
+	loadPlugin = vi.fn(),
+} = {}) {
+	const zip = new JSZip();
+	zip.file(
+		"plugin.json",
+		JSON.stringify({ id: "fixture", main: "main.js", ...manifest }),
+	);
+	zip.file("main.js", "new");
+	zip.file("icon.png", "icon");
+	const archive = await zip.generateAsync({ type: "uint8array" });
+	const files = new Map([["file:///plugins", null]]);
+	if (installed) {
+		files.set("file:///plugins/fixture", null);
+		files.set("file:///plugins/fixture/main.js", "old");
+	}
+	const read = vi.fn(async (progress) => {
+		progress(archive.byteLength / 2, archive.byteLength);
+		progress(archive.byteLength, archive.byteLength);
+		return archive;
+	});
+	const fileSystem = (...parts) => {
+		const url = joinUrl(...parts);
+		return {
+			exists: async () => files.has(url),
+			async readFile(encoding, progress, headers, signal) {
+				if (url.includes("/plugin/download/")) return read(progress, signal);
+				return { id: "dependency", name: "Dependency", version: "1.0.0" };
+			},
+			createDirectory: async (name) => files.set(joinUrl(url, name), null),
+			createFile: async (name) => files.set(joinUrl(url, name), ""),
+			writeFile: async (data) => files.set(url, data),
+			delete: async () => {
+				for (const path of files.keys())
+					if (path.startsWith(url)) files.delete(path);
+			},
+			lsDir: async () => [],
+		};
+	};
+	const httpStream = vi.fn();
+	const installer = loadPluginInstaller({
+		fileSystem,
+		confirm,
+		loadPlugin,
+		system: { httpStream },
+	});
+	const updates = [];
+	installer.onInstallChange(({ status, message, percent }) =>
+		updates.push([status, message, percent]),
+	);
+	return {
+		...installer,
+		archive,
+		files,
+		httpStream,
+		loadPlugin,
+		read,
+		updates,
+	};
+}

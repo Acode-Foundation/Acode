@@ -1,3 +1,4 @@
+import InstallProgress from "components/installProgress";
 import helpers from "utils/helpers";
 import pluginIcon from "./plugin-icon.png";
 
@@ -118,6 +119,7 @@ export default function Item({
 					) : null}
 				</div>
 			</div>
+			<InstallProgress id={id} />
 		</div>
 	);
 }

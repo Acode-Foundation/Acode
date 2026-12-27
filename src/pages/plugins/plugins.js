@@ -2,6 +2,7 @@ import "./plugins.scss";
 
 import fsOperation from "fileSystem";
 import Contextmenu from "components/contextmenu";
+import { trackInstalls } from "components/installProgress";
 import Page from "components/page";
 import searchBar from "components/searchbar";
 import TabView from "components/tabView";
@@ -231,8 +232,11 @@ export default function PluginsInclude(updates) {
 		action: $page.hide,
 	});
 
+	const stopTrackingInstalls = trackInstalls(...Object.values($list));
+
 	$page.onhide = function () {
 		actionStack.remove("plugins");
+		stopTrackingInstalls();
 	};
 
 	$page.onconnect = () => {
@@ -654,10 +658,17 @@ export default function PluginsInclude(updates) {
 			installed.map(async (item) => {
 				const id = Url.basename(item.url);
 				if (!((updates && updates.includes(id)) || !updates)) return;
-				const url = Url.join(item.url, "plugin.json");
-				const plugin = await fsOperation(url).readFile("json");
-				const iconUrl = getLocalRes(id, plugin.icon);
-				plugin.icon = await helpers.toInternalUri(iconUrl);
+				let plugin;
+				try {
+					const url = Url.join(item.url, "plugin.json");
+					plugin = await fsOperation(url).readFile("json");
+					const iconUrl = getLocalRes(id, plugin.icon);
+					plugin.icon = await helpers.toInternalUri(iconUrl);
+				} catch (error) {
+					// Its files may still be being written.
+					console.warn(`Skipping unreadable installed plugin "${id}".`, error);
+					return;
+				}
 				plugin.installed = true;
 				plugin.enabled = disabledMap[id] !== true; // default to true
 				plugin.onToggleEnabled = onToggleEnabled;
@@ -792,9 +803,9 @@ export default function PluginsInclude(updates) {
 			await installPlugin(source);
 			await getInstalledPlugins();
 		} catch (error) {
+			if (helpers.isCancelled(error)) return;
 			console.error(error);
-			window.toast(helpers.errorMessage(error));
-			addSource(sourceType, source);
+			if ($page.isConnected) addSource(sourceType, source);
 		}
 	}
 

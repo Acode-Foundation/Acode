@@ -134,6 +134,9 @@ final class HTTPFixture: @unchecked Sendable {
         case "/cookie": headers += "Set-Cookie: session=fixture; Path=/\r\n"; data = Data("cookie".utf8)
         case "/cookie-redirect": status = "302 Found"; headers += "Location: /cookie-check\r\nSet-Cookie: session=redirect-fixture; Path=/\r\n"; data = Data()
         case "/cookie-check": data = Data(head.utf8)
+        case "/encoded":
+            headers += "Content-Encoding: gzip\r\n"
+            data = Data(base64Encoded: "H4sIAAAAAAAC/+3BAQ0AAADCoKzvX8IeDigAAADg3QBz3JmcABAAAA==")!
         case "/stream": data = Data((0..<524288).map { UInt8($0 % 256) })
         default: break
         }

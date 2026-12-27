@@ -58,6 +58,7 @@
     border-radius: 12px;
     transition: all 0.2s ease;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     overflow: hidden;
     border: 1px solid var(--border-color);

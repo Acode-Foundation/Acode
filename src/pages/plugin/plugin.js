@@ -1,5 +1,6 @@
 import "./plugin.scss";
 import fsOperation from "fileSystem";
+import { trackInstalls } from "components/installProgress";
 import Page from "components/page";
 import alert from "dialogs/alert";
 import loader from "dialogs/loader";
@@ -12,6 +13,7 @@ import customTab from "lib/customTab";
 import installPlugin from "lib/installPlugin";
 import InstallState from "lib/installState";
 import platform from "lib/platform";
+import { getActiveInstall } from "lib/pluginInstall";
 import { onPurchaseChange, watchPurchase } from "lib/purchaseWatch";
 import settings from "lib/settings";
 import showPurchaseError from "lib/showPurchaseError";
@@ -48,7 +50,16 @@ export default async function PluginInclude(
 	}
 
 	const $page = Page(strings["plugin"]);
-	let installed = await fsOperation(PLUGIN_DIR, id).exists();
+	const activeInstall = getActiveInstall(id);
+	// Once an install cannot be cancelled, it is replacing the files.
+	let isBeingWritten = activeInstall?.canCancel === false;
+	if (isBeingWritten && activeInstall.source !== id) {
+		// The store has no details of a plugin installed from a URL.
+		await activeInstall.finished.catch(() => {});
+		isBeingWritten = false;
+	}
+	let installed =
+		!isBeingWritten && (await fsOperation(PLUGIN_DIR, id).exists());
 	let plugin = {};
 	let currentVersion = "";
 	let purchased = false;
@@ -89,7 +100,7 @@ export default async function PluginInclude(
 			refreshPurchase().then(render, console.error);
 		}),
 	);
-
+	cleanups.push(trackInstalls($page));
 	$lastPluginPage = $page;
 	app.append($page);
 	helpers.showAd();
@@ -235,6 +246,7 @@ export default async function PluginInclude(
 
 		$page.settitle(plugin.name);
 		render();
+		if (activeInstall) showResultOf(activeInstall);
 
 		if (installOnRender && !installed) {
 			const $button = $page.get('[data-type="install"], [data-type="buy"]');
@@ -247,13 +259,24 @@ export default async function PluginInclude(
 		loader.removeTitleLoader();
 	}
 
+	async function showResultOf(pluginInstall) {
+		await pluginInstall.finished.catch(() => {});
+		if (cancelled) return;
+		installed = await fsOperation(PLUGIN_DIR, id).exists();
+		if (pluginInstall.status === "installed") update = false;
+		render();
+	}
+
 	async function install() {
 		try {
 			await Promise.all([
 				loadAd(this),
-				installPlugin(plugin.source || id, plugin.name, purchaseToken),
+				installPlugin(plugin.source || id, plugin.name, purchaseToken, {
+					pluginId: id,
+				}),
 			]);
 			if (onInstall) onInstall(plugin);
+			if (cancelled) return;
 			installed = true;
 			update = false;
 			if (!plugin.price) {
@@ -261,8 +284,8 @@ export default async function PluginInclude(
 			}
 			render();
 		} catch (err) {
-			window.log("error", err);
-			helpers.error(err);
+			// The install notification already shows the error.
+			if (!helpers.isCancelled(err)) window.log("error", err);
 		}
 	}
 

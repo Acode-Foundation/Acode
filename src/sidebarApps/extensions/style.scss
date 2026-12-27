@@ -22,7 +22,15 @@
     >ul {
       flex: 1;
       min-height: 0;
+      padding-top: 6px;
       overflow-y: auto;
+
+      // Rows grow while they show an install.
+      >.tile {
+        height: auto;
+        min-height: 34px;
+        padding: 0 8px;
+      }
     }
   }
 
@@ -140,6 +148,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
     min-height: 30px;
     padding: 6px 8px;
 

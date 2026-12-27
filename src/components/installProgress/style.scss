@@ -1,0 +1,68 @@
+.install-progress {
+  box-sizing: border-box;
+  flex: 1 0 100%;
+  order: 1;
+  min-width: 0;
+  padding-top: 4px;
+  color: inherit;
+  font-size: 0.75rem;
+
+  &[hidden],
+  .icon[hidden] {
+    display: none;
+  }
+
+  // The install, update and row actions wait until the install is over.
+  &:not([hidden]) ~ * {
+    display: none !important;
+  }
+
+  .install-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 30px;
+  }
+
+  .install-message {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .icon {
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font-size: 1.1rem;
+  }
+
+  .install-bar {
+    position: relative;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--border-color);
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: var(--install-percent, 0%);
+      border-radius: inherit;
+      background: var(--active-color);
+    }
+
+    &.indeterminate::after {
+      width: 100%;
+      animation: bar-loader-animation 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+  }
+}

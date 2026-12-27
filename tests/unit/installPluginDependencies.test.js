@@ -1,7 +1,8 @@
 import JSZip from "jszip";
 import { expect, it, vi } from "vitest";
-import formatDownloadProgress from "../../src/lib/downloadProgress.js";
-import { loadSourceModule } from "../helpers/loadSourceModule";
+import loadPluginInstaller, {
+	joinUrl as join,
+} from "../helpers/loadPluginInstaller";
 
 it("installs a dependency that has its own dependency", async () => {
 	const fixture = await setup();
@@ -29,11 +30,6 @@ it("installs a dependency whose own dependency is already up to date", async () 
 });
 
 async function setup({ installedNestedVersion } = {}) {
-	const platform = loadSourceModule(
-		"src/lib/platform.js",
-		{},
-		{ Bridge: { platformId: "ios" } },
-	).default;
 	const manifests = {
 		direct: {
 			id: "direct",
@@ -76,11 +72,6 @@ async function setup({ installedNestedVersion } = {}) {
 		);
 	}
 	const downloads = [];
-	const join = (...parts) =>
-		parts.reduce(
-			(parent, child) =>
-				`${parent.replace(/\/$/, "")}/${String(child).replace(/^\/+/, "")}`,
-		);
 	const fsOperation = (...parts) => {
 		const url = join(...parts);
 		return {
@@ -107,41 +98,11 @@ async function setup({ installedNestedVersion } = {}) {
 	};
 	const confirm = vi.fn(async () => true);
 	const loaded = vi.fn();
-	const install = loadSourceModule(
-		"src/lib/installPlugin.js",
-		{
-			fileSystem: fsOperation,
-			"dialogs/alert": vi.fn(),
-			"dialogs/confirm": confirm,
-			"dialogs/loader": {
-				create: () => ({ show() {}, setMessage() {}, destroy() {} }),
-			},
-			"handlers/purchase": vi.fn(),
-			jszip: JSZip,
-			"utils/helpers": {},
-			"utils/Url": { join },
-			"utils/version": { isVersionGreater: (a, b) => a > b },
-			"./config": { API_BASE: "https://fixture.invalid" },
-			"./downloadProgress": formatDownloadProgress,
-			"./installState": {
-				new: async () => ({
-					exists: () => false,
-					isUpdated: async () => true,
-					save: async () => {},
-					clear: async () => {},
-				}),
-			},
-			"./loadPlugins": { loadPluginWithTimeout: loaded },
-			"./platform": platform,
-		},
-		{
-			PLUGIN_DIR: "file:///plugins",
-			DATA_STORAGE: "file:///",
-			device: { uuid: "fixture", version: "18.6" },
-			BuildInfo: { packageName: "com.foxdebug.acode" },
-			window: { log: vi.fn() },
-			strings: new Proxy({}, { get: (target, key) => key }),
-		},
-	).default;
+	const { installPlugin: install } = loadPluginInstaller({
+		fileSystem: fsOperation,
+		confirm,
+		loadPlugin: loaded,
+		isVersionGreater: (a, b) => a > b,
+	});
 	return { install, confirm, downloads, loaded };
 }

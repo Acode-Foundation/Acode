@@ -1,6 +1,7 @@
 import "./style.scss";
 import fsOperation from "fileSystem";
 import collapsableList from "components/collapsableList";
+import InstallProgress, { trackInstalls } from "components/installProgress";
 import Sidebar from "components/sidebar";
 import alert from "dialogs/alert";
 import prompt from "dialogs/prompt";
@@ -10,6 +11,7 @@ import auth from "lib/auth";
 import config from "lib/config";
 import InstallState from "lib/installState";
 import { enablePlugin } from "lib/loadPlugins";
+import { onInstallChange } from "lib/pluginInstall";
 import settings from "lib/settings";
 import { loadInterstitial } from "lib/startAd";
 import FileBrowser from "pages/fileBrowser";
@@ -120,6 +122,8 @@ function initApp(el) {
 		container.append($installed);
 	}
 
+	trackInstalls(container);
+	onInstallChange(showInstalled);
 	Sidebar.on("show", onSelected);
 	document.head.append($style);
 }
@@ -436,16 +440,10 @@ async function addSource(sourceType, value = "https://") {
 	try {
 		const { default: installPlugin } = await import("lib/installPlugin");
 		await installPlugin(source);
-		if (!$explore.collapsed) {
-			$explore.ontoggle();
-		}
-		if (!$installed.collapsed) {
-			$installed.ontoggle();
-		}
 	} catch (error) {
+		if (helpers.isCancelled(error)) return;
 		console.error(error);
-		window.toast(helpers.errorMessage(error));
-		addSource(sourceType, source);
+		if (isListVisible()) addSource(sourceType, source);
 	}
 }
 
@@ -789,6 +787,7 @@ function ListItem({
 			>
 				{name}
 			</span>
+			<InstallProgress id={id} />
 			{installed ? (
 				<>
 					{source && (
@@ -810,6 +809,10 @@ function ListItem({
 		</div>
 	);
 
+	$el.showInstalled = () => {
+		$el.replaceWith(ListItem({ icon, name, id, version, installed: true }));
+	};
+
 	$el.onclick = async (event) => {
 		const morePluginActionButton = event.target.closest(
 			'[data-action="more-plugin-action"]',
@@ -825,93 +828,59 @@ function ListItem({
 			return;
 		}
 		if (installPluginBtn) {
-			try {
-				let purchaseToken;
-				let product;
-				const pluginUrl = Url.join(config.API_BASE, `plugin/${id}`);
-				const remotePlugin = await fsOperation(pluginUrl)
-					.readFile("json")
-					.catch(() => {
-						throw new Error("Failed to fetch plugin details");
-					});
-
-				const { default: installPlugin } = await import("lib/installPlugin");
-				await Promise.all([
-					loadAd(),
-					installPlugin(
-						id,
-						remotePlugin.name,
-						purchaseToken ? purchaseToken : undefined,
-					),
-				]);
-
-				const searchInput = container.querySelector('input[name="search-ext"]');
-				if (searchInput) {
-					searchInput.value = "";
-					$searchResult.content = "";
-					// Reset filter state when clearing search results
-					currentFilter = null;
-					filterHasMore = true;
-					isFilterLoading = false;
-					$searchResult.onscroll = null;
-					updateHeight($searchResult);
-					$installed.expand();
-				}
-
-				window.toast(strings.success, 3000);
-				if (!$explore.collapsed) {
-					$explore.ontoggle();
-				}
-				if (!$installed.collapsed) {
-					$installed.ontoggle();
-				}
-				await helpers.showInterstitialIfReady();
-
-				async function getPurchase(sku) {
-					const purchases = await helpers.promisify(iap.getPurchases);
-					const purchase = purchases.find((p) => p.productIds.includes(sku));
-					return purchase;
-				}
-			} catch (err) {
-				console.error(err);
-				window.toast(helpers.errorMessage(err), 3000);
-			}
+			install(id, name);
 			return;
 		}
 		if (rebuildPluginBtn) {
-			try {
-				const { default: installPlugin } = await import("lib/installPlugin");
-				await installPlugin(source);
-				window.toast(strings.success, 3000);
-			} catch (err) {
-				console.error(err);
-				window.toast(helpers.errorMessage(err), 3000);
-			}
+			const { default: installPlugin } = await import("lib/installPlugin");
+			installPlugin(source, name, undefined, { pluginId: id }).catch(
+				console.error,
+			);
 			return;
 		}
 
-		plugin(
-			{ id },
-			() => {
-				if (!$explore.collapsed) {
-					$explore.ontoggle();
-				}
-				if (!$installed.collapsed) {
-					$installed.ontoggle();
-				}
-			},
-			() => {
-				if (!$explore.collapsed) {
-					$explore.ontoggle();
-				}
-				if (!$installed.collapsed) {
-					$installed.ontoggle();
-				}
-			},
-		);
+		plugin({ id }, null, () => {
+			if (!$explore.collapsed) {
+				$explore.ontoggle();
+			}
+			if (!$installed.collapsed) {
+				$installed.ontoggle();
+			}
+		});
 	};
 
 	return $el;
+}
+
+async function install(id, name) {
+	try {
+		const { default: installPlugin } = await import("lib/installPlugin");
+		await Promise.all([loadAd(), installPlugin(id, name)]);
+		if (isListVisible()) await helpers.showInterstitialIfReady();
+	} catch (error) {
+		if (!helpers.isCancelled(error)) console.error(error);
+	}
+}
+
+/**
+ * Installs end in the background, when the user may be editing already.
+ * Ads and dialogs that follow them belong only in the plugin list.
+ */
+function isListVisible() {
+	return container.isConnected && container.closest("#sidebar")?.activated;
+}
+
+/**
+ * Updates the affected rows only, so searches and scroll positions survive.
+ * @param {import("lib/pluginInstall").default} pluginInstall
+ */
+function showInstalled({ id, status }) {
+	if (status !== "installed") return;
+	const selector = `:scope>[data-plugin-id="${CSS.escape(id)}"]`;
+	for (const $list of [$explore.$ul, $searchResult]) {
+		$list.get(selector)?.showInstalled();
+	}
+	if (!$installed.collapsed) $installed.ontoggle();
 }
 
 async function loadAd() {
