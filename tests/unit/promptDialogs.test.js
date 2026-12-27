@@ -239,3 +239,32 @@ it.each([
 	);
 	expect(field.value).toBe("");
 });
+
+it("submits an optional prompt left blank", async () => {
+	const f = setup();
+	const result = f.singlePrompt("Passphrase", "");
+	const okButton = document.querySelector(".prompt button[type=submit]");
+	expect(okButton.disabled).toBe(false);
+	okButton.click();
+	expect(await result).toBe("");
+	expect(f.actionStack.length).toBe(0);
+});
+
+it.each([
+	["required", { required: true }],
+	["match", { match: /^https?:/ }],
+	["test", { test: (value) => value.length > 0 }],
+	["a throwing test", { test: (value) => Boolean(new URL(value)) }],
+])("keeps OK disabled while a blank value fails %s", async (_, options) => {
+	const f = setup();
+	const result = f.singlePrompt("Name", "", "text", options);
+	const form = document.querySelector(".prompt");
+	const input = form.querySelector("input");
+	const okButton = form.querySelector("button[type=submit]");
+	expect(okButton.disabled).toBe(true);
+	input.value = "https://acode.app";
+	input.dispatchEvent(new Event("input", { bubbles: true }));
+	expect(okButton.disabled).toBe(false);
+	okButton.click();
+	expect(await result).toBe("https://acode.app");
+});

@@ -1,11 +1,10 @@
 import fsOperation from "fileSystem";
 import confirm from "dialogs/confirm";
 import auth from "lib/auth";
-import config from "lib/config";
 import fileTypeHandler from "lib/fileTypeHandler";
 import { isInitialPluginLoadComplete } from "lib/loadPlugins";
 import openFile, { EXTERNAL_DOCUMENT_PATTERN } from "lib/openFile";
-import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "lib/startAd";
+import { enablePro } from "lib/removeAds";
 import helpers from "utils/helpers";
 import handleWebLink from "./webLink";
 
@@ -72,8 +71,7 @@ export default async function HandleIntent(intent = {}) {
 				try {
 					const user = await auth.getLoggedInUser(true);
 					if (user.acode_pro) {
-						config.HAS_PRO = true;
-						setBannerSuppressed(BANNER_SUPPRESSION_REASON.PRO, true);
+						enablePro();
 						const settings = document.querySelector(
 							'[data-action="list-item"][data-key="removeads"',
 						);

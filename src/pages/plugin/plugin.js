@@ -13,7 +13,7 @@ import installPlugin from "lib/installPlugin";
 import InstallState from "lib/installState";
 import platform from "lib/platform";
 import settings from "lib/settings";
-import { interstitialAd } from "lib/startAd";
+import { isInterstitialReady, loadInterstitial } from "lib/startAd";
 import markdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import markdownItFootnote from "markdown-it-footnote";
@@ -587,16 +587,20 @@ export default async function PluginInclude(
 	}
 
 	async function loadAd(el) {
-		if (!helpers.canShowAds()) return;
+		// Purchases and refunds call install/uninstall without a button. Those are
+		// paid plugins, which never show an ad afterwards, so there is nothing to load.
+		if (!el || !helpers.canShowAds()) return;
+		const content = [...el.childNodes];
+		el.disabled = true;
 		try {
-			if (!(await interstitialAd?.isLoaded())) {
-				const oldText = el.textContent;
-				el.textContent = strings["loading..."];
-				await interstitialAd?.load();
-				el.textContent = oldText;
-			}
+			if (await isInterstitialReady()) return;
+			el.textContent = strings["loading..."];
+			await loadInterstitial();
 		} catch (error) {
 			console.warn("Failed to load plugin page ad.", error);
+		} finally {
+			el.replaceChildren(...content);
+			el.disabled = false;
 		}
 	}
 

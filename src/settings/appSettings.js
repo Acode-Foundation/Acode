@@ -364,6 +364,17 @@ export default function otherSettings() {
 					},
 				]
 			: []),
+		...(__FDROID__
+			? [
+					{
+						key: "countDiscoverViews",
+						text: strings["count discover views"],
+						checkbox: values.countDiscoverViews,
+						info: strings["settings-info-app-count-discover-views"],
+						category: categories.advanced,
+					},
+				]
+			: []),
 		{
 			key: "console",
 			text: strings.console,

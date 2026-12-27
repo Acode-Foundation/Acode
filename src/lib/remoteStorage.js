@@ -11,7 +11,7 @@ import {
 	getSftpProfileId,
 	getSftpProfileInfo,
 } from "./sftpProfiles";
-import { interstitialAd } from "./startAd";
+import { isInterstitialReady, loadInterstitial } from "./startAd";
 
 export default {
 	/**
@@ -454,9 +454,9 @@ export default {
 async function loadAd() {
 	if (!helpers.canShowAds()) return;
 	try {
-		if (!(await interstitialAd?.isLoaded())) {
+		if (!(await isInterstitialReady())) {
 			toast(strings.loading);
-			await interstitialAd?.load();
+			await loadInterstitial();
 		}
 	} catch (error) {
 		console.warn("Failed to load interstitial ad.", error);
