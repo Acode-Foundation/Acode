@@ -38,11 +38,21 @@ const AUTO_DISABLED_PLUGINS = new Set();
 const PLUGIN_LOAD_TIMEOUT = 15000;
 const PLUGIN_DISABLE_TIMEOUT = 60000;
 let pluginDisabledUpdateQueue = Promise.resolve();
+/** @type {Set<() => void>} */
+const handlerListeners = new Set();
+let loadingPluginCount = 0;
 let initialPluginLoadComplete = false;
 const initialPluginLoadWaiters = [];
 /** Plugins still loading in the background after PLUGIN_LOAD_TIMEOUT. */
 const SLOW_PLUGIN_LOADS = new Set();
 let handlerHistoryPending = false;
+
+fileTypeHandler.onRegister = (handlerId) => {
+	// A plugin may register its handler before it is ready to use it. Handler ids
+	// can differ from plugin ids, so an unknown one waits until no plugin loads.
+	if (LOADED_PLUGINS.has(handlerId) || !loadingPluginCount)
+		notifyHandlerListeners();
+};
 
 class PluginLoadTimeoutError extends Error {
 	constructor() {
@@ -151,7 +161,11 @@ export function waitForInitialPluginLoad() {
 
 export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 	const pluginState = { settled: false };
+	// It may have loaded before it was disabled or updated.
+	LOADED_PLUGINS.delete(pluginId);
+	loadingPluginCount++;
 	const pluginLoadPromise = loadPlugin(pluginId, justInstalled)
+		.finally(() => loadingPluginCount--)
 		.catch(async (error) => {
 			pluginState.settled = true;
 			await markPluginBroken(pluginId, error);
@@ -191,9 +205,33 @@ export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 	}
 }
 
+/**
+ * Calls the listener whenever new file handlers may be ready: after a plugin
+ * has loaded, or when a loaded plugin registers one.
+ * @param {() => void} listener
+ */
+export function onHandlersReady(listener) {
+	handlerListeners.add(listener);
+}
+
+/**
+ * Enables an installed plugin and loads it.
+ * @param {string} pluginId
+ */
+export async function enablePlugin(pluginId) {
+	await updatePluginDisabled(pluginId, false);
+	const isLoaded = await loadPluginWithTimeout(pluginId);
+	toast(
+		isLoaded
+			? strings["plugin_enabled"] || "Plugin enabled"
+			: strings["loading plugins"],
+	);
+}
+
 async function markPluginLoaded(pluginId, justInstalled = false) {
 	LOADED_PLUGINS.add(pluginId);
 	acode[onPluginLoadCallback](pluginId);
+	notifyHandlerListeners();
 
 	// clear broken mark if present
 	if (BROKEN_PLUGINS.has(pluginId)) {
@@ -204,6 +242,10 @@ async function markPluginLoaded(pluginId, justInstalled = false) {
 		AUTO_DISABLED_PLUGINS.delete(pluginId);
 		await updatePluginDisabled(pluginId, false);
 	}
+}
+
+function notifyHandlerListeners() {
+	for (const listener of handlerListeners) listener();
 }
 
 async function markPluginBroken(pluginId, error) {

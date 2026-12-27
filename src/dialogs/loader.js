@@ -154,6 +154,7 @@ function destroy() {
 function hide() {
 	$currentDialog?.remove();
 	$currentMask?.remove();
+	actionStack.unfreeze();
 }
 
 /**
@@ -162,6 +163,7 @@ function hide() {
 function show() {
 	if ($currentDialog && !$currentDialog.isConnected) {
 		app.append($currentDialog);
+		actionStack.freeze();
 	}
 	if ($currentMask && !$currentMask.isConnected) {
 		app.append($currentMask);

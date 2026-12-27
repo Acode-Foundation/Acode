@@ -106,7 +106,7 @@
 	"title-listfiles": "Bestanden weergeven",
 	"ui zoom": "UI-zoom",
 	"unable to delete file": "kan bestand niet verwijderen",
-	"document plugin required": "Installeer of activeer Docs Workspace bij Plug-ins en open het document daarna opnieuw.",
+	"document plugin required": "{name} wordt geopend zodra je er een plug-in voor installeert of activeert.",
 	"shared files unavailable": "Deze bestanden konden niet worden geopend. Ze worden mogelijk niet ondersteund of zijn niet meer toegankelijk. Probeer ze opnieuw te delen.",
 	"invalid shared file": "Ongeldig gedeeld bestand",
 	"unable to open file": "Sorry, kan bestand niet openen",

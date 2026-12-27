@@ -1,16 +1,23 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import strings from "../../src/lang/en-us.json";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 /**
- * @param {Record<string, number | null>} plugins load time in ms per plugin,
- * or null for one that never finishes
+ * @param {Record<string, number | string | null>} plugins load time in ms per plugin,
+ * or null for one that never finishes and "broken" for one that fails
  */
-function setup(plugins) {
+function setup(plugins, pluginsDisabled = {}) {
 	const markHandledExtensionsKnown = vi.fn();
+	const fileTypeHandler = { markHandledExtensionsKnown };
 	const loadTerminalManager = vi.fn(async () => {});
+	const toast = vi.fn();
+	const settings = {
+		value: { appTheme: "dark", pluginsDisabled },
+		update: vi.fn(async (changes) => Object.assign(settings.value, changes)),
+	};
 	const module = loadSourceModule(
 		"src/lib/loadPlugins.js",
 		{
@@ -27,35 +34,39 @@ function setup(plugins) {
 			},
 			"./fileTypeHandler": {
 				__esModule: true,
-				default: { markHandledExtensionsKnown },
+				default: fileTypeHandler,
 			},
 			"./loadPlugin": {
 				__esModule: true,
 				default: (id) =>
-					new Promise((resolve) => {
-						if (plugins[id] !== null) setTimeout(resolve, plugins[id]);
+					new Promise((resolve, reject) => {
+						if (plugins[id] === "broken") reject(new Error("Broken plugin"));
+						else if (plugins[id] !== null) setTimeout(resolve, plugins[id]);
 					}),
 			},
 			"./settings": {
 				__esModule: true,
-				default: {
-					value: { appTheme: "dark", pluginsDisabled: {} },
-					update: async () => {},
-				},
+				default: settings,
 			},
 		},
 		{
 			setTimeout,
 			// Every acode hook used by the loader is a no-op here.
 			acode: new Proxy({}, { get: () => () => {} }),
-			toast: () => {},
-			strings: {},
+			toast,
+			strings,
 			PLUGIN_DIR: "plugins",
 			window: { log: () => {} },
 		},
 	);
 	return {
 		loadPlugins: module.default,
+		enablePlugin: module.enablePlugin,
+		loadPluginWithTimeout: module.loadPluginWithTimeout,
+		onHandlersReady: module.onHandlersReady,
+		registerHandler: (id) => fileTypeHandler.onRegister(id),
+		settings,
+		toast,
 		markHandledExtensionsKnown,
 		loadTerminalManager,
 	};
@@ -100,4 +111,72 @@ it("loads the terminal module only when there are plugins to load", async () => 
 	await vi.advanceTimersByTimeAsync(100);
 	await loading;
 	expect(withPlugin.loadTerminalManager).toHaveBeenCalledOnce();
+});
+
+it("enables a plugin and announces it once it has loaded", async () => {
+	const f = setup({ docs: 100 }, { docs: true, other: true });
+	const listener = vi.fn();
+	f.onHandlersReady(listener);
+	const enabling = f.enablePlugin("docs");
+	await vi.advanceTimersByTimeAsync(99);
+	expect(listener).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(1);
+	await enabling;
+	expect(listener).toHaveBeenCalledOnce();
+	expect(f.toast).toHaveBeenCalledExactlyOnceWith(strings["plugin_enabled"]);
+	expect(f.settings.value.pluginsDisabled).toEqual({ other: true });
+});
+
+it("announces a handler that a loaded plugin registers late", async () => {
+	const f = setup({ docs: 100, stuck: null });
+	const listener = vi.fn();
+	f.onHandlersReady(listener);
+	f.registerHandler("theme");
+	expect(listener).toHaveBeenCalledOnce();
+
+	void f.loadPluginWithTimeout("stuck");
+	const loading = f.loadPluginWithTimeout("docs");
+	f.registerHandler("docs");
+	f.registerHandler("other-id");
+	expect(listener).toHaveBeenCalledOnce();
+	await vi.advanceTimersByTimeAsync(100);
+	await loading;
+	expect(listener).toHaveBeenCalledTimes(2);
+	f.registerHandler("docs");
+	expect(listener).toHaveBeenCalledTimes(3);
+});
+
+it("does not announce the handler of a plugin that fails to load", async () => {
+	const f = setup({ broken: "broken" });
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const listener = vi.fn();
+	f.onHandlersReady(listener);
+	const loading = f.loadPluginWithTimeout("broken");
+	f.registerHandler("broken");
+	await expect(loading).rejects.toThrow("Broken plugin");
+	expect(listener).not.toHaveBeenCalled();
+});
+
+it("waits for a plugin that loads again before announcing its handler", async () => {
+	const f = setup({ docs: 100 });
+	const firstLoad = f.loadPluginWithTimeout("docs");
+	await vi.advanceTimersByTimeAsync(100);
+	await firstLoad;
+	const listener = vi.fn();
+	f.onHandlersReady(listener);
+	const enabling = f.enablePlugin("docs");
+	await vi.advanceTimersByTimeAsync(50);
+	f.registerHandler("docs");
+	expect(listener).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(50);
+	await enabling;
+	expect(listener).toHaveBeenCalledOnce();
+});
+
+it("says when an enabled plugin is still loading", async () => {
+	const f = setup({ slow: 20000 }, { slow: true });
+	const enabling = f.enablePlugin("slow");
+	await vi.advanceTimersByTimeAsync(15000);
+	await enabling;
+	expect(f.toast).toHaveBeenCalledExactlyOnceWith(strings["loading plugins"]);
 });

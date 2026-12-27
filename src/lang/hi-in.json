@@ -93,7 +93,7 @@
 	"theme": "थीम",
 	"title-listfiles": "फ़ाइलें सूचीबद्ध करें",
 	"unable to delete file": "फाइल डिलीट नहीं हो पा रहा है",
-	"document plugin required": "प्लगिन्स में Docs Workspace इंस्टॉल या चालू करें, फिर दस्तावेज़ दोबारा खोलें।",
+	"document plugin required": "{name} के लिए प्लगिन इंस्टॉल या चालू करते ही यह खुल जाएगा।",
 	"shared files unavailable": "ये फ़ाइलें खोली नहीं जा सकीं। हो सकता है कि ये समर्थित न हों या अब उपलब्ध न हों। इन्हें दोबारा साझा करने का प्रयास करें।",
 	"invalid shared file": "साझा की गई फ़ाइल अमान्य है",
 	"unable to open file": "क्षमा करें, फ़ाइल खोलने में असमर्थ",

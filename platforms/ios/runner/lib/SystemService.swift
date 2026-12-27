@@ -76,6 +76,12 @@ final class SystemService: BaseService {
                 }
             case "get-intent": DispatchQueue.main.async { IncomingLinks.shared.current(callback) }
             case "set-intent-handler": DispatchQueue.main.async { IncomingLinks.shared.listen(callback) }
+            case "confirm-intent":
+                guard let id = args[safe: 0] as? String else { throw FileFailure(5) }
+                DispatchQueue.main.async {
+                    IncomingLinks.shared.confirm(id)
+                    callback.success()
+                }
             case "set-fullscreen":
                 DispatchQueue.main.async { [weak self] in
                     guard let fullscreen = self?.viewController?.fullscreen,

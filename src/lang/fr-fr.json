@@ -95,7 +95,7 @@
 	"theme": "Thème",
 	"title-listfiles": "Lister les fichiers",
 	"unable to delete file": "Impossible de supprimer le fichier",
-	"document plugin required": "Installez ou activez Docs Workspace dans Extensions, puis ouvrez à nouveau le document.",
+	"document plugin required": "{name} s’ouvrira dès que vous aurez installé ou activé une extension compatible.",
 	"shared files unavailable": "Impossible d’ouvrir ces fichiers. Ils ne sont peut-être pas pris en charge ou ne sont plus accessibles. Essayez de les partager à nouveau.",
 	"invalid shared file": "Fichier partagé non valide",
 	"unable to open file": "Désolé, impossible d'ouvrir le fichier",

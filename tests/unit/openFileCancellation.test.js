@@ -152,14 +152,18 @@ describe("openFile cancellation", () => {
 
 	it.each([
 		"pdf",
+		"doc",
 		"docx",
 		"dotx",
+		"odt",
 		"xlsx",
 		"xls",
 		"ods",
+		"ppt",
 		"pptx",
 		"ppsx",
 		"potx",
+		"odp",
 	])("requires a handler for external %s documents using the provider filename", async (extension) => {
 		stat.mockResolvedValue({
 			name: `Document.${extension.toUpperCase()}`,
@@ -267,7 +271,7 @@ describe("openFile cancellation", () => {
 			["another app", { external: true }],
 		])("does not read them from %s when declined", async (source, options) => {
 			confirm.mockResolvedValueOnce(false);
-			await openFile("content://provider/large", options);
+			expect(await openFile("content://provider/large", options)).toBe(false);
 			expect(readFile).not.toHaveBeenCalled();
 			expect(createEditor).not.toHaveBeenCalled();
 			expect(loaderVisible).toBe(false);

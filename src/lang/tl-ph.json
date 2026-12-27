@@ -95,7 +95,7 @@
 	"theme": "Tema",
 	"title-listfiles": "Ilista ang mga file",
 	"unable to delete file": "hindi ma-delete ang file",
-	"document plugin required": "I-install o i-enable ang Docs Workspace sa Plugins, pagkatapos ay buksan muli ang dokumento.",
+	"document plugin required": "Magbubukas ang {name} kapag nag-install o nag-enable ka ng plugin para dito.",
 	"shared files unavailable": "Hindi mabuksan ang mga file na ito. Maaaring hindi suportado ang mga ito o hindi na ma-access. Subukang ibahagi muli ang mga ito.",
 	"invalid shared file": "Hindi valid ang ibinahaging file",
 	"unable to open file": "Paumanhin, hindi ma-open ang file",

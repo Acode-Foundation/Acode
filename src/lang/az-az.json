@@ -106,7 +106,7 @@
 	"title-listfiles": "Faylları siyahıya al",
 	"ui zoom": "İnterfeysin miqyası",
 	"unable to delete file": "Faylı silmək mümkün olmadı",
-	"document plugin required": "Qoşmalar bölməsində Docs Workspace-i quraşdırın və ya aktivləşdirin, sonra sənədi yenidən açın.",
+	"document plugin required": "{name} üçün qoşma quraşdıran və ya aktivləşdirən kimi sənəd açılacaq.",
 	"shared files unavailable": "Bu faylları açmaq mümkün olmadı. Onlar dəstəklənməyə bilər və ya artıq əlçatan deyil. Onları yenidən paylaşmağa çalışın.",
 	"invalid shared file": "Paylaşılan fayl etibarsızdır",
 	"unable to open file": "Təəssüf ki, faylı açmaq mümkün olmadı",

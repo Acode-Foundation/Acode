@@ -18,7 +18,7 @@ import appSettings from "./settings";
 
 /** Documents opened from other apps that only a plugin handler can show. */
 export const EXTERNAL_DOCUMENT_PATTERN =
-	/\.(pdf|docx|dotx|xlsx|xls|ods|pptx|ppsx|potx)$/i;
+	/\.(pdf|docx?|dotx|odt|xlsx?|ods|pptx?|ppsx|potx|odp)$/i;
 
 /** Text longer than about 512 MB does not fit in a JavaScript string. */
 const MAX_TEXT_FILE_SIZE = 500_000_000;
@@ -58,6 +58,7 @@ function preloadLanguageFor(filename) {
  * Opens a editor file
  * @param {String & FileOptions} file
  * @param {FileOptions} options
+ * @returns {Promise<false | void>} false when the user declines to open the file
  */
 
 export default async function openFile(file, options = {}) {
@@ -492,8 +493,7 @@ export default async function openFile(file, options = {}) {
 			return;
 		}
 
-		// Files from other apps that fail to open already get a dialog that
-		// links to plugins.
+		// For files from other apps, handlers/incomingFiles searches plugins.
 		if (
 			!options.external &&
 			(helpers.isBinary(name) || helpers.isBinary(uri))
@@ -536,12 +536,12 @@ export default async function openFile(file, options = {}) {
 				false,
 				{ confirmText: strings["open anyway"], signal },
 			);
-			if (!confirmation || signal?.aborted) return;
+			if (!confirmation || signal?.aborted) return false;
 		}
 
 		if (helpers.isBinary(uri)) {
 			const confirmation = await confirm(strings.info, strings["binary file"]);
-			if (!confirmation || signal?.aborted) return;
+			if (!confirmation || signal?.aborted) return false;
 		}
 
 		isReading = true;
@@ -584,7 +584,7 @@ export default async function openFile(file, options = {}) {
 }
 
 /** Keep the shared indicator visible while any file open still needs it. */
-function acquireTitleLoader(signal) {
+export function acquireTitleLoader(signal) {
 	if (loadingFileCount++ === 0) loader.showTitleLoader();
 	let released = false;
 	const release = () => {

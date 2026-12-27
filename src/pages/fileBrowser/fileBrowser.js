@@ -1943,6 +1943,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 				actionStack.push({
 					id: url,
 					action,
+					isStep: true,
 				});
 			}
 		}
