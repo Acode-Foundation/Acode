@@ -8,6 +8,7 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 import androidx.core.os.HandlerCompat
 import com.foxdebug.acode.runtime.webview.AppWebView
+import java.util.UUID
 import kotlin.collections.LinkedHashMap
 
 data class BridgeContext(val webView: AppWebView,val webActivity: BaseWebActivity)
@@ -24,6 +25,12 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
     // Asynchronous messages skip the sync barrier a pending frame posts, so
     // bridge calls don't wait for the next draw while the page is busy.
     private val mainHandler: Handler = HandlerCompat.createAsync(Looper.getMainLooper())
+
+    /**
+     * Android exposes this object to every iframe. Only the app's own page is given the
+     * token, so websites inside iframes can't run native services.
+     */
+    val token: String = UUID.randomUUID().toString()
 
     @Volatile
     var generation: Long = 0
@@ -55,7 +62,11 @@ class Bridge(private val webView: AppWebView, private val webActivity: BaseWebAc
     }
 
     @JavascriptInterface
-    fun exec(name: String?, action: String, args: String, id: Long): Boolean {
+    fun exec(pageToken: String?, name: String?, action: String, args: String, id: Long): Boolean {
+        if (pageToken != token) {
+            Log.w(TAG, "Blocked a native call from outside the app's page")
+            return false
+        }
         val callback = Callback(id, webView)
         val definition = name?.let { definitionsByKey[it] }
         if (definition == null) {

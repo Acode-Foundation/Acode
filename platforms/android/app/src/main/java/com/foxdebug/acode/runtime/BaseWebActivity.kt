@@ -24,6 +24,7 @@ import com.foxdebug.acode.BuildConfig
 import com.foxdebug.acode.runtime.webview.AppWebView
 import com.foxdebug.acode.runtime.webview.AcodeChromeClient
 import com.foxdebug.acode.runtime.webview.AcodeWebViewClient
+import com.foxdebug.acode.runtime.webview.ExternalPages
 import com.foxdebug.acode.settings.AppPreferences
 import org.json.JSONException
 import java.lang.ref.WeakReference
@@ -51,14 +52,16 @@ open class BaseWebActivity : AppCompatActivity() {
         appWebView = AppWebView(this)
         bridge = Bridge(appWebView!!,this)
         appWebView!!.initialize(bridge!!)
-        acodeChromeClient = AcodeChromeClient(this, appWebView!!)
-        appWebView!!.webViewClient = AcodeWebViewClient(this, bridge!!)
+        val externalPages = ExternalPages(this)
+        acodeChromeClient = AcodeChromeClient(this, appWebView!!, externalPages)
+        appWebView!!.webViewClient = AcodeWebViewClient(this, bridge!!, externalPages)
         appWebView!!.webChromeClient = acodeChromeClient!!
         appWebView!!.setFullscreenController(acodeChromeClient!!)
         appWebView!!.addJavascriptInterface(bridge!!, "Android")
         appWebView!!.isVerticalScrollBarEnabled = false
         appWebView!!.settings.javaScriptEnabled = true
         appWebView!!.settings.javaScriptCanOpenWindowsAutomatically = true
+        appWebView!!.settings.setSupportMultipleWindows(true)
         appWebView!!.settings.setSaveFormData(false)
         appWebView!!.settings.setGeolocationEnabled(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(

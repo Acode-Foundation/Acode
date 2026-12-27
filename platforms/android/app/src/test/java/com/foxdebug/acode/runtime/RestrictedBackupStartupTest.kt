@@ -22,7 +22,7 @@ class RestrictedBackupStartupTest {
         try {
             Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
                 val view = controller.get().contentView.getChildAt(0) as AppWebView
-                view.bridge!!.exec(ServiceName.APP.key, "clearCache", "[]", CALLBACK_ID)
+                view.bridge!!.exec(view.bridge!!.token, ServiceName.APP.key, "clearCache", "[]", CALLBACK_ID)
                 shadowOf(Looper.getMainLooper()).idle()
                 RuntimeBaseApplication.threadPoolSingle.submit {}.get(5, TimeUnit.SECONDS)
                 shadowOf(Looper.getMainLooper()).idle()

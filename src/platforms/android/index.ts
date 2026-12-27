@@ -6,6 +6,7 @@ import {
 
 export interface AndroidHost {
 	exec(
+		token: string,
 		service: string,
 		action: string,
 		args: string,
@@ -21,14 +22,22 @@ const LARGE_CALL_LENGTH = 8_000_000;
 const CALL_COPIES = 3;
 
 export default function setup(): NativeTransport {
+	const token = getPageToken();
 	const transport = createTransport((service, action, args, id) => {
 		if (!hasMemoryForCall(args)) {
 			throw new Error(`OutOfMemoryError: ${service}.${action} is too large`);
 		}
-		return window.Android.exec(service, action, args, id);
+		return window.Android.exec(token, service, action, args, id);
 	});
 	window.Android.callback = transport.receive;
 	return transport;
+}
+
+function getPageToken() {
+	return (
+		document.querySelector<HTMLMetaElement>('meta[name="bridge-token"]')
+			?.content ?? ""
+	);
 }
 
 function hasMemoryForCall(args: string) {
