@@ -1,9 +1,12 @@
 import { isPlainObject, type Values } from "./merge";
 
 const SECRET_NAME =
-	/(?:(?:api|access|private|secret)[-_ ]?key|secret|token|passw(?:or)?d|passphrase|credentials?)$/i;
+	/(?:(?:api|access|private|secret|signing|encryption|auth|license|session)[-_ ]?key|secret|token|jwt|passw(?:or)?d|pwd|passcode|passphrase|credentials?|auth|authorization|bearer|cookies?|session(?:[-_ ]?id)?)$/i;
 const SECRET_VALUE =
-	/^(?:sk-|gh[opsur]_|github_pat_|glpat-|xox[abp]-|AIza|AKIA)/;
+	/^(?:sk-[\w-]{16,}|[rs]k_(?:live|test)_|gh[opsur]_|github_pat_|glpat-|xox[abeoprs]-|AIza|A[KS]IA|eyJ[\w-]+\.|[Bb]earer \S|[Bb]asic [\w+/=]{16,}$|-----BEGIN |[A-Za-z][A-Za-z\d+.-]*:\/\/[^/?#\s]*:[^/?#\s]*@)/;
+/** Other names that end in "key" may be a shortcut, so the value decides. */
+const KEY_NAME = /key$/i;
+const RANDOM_VALUE = /^(?=.*\d)(?=.*[a-z])[\w+/=.:-]{20,}$/i;
 
 /** Copies settings without the passwords and keys plugins keep in them. */
 export function withoutSecrets(values: Values): Values {
@@ -41,7 +44,10 @@ export function withSecrets(value: any, current: any): any {
 function isSecret(name: string, value: unknown): boolean {
 	if (typeof value === "string")
 		return (
-			Boolean(value) && (SECRET_NAME.test(name) || SECRET_VALUE.test(value))
+			Boolean(value) &&
+			(SECRET_NAME.test(name) ||
+				SECRET_VALUE.test(value) ||
+				(KEY_NAME.test(name) && RANDOM_VALUE.test(value)))
 		);
 	return (
 		Array.isArray(value) && value.some((item) => containsSecret(name, item))

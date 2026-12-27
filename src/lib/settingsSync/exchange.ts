@@ -25,7 +25,9 @@ const SETTINGS_PREFIX = "settings.";
  * `deleted`: another device deleted the account's copy.
  * `undecided`: both sides changed, and the user didn't choose which to keep.
  */
-export type Outcome = "synced" | "deleted" | "undecided" | "other-account";
+export type Outcome = "synced" | Interruption;
+
+type Interruption = "deleted" | "undecided" | "other-account";
 
 export type Choose = () => Promise<Preference | undefined>;
 
@@ -40,16 +42,16 @@ export default async function exchange(
 	skipped: Set<string>,
 	choose: Choose,
 ): Promise<Outcome> {
-	const user = await getProUser();
 	let isCurrent = !checkAccount;
 
 	for (let round = 0; round < MAX_ROUNDS; round++) {
 		const state = loadState();
-		if (user.id !== state?.userId) return "other-account";
+		if (!state || !(await isSignedIn(state))) return "other-account";
 
 		const base = getCompleteBase(state);
 		if (!base) {
-			if (!(await receive(await api.read(), skipped))) return "deleted";
+			const interruption = await receive(await api.read(), skipped);
+			if (interruption) return interruption;
 			isCurrent = true;
 			continue;
 		}
@@ -68,32 +70,36 @@ export default async function exchange(
 			const conflict = await send(state, local, changes, skipped);
 			// The server only accepts changes to the version it has.
 			isCurrent = true;
-			if (!conflict) continue;
-			if (!(await settleConflict(conflict, skipped, choose)))
-				return "undecided";
-			if (!(await receive(conflict, skipped))) return "deleted";
+			const interruption =
+				conflict && (await accept(conflict, skipped, choose));
+			if (interruption) return interruption;
 			continue;
 		}
 
 		if (isCurrent) return "synced";
 		const copy = await api.read(state.revision);
 		isCurrent = true;
-		if (copy.unchanged) saveState({ ...state, syncedAt: Date.now() });
-		else if (!(await receive(copy, skipped))) return "deleted";
+		if (copy.unchanged) {
+			saveState({ ...state, syncedAt: Date.now() });
+			continue;
+		}
+		const interruption = await accept(copy, skipped, choose);
+		if (interruption) return interruption;
 	}
 	throw new Error("Settings kept changing during the sync");
 }
 
 /**
  * Merges the account's copy into this device.
- * @returns `false` if the copy was deleted
+ * @returns Why it wasn't merged, if so
  */
 export async function receive(
 	{ revision, data }: AccountCopy,
 	skipped: Set<string>,
-): Promise<boolean> {
+): Promise<Interruption | undefined> {
 	const state = loadState();
-	if (!state || !data) return false;
+	if (!state || !(await isSignedIn(state))) return "other-account";
+	if (!data) return "deleted";
 
 	const known = state.base;
 	const local = await readDevice(
@@ -118,7 +124,6 @@ export async function receive(
 		sent: undefined,
 		syncedAt: Date.now(),
 	});
-	return true;
 }
 
 export async function getProUser(refresh = false) {
@@ -127,6 +132,26 @@ export async function getProUser(refresh = false) {
 	if (!user.acode_pro)
 		throw new RequestError(403, { error: "Not a Pro account" });
 	return user;
+}
+
+/**
+ * Whether the account that sync was turned on for is still signed in. Another
+ * one can sign in during a request, and later requests would then use it.
+ */
+async function isSignedIn({ userId }: SyncState): Promise<boolean> {
+	return (await getProUser()).id === userId;
+}
+
+/** Like `receive`, but asks first when both sides changed. */
+async function accept(
+	copy: AccountCopy,
+	skipped: Set<string>,
+	choose: Choose,
+): Promise<Interruption | undefined> {
+	const state = loadState();
+	if (!state || !(await isSignedIn(state))) return "other-account";
+	if (!(await settleConflict(copy, skipped, choose))) return "undecided";
+	return receive(copy, skipped);
 }
 
 /** @returns The account's copy if it has changes this device doesn't know */

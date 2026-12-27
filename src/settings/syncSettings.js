@@ -111,19 +111,22 @@ async function restoreVersion() {
 		alert(strings["sync versions"], strings["sync no versions"]);
 		return;
 	}
-	const revision = await select(
+	const selected = await select(
 		strings["sync versions"],
-		versions.map((version) => [
-			String(version.revision),
-			formatTime(version.savedAt),
+		versions.map(({ revision, savedAt }) => [
+			String(revision),
+			formatTime(savedAt),
 		]),
 	);
-	if (!revision) return;
+	const version = versions.find(
+		({ revision }) => String(revision) === selected,
+	);
+	if (!version) return;
 
-	const time = formatTime(Number(revision));
+	const time = formatTime(version.savedAt);
 	const message = strings["sync restore version"].replace("{time}", time);
 	if (!(await confirm(strings.restore, message))) return;
-	await settingsSync.restore(Number(revision));
+	await settingsSync.restore(version.revision);
 }
 
 function isEnabled() {

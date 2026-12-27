@@ -62,13 +62,14 @@ function readSettings(base: Values, skipped: Set<string>): Values {
 	const settings = withoutSecrets(
 		JSON.parse(JSON.stringify(appSettings.value)),
 	);
-	return hold(settings, base, getHeldSettings(skipped));
+	const held = getHeldSettings(skipped, appSettings.value.appTheme);
+	return hold(settings, base, held);
 }
 
-function getHeldSettings(skipped: Set<string>): string[] {
+function getHeldSettings(skipped: Set<string>, appTheme: string): string[] {
 	const held = [...DEVICE_SETTINGS, ...skipped];
 	// The System theme picks the editor theme by this device's dark mode.
-	if (appSettings.value.appTheme === "system") held.push("editorTheme");
+	if (appTheme === "system") held.push("editorTheme");
 	return held;
 }
 
@@ -86,8 +87,17 @@ async function applySettings(
 	target: Values,
 	skipped: Set<string>,
 ): Promise<void> {
-	const held = getHeldSettings(skipped);
-	const changes = getChanges(local, target);
+	const { appTheme, editorTheme } = appSettings.value;
+	const nextAppTheme = isAvailable("appTheme", target.appTheme)
+		? target.appTheme
+		: appTheme;
+	const held = getHeldSettings(skipped, nextAppTheme);
+	// `local` doesn't have the editor theme the System theme picked.
+	const isReleased = appTheme === "system" && "editorTheme" in target;
+	const changes = getChanges(
+		isReleased ? { ...local, editorTheme } : local,
+		target,
+	);
 	const set: Values = {};
 	const remove: string[] = [];
 

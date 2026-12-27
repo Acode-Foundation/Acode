@@ -193,6 +193,21 @@ it("doesn't ask when both choices would give the same settings", async () => {
 	expect(tablet.settings.value.autosave).toBe(500);
 });
 
+it("asks when a setting changes on both sides while the account is read", async () => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 2 });
+	await phone.change({ tabSize: 8 });
+	server.refuse = (method) => {
+		if (method !== "GET") return;
+		server.refuse = null;
+		tablet.settings.value.tabSize = 3;
+	};
+	await tablet.run(() => tablet.sync.sync());
+
+	expect(tablet.choose).toHaveBeenCalledOnce();
+	expect(tablet.settings.value.tabSize).toBe(3);
+	expect(server.data.settings.tabSize).toBe(8);
+});
+
 it("changes nothing until the user answers, and doesn't ask after every change", async () => {
 	const [phone, tablet] = await createSyncedDevices({ tabSize: 2 });
 	await phone.change({ tabSize: 8 });
@@ -278,6 +293,106 @@ it("never uploads secrets, and keeps those of each device", async () => {
 		list: [{ password: "p" }],
 	});
 	expect(phone.settings.value["other.plugin"]).toEqual({ note: "ghp_abcdef" });
+});
+
+it.each([
+	["auth", "hunter2"],
+	["pwd", "hunter2"],
+	["bearer", "abc"],
+	["sessionId", "abc"],
+	["signingKey", "abc"],
+	["key", "9f8c2b7e4d1a6053c9e8"],
+	["azureKey", "Zm9vYmFyMTIzNDU2Nzg5MA=="],
+	["value", "sk_live_abc123"],
+	["value", "sk-proj-abcdefghijklmnop"],
+	["value", "Basic dXNlcjpodW50ZXIy"],
+	["value", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"],
+	["value", "Bearer abc"],
+	["server", "https://user:hunter2@example.com"],
+	["value", "-----BEGIN PRIVATE KEY-----"],
+])("never uploads a secret kept as %s: %s", async (name, secret) => {
+	const phone = await createDevice({
+		settings: { [PLUGIN]: { level: 1, [name]: secret } },
+	});
+	await phone.enable();
+
+	expect(server.data.settings[PLUGIN]).toEqual({ level: 1 });
+	expect(phone.settings.value[PLUGIN][name]).toBe(secret);
+});
+
+it("uploads plugin settings that only resemble secrets", async () => {
+	const settings = {
+		maxTokens: 4096,
+		author: "Someone",
+		shortcutKey: "Ctrl-Shift-Alt-F1",
+		restoreSession: true,
+		keyboard: "qwerty",
+		language: "sk-SK",
+		theme: "Basic dark",
+		url: "https://example.com/user@home",
+	};
+	const phone = await createDevice({ settings: { [PLUGIN]: settings } });
+	await phone.enable();
+
+	expect(server.data.settings[PLUGIN]).toEqual(settings);
+});
+
+it("uploads every setting of Acode itself that isn't kept on the device", async () => {
+	const phone = await createDevice();
+	await phone.enable();
+
+	const missing = Object.keys(
+		JSON.parse(JSON.stringify(phone.settings.value)),
+	).filter((key) => !(key in server.data.settings));
+	expect(missing.sort()).toEqual([
+		"appIcon",
+		"countDiscoverViews",
+		"pluginsDisabled",
+	]);
+	expect(server.data.settings.terminalSettings).toEqual(
+		phone.settings.value.terminalSettings,
+	);
+});
+
+it.each([
+	["changed with the app theme", { editorTheme: "dracula" }],
+	["changed before", {}],
+])("takes over the editor theme when leaving the System theme, %s", async (_name, editorTheme) => {
+	const phone = await createDevice({
+		settings: { appTheme: "dark", editorTheme: "dracula", tabSize: 8 },
+	});
+	await phone.enable();
+	const tablet = await createDevice({
+		settings: { appTheme: "system", editorTheme: "light", tabSize: 3 },
+	});
+	await tablet.enable(async () => "device");
+	expect(tablet.settings.value.editorTheme).toBe("light");
+
+	await phone.run(() => phone.sync.sync());
+	await phone.change({ appTheme: "dark", ...editorTheme });
+	await tablet.run(() => tablet.sync.sync());
+
+	expect(tablet.settings.value).toMatchObject({
+		appTheme: "dark",
+		editorTheme: "dracula",
+	});
+	expect(server.data.settings.editorTheme).toBe("dracula");
+});
+
+it("keeps this device's editor theme when changing to the System theme", async () => {
+	const [phone, tablet] = await createSyncedDevices({
+		appTheme: "dark",
+		editorTheme: "dracula",
+	});
+	await phone.change({ appTheme: "system" });
+	server.data.settings.editorTheme = "light";
+	server.revision++;
+	await tablet.run(() => tablet.sync.sync());
+
+	expect(tablet.settings.value).toMatchObject({
+		appTheme: "system",
+		editorTheme: "dracula",
+	});
 });
 
 it("leaves settings alone that belong to one device", async () => {
@@ -409,6 +524,32 @@ it("needs a signed-in account with Pro, and never mixes accounts", async () => {
 	await phone.change({ tabSize: 3 });
 	expect(phone.sync.status.state).toBe("off");
 	expect(server.requests).toHaveLength(length);
+});
+
+it.each([
+	["reads the account", "GET"],
+	["sends changes", "PATCH"],
+])("stops when another account signs in while it %s", async (_name, during) => {
+	const phone = await createDevice({ settings: { tabSize: 8 } });
+	await phone.enable();
+	const other = createSyncServer();
+	other.revision = server.revision + 5;
+	other.data = { settings: { tabSize: 3 }, keyBindings: {} };
+	server.refuse = (method) => {
+		if (method !== during) return;
+		account = { id: 8, acode_pro: 1 };
+		Object.assign(server, {
+			refuse: null,
+			revision: other.revision,
+			data: other.data,
+		});
+	};
+	if (during === "PATCH") phone.settings.value.softTab = false;
+	await phone.run(() => phone.sync.sync());
+
+	expect(phone.sync.status.state).toBe("off");
+	expect(phone.settings.value.tabSize).toBe(8);
+	expect(server.data).toEqual({ settings: { tabSize: 3 }, keyBindings: {} });
 });
 
 it("sends several changes together, and none when nothing changed", async () => {
