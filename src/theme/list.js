@@ -24,7 +24,7 @@ function init() {
 	themes.forEach((theme) => add(theme));
 	updateSystemThemeWatcher(settings.value.appTheme);
 	settings.on("update:appTheme", updateSystemThemeWatcher);
-	onTransparencyChange(refresh);
+	onTransparencyChange(() => renderStyles(resolve(settings.value.appTheme)));
 }
 
 /**
@@ -156,16 +156,11 @@ export function refresh() {
 
 /** @param {ThemeBuilder} theme */
 function render(theme) {
-	const $style = document.head.get("style#app-theme") ?? (
-		<style id="app-theme"></style>
-	);
-
 	// The splash follows the device for System, which may have changed by then.
 	localStorage.__primary_color =
 		theme.id === "system" ? "" : theme.primaryColor;
 	document.body.setAttribute("theme-type", theme.type);
-	$style.textContent = theme.css + getGlassStyles(theme.glassTint);
-	document.head.append($style);
+	renderStyles(theme);
 
 	const primaryColor = color(theme.primaryColor).hex.toString();
 	const scheme = theme.toJSON("hex");
@@ -180,6 +175,15 @@ function render(theme) {
 		}, 1000);
 		firstTime = false;
 	}
+}
+
+/** @param {ThemeBuilder} theme */
+function renderStyles(theme) {
+	const $style = document.head.get("style#app-theme") ?? (
+		<style id="app-theme"></style>
+	);
+	$style.textContent = theme.css + getGlassStyles(theme.glassTint);
+	document.head.append($style);
 }
 
 /**

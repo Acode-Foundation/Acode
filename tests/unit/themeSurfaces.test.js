@@ -42,16 +42,22 @@ it("keeps links and errors on glass readable over any editor", () => {
 });
 
 it("updates glass when the device changes how transparent it is", () => {
-	const { glass, list } = loadThemes({ appTheme: "glass", hasPro: true });
+	const { glass, list, restoreTheme, setUiTheme } = loadThemes({
+		appTheme: "glass",
+		hasPro: true,
+	});
 	list.init();
+	restoreTheme(true);
+	const dimmedBars = setUiTheme.mock.lastCall;
 	const $style = document.querySelector("style#app-theme");
 	expect($style.textContent).not.toContain("--glass-color");
 
 	glass.default.mockReturnValue(":root {--glass-color: white;}");
-	const [refresh] = glass.onTransparencyChange.mock.lastCall;
-	refresh();
+	const [updateGlass] = glass.onTransparencyChange.mock.lastCall;
+	updateGlass();
 
 	expect($style.textContent).toContain("--glass-color: white;");
+	expect(setUiTheme.mock.lastCall).toBe(dimmedBars);
 });
 
 function seeThroughPage({ glassTint, secondaryColor }, editor) {
