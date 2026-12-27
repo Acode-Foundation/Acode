@@ -78,7 +78,7 @@ describe("inputhints", () => {
 	it("filters the hints while typing", async () => {
 		const { $input, $hints } = openHints();
 
-		$input.value = "oce";
+		$input.value = "ocean";
 		fire($input, "input");
 
 		await vi.waitFor(() => {
