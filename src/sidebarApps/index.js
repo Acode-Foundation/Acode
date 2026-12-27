@@ -1,5 +1,6 @@
 import appSettings from "lib/settings";
 import Sponsors from "pages/sponsors";
+import iconNormalizer from "./iconNormalizer";
 import SidebarApp from "./sidebarApp";
 
 const SIDEBAR_APPS_LAST_SECTION = "sidebarAppsLastSection";
@@ -117,10 +118,12 @@ function setSponsorSidebarAppVisibility(visible) {
 		);
 		// Keep it out of the app list so it isn't tapped by mistake (#2866)
 		$apps.after($sponsorIcon);
+		iconNormalizer.watch($sponsorIcon);
 		return;
 	}
 
 	if ($sponsorIcon) {
+		iconNormalizer.unwatch($sponsorIcon);
 		$sponsorIcon.remove();
 		$sponsorIcon = null;
 	}

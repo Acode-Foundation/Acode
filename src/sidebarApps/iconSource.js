@@ -1,16 +1,45 @@
 const PAINT_ATTRIBUTE = "data-icon-paint";
+const INLINE_IMAGE = "svg, img, canvas";
 const URL_PATTERN =
 	/url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)'"\s]+))\s*\)/;
 const EMPTY_CONTENT = /^(?:none|normal|(["'])\s*\1)?$/;
+const TEXT_PATTERN = /^(["'])((?:\\.|(?!\1).)+)\1/s;
 
 /**
- * Reads the image an icon's own CSS paints. Returns null when the icon has to be
- * left alone: it has no image, it draws text or a glyph in `::before`, or it
- * opted out with `--sidebar-icon: original`.
+ * @typedef {{url: string, isMask: boolean}} ImageSource
+ * @typedef {{text: string, style: string, family: string, transform: string}} GlyphSource
+ */
+
+/**
+ * Reads what an icon's own CSS paints: an image, or a glyph in `::before`.
+ * Returns null when the icon has to be left alone: it paints neither, it adds text
+ * such as a badge to its image or to an icon inside it, or it opted out with
+ * `--sidebar-icon: original`.
  * @param {HTMLElement} icon
- * @returns {{url: string, isMask: boolean} | null}
+ * @returns {ImageSource | GlyphSource | null}
  */
 export default function readIconSource(icon) {
+	const source = readOwnSource(icon);
+	return source?.text && hasInnerIcon(icon) ? null : source;
+}
+
+/**
+ * Tells a plugin's own icon, such as an inline SVG or a font icon, from an
+ * element that only adds to it, such as a counter.
+ * @param {HTMLElement} icon
+ * @returns {boolean}
+ */
+function hasInnerIcon(icon) {
+	return [...icon.querySelectorAll("*")].some(
+		(element) => element.matches(INLINE_IMAGE) || readStyles(element),
+	);
+}
+
+/**
+ * @param {HTMLElement} icon
+ * @returns {ImageSource | GlyphSource | null}
+ */
+function readOwnSource(icon) {
 	if (!icon.hasAttribute(PAINT_ATTRIBUTE)) return readStyles(icon);
 
 	// Our own paint hides the plugin's rules. Reading an unpainted copy avoids
@@ -26,7 +55,7 @@ export default function readIconSource(icon) {
 
 /**
  * @param {HTMLElement} element
- * @returns {{url: string, isMask: boolean} | null}
+ * @returns {ImageSource | GlyphSource | null}
  */
 function readStyles(element) {
 	const ownStyle = getComputedStyle(element);
@@ -35,8 +64,17 @@ function readStyles(element) {
 	}
 
 	const beforeStyle = getComputedStyle(element, "::before");
-	if (!EMPTY_CONTENT.test(beforeStyle.content)) return null;
+	const image = readImage(ownStyle, beforeStyle);
+	if (EMPTY_CONTENT.test(beforeStyle.content)) return image;
+	return image ? null : readGlyph(beforeStyle);
+}
 
+/**
+ * @param {CSSStyleDeclaration} ownStyle
+ * @param {CSSStyleDeclaration} beforeStyle
+ * @returns {ImageSource | null}
+ */
+function readImage(ownStyle, beforeStyle) {
 	const imageUrl =
 		extractUrl(ownStyle.backgroundImage) ||
 		extractUrl(beforeStyle.backgroundImage);
@@ -51,6 +89,21 @@ function readStyles(element) {
 		.map(extractUrl)
 		.find(Boolean);
 	return maskUrl ? { url: maskUrl, isMask: true } : null;
+}
+
+/**
+ * @param {CSSStyleDeclaration} style
+ * @returns {GlyphSource | null}
+ */
+function readGlyph({ content, fontStyle, fontWeight, fontFamily, transform }) {
+	const text = TEXT_PATTERN.exec(content)?.[2].replace(/\\(.)/g, "$1");
+	if (!text) return null;
+	return {
+		text,
+		style: `${fontStyle} ${fontWeight}`,
+		family: fontFamily,
+		transform,
+	};
 }
 
 /**
