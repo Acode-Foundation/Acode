@@ -1,7 +1,11 @@
 import Sidebar from "components/sidebar";
 import actionStack from "lib/actionStack";
 import fileTypeHandler from "lib/fileTypeHandler";
-import { isInitialPluginLoadComplete, onHandlersReady } from "lib/loadPlugins";
+import {
+	isHandlerReady,
+	isInitialPluginLoadComplete,
+	onHandlersReady,
+} from "lib/loadPlugins";
 import openFile, { acquireTitleLoader } from "lib/openFile";
 import closePages from "utils/closePages";
 import helpers from "utils/helpers";
@@ -180,7 +184,10 @@ async function openBatch({ uris, invalid }) {
 /** Opens the documents that a plugin can handle by now. */
 function openWaitingDocuments() {
 	const uris = [...waitingDocuments]
-		.filter(([, name]) => fileTypeHandler.getFileHandler(name))
+		.filter(([, name]) => {
+			const handler = fileTypeHandler.getFileHandler(name);
+			return handler && isHandlerReady(handler.id);
+		})
 		.map(([uri]) => uri);
 	if (uris.length) {
 		for (const uri of uris) waitingDocuments.delete(uri);

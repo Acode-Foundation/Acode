@@ -63,6 +63,7 @@ function setup(plugins, pluginsDisabled = {}) {
 		loadPlugins: module.default,
 		enablePlugin: module.enablePlugin,
 		loadPluginWithTimeout: module.loadPluginWithTimeout,
+		isHandlerReady: module.isHandlerReady,
 		onHandlersReady: module.onHandlersReady,
 		registerHandler: (id) => fileTypeHandler.onRegister(id),
 		settings,
@@ -179,4 +180,32 @@ it("says when an enabled plugin is still loading", async () => {
 	await vi.advanceTimersByTimeAsync(15000);
 	await enabling;
 	expect(f.toast).toHaveBeenCalledExactlyOnceWith(strings["loading plugins"]);
+});
+
+it.each([
+	["its plugin id", "docs"],
+	["another id", "viewer.pdf"],
+])("treats a handler with %s as ready only once its own plugin has loaded", async (description, handlerId) => {
+	const f = setup({ docs: 300, other: 100 });
+	const loadingDocs = f.loadPluginWithTimeout("docs");
+	f.registerHandler(handlerId);
+	const loadingOther = f.loadPluginWithTimeout("other");
+	await vi.advanceTimersByTimeAsync(100);
+	await loadingOther;
+	expect(f.isHandlerReady(handlerId)).toBe(false);
+	await vi.advanceTimersByTimeAsync(200);
+	await loadingDocs;
+	expect(f.isHandlerReady(handlerId)).toBe(true);
+});
+
+it("never treats the handler of a plugin that failed to load as ready", async () => {
+	const f = setup({ broken: "broken", other: 100 });
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const loading = f.loadPluginWithTimeout("broken");
+	f.registerHandler("viewer.pdf");
+	await expect(loading).rejects.toThrow("Broken plugin");
+	const loadingOther = f.loadPluginWithTimeout("other");
+	await vi.advanceTimersByTimeAsync(100);
+	await loadingOther;
+	expect(f.isHandlerReady("viewer.pdf")).toBe(false);
 });

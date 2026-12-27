@@ -45,6 +45,7 @@ vi.mock("lib/openFile", () => ({
 vi.mock("lib/loadPlugins", () => ({
 	isInitialPluginLoadComplete: () => true,
 	LOADED_PLUGINS: new Set(),
+	isHandlerReady: () => true,
 	onHandlersReady: vi.fn(),
 }));
 vi.mock("lib/openFolder", () => ({

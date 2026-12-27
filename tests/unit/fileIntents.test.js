@@ -69,6 +69,7 @@ function setup({
 		"lib/loadPlugins": {
 			LOADED_PLUGINS: loadedPlugins,
 			isInitialPluginLoadComplete: () => pluginsReady,
+			isHandlerReady: (id) => loadedPlugins.has(id),
 			onHandlersReady: (listener) => (notifyHandlersReady = listener),
 		},
 		"lib/languageModeRecommendations": { searchModePlugins },
@@ -132,6 +133,7 @@ function setup({
 		browser,
 		showPlugin,
 		handled,
+		loadedPlugins,
 		ready(files = true, plugins = true) {
 			restored = files;
 			pluginsReady = plugins;
@@ -375,6 +377,22 @@ it("opens the document once any plugin that handles it loads, and only once", as
 	expect(f.searchModePlugins).toHaveBeenCalledOnce();
 });
 
+it("keeps a document waiting while only another plugin has finished loading", async () => {
+	const f = setup();
+	f.ready();
+	f.startPluginGracePeriod();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	f.open.mockRejectedValueOnce(needsPlugin("report.pdf"));
+	await f.send(["content://docs/1"]);
+	f.handled.add("pdf");
+	f.loadPlugin("epub");
+	await f.processPendingIntents();
+	expect(f.open).toHaveBeenCalledOnce();
+
+	f.loadPlugin("pdf");
+	await vi.waitFor(() => expect(f.open).toHaveBeenCalledTimes(2));
+});
+
 it("keeps unopened files across a page reload without opening them twice", async () => {
 	const storage = new Map();
 	const beforeReload = setup({ storage });
@@ -441,6 +459,7 @@ it("opens a waiting document whose plugin loaded before the grace period", async
 
 	const afterReload = setup({ storage });
 	afterReload.handled.add("pdf");
+	afterReload.loadedPlugins.add("pdf");
 	afterReload.startPluginGracePeriod();
 	afterReload.ready();
 	await afterReload.processPendingIntents();

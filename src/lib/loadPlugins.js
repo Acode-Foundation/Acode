@@ -40,7 +40,13 @@ const PLUGIN_DISABLE_TIMEOUT = 60000;
 let pluginDisabledUpdateQueue = Promise.resolve();
 /** @type {Set<() => void>} */
 const handlerListeners = new Set();
-let loadingPluginCount = 0;
+const loadingPlugins = new Set();
+/**
+ * By handler id, the plugins that were loading when it was registered. One of
+ * them owns it, as a plugin may register a handler before it is ready to use it.
+ * @type {Map<string, string[]>}
+ */
+const possibleHandlerOwners = new Map();
 let initialPluginLoadComplete = false;
 const initialPluginLoadWaiters = [];
 /** Plugins still loading in the background after PLUGIN_LOAD_TIMEOUT. */
@@ -48,10 +54,8 @@ const SLOW_PLUGIN_LOADS = new Set();
 let handlerHistoryPending = false;
 
 fileTypeHandler.onRegister = (handlerId) => {
-	// A plugin may register its handler before it is ready to use it. Handler ids
-	// can differ from plugin ids, so an unknown one waits until no plugin loads.
-	if (LOADED_PLUGINS.has(handlerId) || !loadingPluginCount)
-		notifyHandlerListeners();
+	possibleHandlerOwners.set(handlerId, findPossibleOwners(handlerId));
+	if (isHandlerReady(handlerId)) notifyHandlerListeners();
 };
 
 class PluginLoadTimeoutError extends Error {
@@ -163,9 +167,9 @@ export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 	const pluginState = { settled: false };
 	// It may have loaded before it was disabled or updated.
 	LOADED_PLUGINS.delete(pluginId);
-	loadingPluginCount++;
+	loadingPlugins.add(pluginId);
 	const pluginLoadPromise = loadPlugin(pluginId, justInstalled)
-		.finally(() => loadingPluginCount--)
+		.finally(() => loadingPlugins.delete(pluginId))
 		.catch(async (error) => {
 			pluginState.settled = true;
 			await markPluginBroken(pluginId, error);
@@ -215,6 +219,15 @@ export function onHandlersReady(listener) {
 }
 
 /**
+ * Whether the plugin that registered this handler has finished loading.
+ * @param {string} handlerId
+ */
+export function isHandlerReady(handlerId) {
+	const owners = possibleHandlerOwners.get(handlerId) ?? [];
+	return !owners.length || owners.some((id) => LOADED_PLUGINS.has(id));
+}
+
+/**
  * Enables an installed plugin and loads it.
  * @param {string} pluginId
  */
@@ -242,6 +255,13 @@ async function markPluginLoaded(pluginId, justInstalled = false) {
 		AUTO_DISABLED_PLUGINS.delete(pluginId);
 		await updatePluginDisabled(pluginId, false);
 	}
+}
+
+/** Handler ids usually match the plugin id, but do not have to. */
+function findPossibleOwners(handlerId) {
+	if (LOADED_PLUGINS.has(handlerId)) return [];
+	if (loadingPlugins.has(handlerId)) return [handlerId];
+	return [...loadingPlugins];
 }
 
 function notifyHandlerListeners() {
