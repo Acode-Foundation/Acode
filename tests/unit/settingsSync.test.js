@@ -3,6 +3,7 @@ import loadSettings from "../helpers/loadSettings";
 import createSyncServer from "../helpers/settingsSyncServer";
 
 const PLUGIN = "some.plugin";
+const NEW_COMMAND = "addedCommand";
 const ACCOUNT = { id: 7, acode_pro: 1 };
 
 let server;
@@ -191,6 +192,57 @@ it("doesn't ask when both choices would give the same settings", async () => {
 		[PLUGIN]: { level: 1 },
 	});
 	expect(tablet.settings.value.autosave).toBe(500);
+});
+
+it.each([
+	["phone", "tablet"],
+	["tablet", "phone"],
+])("doesn't take a new setting's default for a choice when the %s syncs first", async (first, second) => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 2 });
+	const devices = { phone, tablet };
+	addSetting(phone, "addedByUpdate", true);
+	addSetting(tablet, "addedByUpdate", true);
+	phone.settings.value.addedByUpdate = false;
+	await devices[first].change({});
+	await devices[second].change({});
+	await devices[first].run(() => devices[first].sync.sync());
+
+	expect(phone.choose).not.toHaveBeenCalled();
+	expect(tablet.choose).not.toHaveBeenCalled();
+	expect(server.data.settings.addedByUpdate).toBe(false);
+	expect(phone.settings.value.addedByUpdate).toBe(false);
+	expect(tablet.settings.value.addedByUpdate).toBe(false);
+});
+
+it("doesn't take a new key binding's default for a choice", async () => {
+	const [phone, tablet] = await createSyncedDevices({}, { save: "Ctrl-S" });
+	phone.writeKeyBindings({ save: "Ctrl-S", [NEW_COMMAND]: "Ctrl-9" });
+	await phone.change({});
+	tablet.writeKeyBindings({ save: "Ctrl-S", [NEW_COMMAND]: "Ctrl-N" });
+	await tablet.change({});
+
+	expect(tablet.choose).not.toHaveBeenCalled();
+	expect(tablet.keyBindings()[NEW_COMMAND]).toBe("Ctrl-9");
+	expect(server.data.keyBindings[NEW_COMMAND]).toBe("Ctrl-9");
+});
+
+it("asks when a new setting was changed on both sides", async () => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 2 });
+	addSetting(phone, "addedByUpdate", 1);
+	addSetting(tablet, "addedByUpdate", 1);
+	await phone.change({ addedByUpdate: 2 });
+	await tablet.change({ addedByUpdate: 3 }, async () => "account");
+
+	expect(tablet.choose).toHaveBeenCalledOnce();
+	expect(tablet.settings.value.addedByUpdate).toBe(2);
+});
+
+it("backs up the default of a new setting", async () => {
+	const [phone] = await createSyncedDevices({ tabSize: 2 });
+	addSetting(phone, "addedByUpdate", true);
+	await phone.change({});
+
+	expect(server.data.settings.addedByUpdate).toBe(true);
 });
 
 it("asks when a setting changes on both sides while the account is read", async () => {
@@ -651,7 +703,9 @@ async function createDevice({
 	vi.doMock("lib/reloadSettings", () => ({
 		applyChangedSettings: vi.fn(async () => {}),
 	}));
-	vi.doMock("lib/keyBindings", () => ({ default: {} }));
+	vi.doMock("lib/keyBindings", () => ({
+		default: { [NEW_COMMAND]: "Ctrl-N" },
+	}));
 	vi.doMock("fileSystem", () => ({
 		default: () => createFile(files, "keyBindings"),
 	}));
@@ -701,6 +755,14 @@ async function createDevice({
 	};
 	devices.push(device);
 	return device;
+}
+
+/** What an update of the app does that comes with a new setting. */
+function addSetting({ settings }, name, value) {
+	const { getDefault } = settings;
+	settings.getDefault = (key) =>
+		key === name ? value : getDefault.call(settings, key);
+	settings.value[name] = value;
 }
 
 function createFile(files, name) {

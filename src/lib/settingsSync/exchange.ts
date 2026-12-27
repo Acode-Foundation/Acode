@@ -6,7 +6,7 @@ import api, {
 	type SettingsDocument,
 } from "./api";
 import type { Preference } from "./choosePreference";
-import { applyToDevice, readDevice } from "./device";
+import { applyToDevice, readDevice, withNewDefaults } from "./device";
 import {
 	getBaseToPrefer,
 	getChanges,
@@ -212,10 +212,12 @@ async function settleConflict(
 	choose: Choose,
 ): Promise<boolean> {
 	const state = loadState();
-	const base = state && getCompleteBase(state);
-	if (!base || !data) return true;
+	const knownBase = state && getCompleteBase(state);
+	if (!knownBase || !data) return true;
 
-	const local = await readDevice(base, skipped);
+	const local = await readDevice(knownBase, skipped);
+	const base = withNewDefaults(knownBase, local, data);
+	saveState({ ...state, base });
 	const sections = ["settings", "keyBindings"] as const;
 	const isAccountUnchanged = sections.every((section) =>
 		isEmpty(getChanges(base[section], data[section])),

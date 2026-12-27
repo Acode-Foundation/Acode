@@ -50,12 +50,33 @@ export function hasOwnChoices(
 ): boolean {
 	return (
 		differs(local.settings, remote.settings, getDefaultSetting) ||
-		differs(
+		differs(local.keyBindings, remote.keyBindings, getDefaultKeyBinding)
+	);
+}
+
+/**
+ * Adds the defaults of settings that both sides got since `base`, such as from
+ * an update of the app. Otherwise a default would look like the user's choice.
+ */
+export function withNewDefaults(
+	base: SettingsDocument,
+	local: SettingsDocument,
+	remote: SettingsDocument,
+): SettingsDocument {
+	return {
+		settings: addDefaults(
+			base.settings,
+			local.settings,
+			remote.settings,
+			getDefaultSetting,
+		),
+		keyBindings: addDefaults(
+			base.keyBindings,
 			local.keyBindings,
 			remote.keyBindings,
-			(name) => (defaultKeyBindings as Values)[name],
-		)
-	);
+			getDefaultKeyBinding,
+		),
+	};
 }
 
 function readSettings(base: Values, skipped: Set<string>): Values {
@@ -146,6 +167,25 @@ async function writeKeyBindings(bindings: Values): Promise<void> {
 
 function getDefaultSetting(key: string): unknown {
 	return key === "lang" ? navigator.language : appSettings.getDefault(key);
+}
+
+function getDefaultKeyBinding(name: string): unknown {
+	return (defaultKeyBindings as Values)[name];
+}
+
+function addDefaults(
+	base: Values,
+	local: Values,
+	remote: Values,
+	getDefault: (key: string) => unknown,
+): Values {
+	const result = { ...base };
+	for (const key of Object.keys(local)) {
+		if (key in base || !(key in remote)) continue;
+		const value = getDefault(key);
+		if (value !== undefined) result[key] = value;
+	}
+	return result;
 }
 
 function differs(
