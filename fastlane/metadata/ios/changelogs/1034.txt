@@ -1,0 +1,9 @@
+- Sync settings and key bindings with your Acode account (Acode Pro)
+- New custom theme editor with live preview, undo and shareable themes (Acode Pro)
+- See-through Glass themes that follow Reduce Transparency
+- Recent patterns and faster results in Search in Files
+- Open files over the size limit after a warning
+- Changes to settings.json apply without a restart
+- Faster typing in large files
+- The command palette stays open from quick tools and selects a row on the first tap
+- The app opens in your theme's color instead of flashing a dark screen
