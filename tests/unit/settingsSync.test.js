@@ -214,6 +214,40 @@ it("changes nothing until the user answers, and doesn't ask after every change",
 	expect(server.data.settings).toMatchObject({ tabSize: 3, softTab: false });
 });
 
+it("doesn't repeat an unanswered question when the app resumes", async () => {
+	const phone = await createDevice({ settings: { tabSize: 2 } });
+	await phone.enable();
+	const { settings, keyBindings } = server.data;
+	server.data = { settings: { ...settings, tabSize: 8 }, keyBindings };
+	server.revision++;
+	await phone.change({ tabSize: 3 }, async () => undefined);
+	expect(phone.choose).toHaveBeenCalledOnce();
+
+	const now = Date.now();
+	const clock = vi.spyOn(Date, "now").mockReturnValue(now + 600_000);
+	server.requests.length = 0;
+	document.dispatchEvent(new Event("resume"));
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	clock.mockRestore();
+
+	expect(server.requests).toEqual([]);
+	expect(phone.choose).toHaveBeenCalledOnce();
+	expect(phone.sync.status.state).toBe("waiting");
+});
+
+it("doesn't sync the consent to count Discover apps views", async () => {
+	const [phone, tablet] = await createSyncedDevices({ tabSize: 2 });
+	await phone.change({ countDiscoverViews: true, tabSize: 8 });
+	await tablet.run(() => tablet.sync.sync());
+
+	expect(server.data.settings).not.toHaveProperty("countDiscoverViews");
+	expect(tablet.settings.value).toMatchObject({
+		countDiscoverViews: false,
+		tabSize: 8,
+	});
+	expect(phone.settings.value.countDiscoverViews).toBe(true);
+});
+
 it("carries removed settings and key bindings over", async () => {
 	const [phone, tablet] = await createSyncedDevices(
 		{ [PLUGIN]: { level: 1 } },

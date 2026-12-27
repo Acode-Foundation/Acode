@@ -188,6 +188,7 @@ class SettingsSync {
 			if (this.#timer) this.sync(false);
 		});
 		document.addEventListener("resume", () => {
+			if (this.#undecided) return;
 			if (Date.now() - this.#checkedAt > RESUME_INTERVAL) this.sync();
 		});
 	}

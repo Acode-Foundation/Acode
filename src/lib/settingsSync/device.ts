@@ -9,8 +9,8 @@ import type { SettingsDocument } from "./api";
 import { getChanges, isEmpty, isPlainObject, type Values } from "./merge";
 import { withoutSecrets, withSecrets } from "./secrets";
 
-/** They describe what is installed on this device. */
-const DEVICE_SETTINGS = ["appIcon", "pluginsDisabled"];
+/** What is installed on this device, and the consent that was given on it. */
+const DEVICE_SETTINGS = ["appIcon", "pluginsDisabled", "countDiscoverViews"];
 
 /**
  * Reads what this device has to sync. Values that aren't synced from here are
