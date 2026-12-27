@@ -108,12 +108,16 @@ document.addEventListener("deviceready", () => {
 	});
 
 	windowResize.on("resizeStart", async () => {
+		// The configuration can arrive after the resize ends, so compare now.
+		const heightChange = window.innerHeight - currentWindowHeight;
+		currentWindowHeight = window.innerHeight;
+
 		const { keyboardHeight, hardKeyboardHidden } =
 			await getSystemConfiguration();
 		const externalKeyboard =
 			!platform.isIOS && hardKeyboardHidden === HARDKEYBOARDHIDDEN_NO;
 
-		if (currentWindowHeight > window.innerHeight) {
+		if (heightChange < 0) {
 			// height decreasing
 			softKeyboardHeight =
 				keyboardHeight > MIN_KEYBOARD_HEIGHT ? keyboardHeight : 0;
@@ -121,15 +125,13 @@ document.addEventListener("deviceready", () => {
 				toggleBannerAd(false);
 				emit("keyboardShowStart");
 			}
-		} else if (currentWindowHeight < window.innerHeight) {
+		} else if (heightChange > 0) {
 			// height increasing
 			if (!externalKeyboard && softKeyboardHeight) {
 				toggleBannerAd(true);
 				emit("keyboardHideStart");
 			}
 		}
-
-		currentWindowHeight = window.innerHeight;
 	});
 
 	windowResize.on("resize", async () => {
