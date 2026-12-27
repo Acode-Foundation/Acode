@@ -3,7 +3,7 @@
 import PatternHistory from "sidebarApps/searchInFiles/patternHistory";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const source = readFileSync(
 	`${process.cwd()}/src/sidebarApps/searchInFiles/index.js`,
@@ -13,9 +13,12 @@ const source = readFileSync(
 let context;
 
 beforeEach(() => {
+	vi.useFakeTimers();
 	localStorage.clear();
 	context = createPanel();
 });
+
+afterEach(() => vi.useRealTimers());
 
 it("saves a search that is replaced without leaving the field", () => {
 	search("(const|let) \\w+", { regExp: true });
@@ -43,6 +46,24 @@ it("doesn't save the steps of typing one pattern", () => {
 	expect(saved()).toEqual(["alpha"]);
 });
 
+it("doesn't save a pause between keys, however long the next one lasts", () => {
+	search("oo", { stay: 1900 });
+	type("oooo");
+	vi.advanceTimersByTime(5000);
+	for (const value of ["ooo", "oo", "o", ""]) type(value);
+
+	expect(saved()).toEqual([]);
+});
+
+it("keeps the time when the same search runs again", () => {
+	search("alpha", { stay: 1500 });
+	vm.runInContext("searchPatterns.hold(getSearchPattern())", context);
+	vi.advanceTimersByTime(500);
+	type("beta");
+
+	expect(saved()).toEqual(["alpha"]);
+});
+
 it("saves the search that a picked pattern replaces", () => {
 	search("alpha");
 	context.pick({ value: "beta" });
@@ -59,10 +80,11 @@ it("doesn't save a replacement that was only typed", () => {
 	expect(context.replacePatterns.recent({ value: "" })).toEqual([]);
 });
 
-function search(value, { regExp = false } = {}) {
+function search(value, { regExp = false, stay = 2000 } = {}) {
 	context.$regExp.el.checked = regExp;
 	type(value);
 	vm.runInContext("searchPatterns.hold(getSearchPattern())", context);
+	vi.advanceTimersByTime(stay);
 }
 
 function type(value) {

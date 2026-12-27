@@ -1,5 +1,7 @@
 const MAX_PATTERNS = 30;
 const MAX_PATTERN_LENGTH = 2000;
+// Searches run while typing, so a shorter stop is only a pause between keys.
+const SETTLE_TIME = 2000;
 
 /**
  * @typedef {object} Pattern
@@ -18,6 +20,7 @@ export default class PatternHistory {
 	#patterns;
 	/**@type {Pattern | null} */
 	#held = null;
+	#heldSince = 0;
 
 	/**
 	 * @param {string} storageKey
@@ -44,16 +47,24 @@ export default class PatternHistory {
 	 * @param {Pattern} pattern
 	 */
 	hold(pattern) {
+		if (this.#held && isSame(this.#held, pattern)) return;
 		this.#held = pattern;
+		this.#heldSince = Date.now();
 	}
 
 	/**
-	 * Save the held pattern unless the new text only continues it.
+	 * Save the held pattern unless the new text only continues it. A pattern
+	 * changed before it settled is dropped.
 	 * @param {string} value The text now in the input
 	 */
 	release(value) {
 		const held = this.#held;
-		if (held && !value.includes(held.value)) this.add(held);
+		if (!held || value === held.value) return;
+		if (Date.now() - this.#heldSince < SETTLE_TIME) {
+			this.#held = null;
+		} else if (!value.includes(held.value)) {
+			this.add(held);
+		}
 	}
 
 	/**

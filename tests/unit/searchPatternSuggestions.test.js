@@ -100,20 +100,26 @@ describe("pattern history", () => {
 	});
 
 	it("saves a held pattern once other text replaces it", () => {
+		const now = vi.spyOn(Date, "now").mockReturnValue(0);
 		history.hold(REGEX);
+		now.mockReturnValue(2000);
 		history.release(`${REGEX.value} =`);
 		expect(history.recent({ value: "" })).toEqual([]);
 
 		history.release("");
 		expect(history.recent({ value: "" })).toEqual([REGEX]);
+		now.mockRestore();
 	});
 
 	it("doesn't bring back a held pattern after clearing", () => {
+		const now = vi.spyOn(Date, "now").mockReturnValue(0);
 		history.hold(REGEX);
+		now.mockReturnValue(2000);
 		history.clear();
 		history.release("");
 
 		expect(history.recent({ value: "" })).toEqual([]);
+		now.mockRestore();
 	});
 
 	it("starts empty when the stored value is damaged", () => {
