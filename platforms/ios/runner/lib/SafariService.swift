@@ -59,7 +59,7 @@ final class SafariService: BaseService, SFSafariViewControllerDelegate {
             browser.delegate = self
             browser.modalPresentationStyle = .fullScreen
             browser.dismissButtonStyle = .close
-            if #unavailable(iOS 26), let color = options["toolbarColor"] as? String { browser.preferredBarTintColor = UIColor(hexString: color) }
+            if #unavailable(iOS 26), let color = options["toolbarColor"] as? String { browser.preferredBarTintColor = UIColor(androidHexString: color) }
             self.browser = browser
             self.openCallback = callback
             self.authTabId = options["authTabId"] as? String

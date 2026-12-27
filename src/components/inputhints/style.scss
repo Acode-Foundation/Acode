@@ -8,7 +8,7 @@
   margin: 0;
   border-radius: 0 0 4px 4px;
   background-color: rgb(255, 255, 255);
-  background-color: var(--secondary-color);
+  @include mixins.floating-surface(var(--secondary-color));
   color: rgb(37, 37, 37);
   color: var(--secondary-text-color);
   box-shadow: 0 0 4px rgba(0, 0, 0, 0.2);

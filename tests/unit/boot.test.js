@@ -171,7 +171,56 @@ test("slow startup names the native calls still waiting for a reply", () => {
 	);
 });
 
-function runStartupScript({ ios, userAgent }) {
+test.each([
+	["a light iPhone", { ios: true, light: true }, "#ffffff"],
+	["a dark iPhone", { ios: true, light: false }, "#20202c"],
+	["Android", { ios: false, light: true }, "#20202c"],
+	[
+		"any phone with a saved theme",
+		{ ios: true, light: true, saved: "red" },
+		"red",
+	],
+	[
+		"a light phone with the System theme",
+		{ ios: false, light: true, saved: "" },
+		"#ffffff",
+	],
+	[
+		"a dark phone with the System theme",
+		{ ios: false, light: false, saved: "" },
+		"#20202c",
+	],
+])("the splash on %s matches its launch screen", (name, device, expected) => {
+	const { context } = runStartupScript({
+		userAgent: "Chrome/120.0",
+		...device,
+	});
+	const { style } = context.document.documentElement;
+	expect(style.backgroundColor).toBe(expected);
+});
+
+test.each([
+	["dark text on a light splash", "rgb(255, 251, 247)", "rgb(46, 46, 46)"],
+	["the default text on a dark splash", "rgb(35, 39, 42)", undefined],
+])("the splash has %s", (name, background, expected) => {
+	const { context } = runStartupScript({
+		ios: false,
+		userAgent: "Chrome/120.0",
+		background,
+	});
+	const { setProperty } = context.document.documentElement.style;
+	const [, color] =
+		setProperty.mock.calls.find(([key]) => key === "--splash-text-color") ?? [];
+	expect(color).toBe(expected);
+});
+
+function runStartupScript({
+	ios,
+	userAgent,
+	light = false,
+	saved = null,
+	background = "#20202c",
+}) {
 	const inline = fs
 		.readFileSync(new URL("../../src/index.html", import.meta.url), "utf8")
 		.matchAll(/<script>([\s\S]*?)<\/script>/g);
@@ -186,6 +235,7 @@ function runStartupScript({ ios, userAgent }) {
 		webkit: ios
 			? { messageHandlers: { exec: { postMessage: vi.fn() } } }
 			: undefined,
+		matchMedia: () => ({ matches: light }),
 		addEventListener: (name, handler) => {
 			events[name] = handler;
 		},
@@ -193,9 +243,9 @@ function runStartupScript({ ios, userAgent }) {
 	const context = {
 		now: 0,
 		window,
-		localStorage: { getItem: () => null },
+		localStorage: { getItem: () => saved },
 		navigator: { userAgent },
-		getComputedStyle: () => ({ backgroundColor: "#20202c" }),
+		getComputedStyle: () => ({ backgroundColor: background }),
 		setInterval: (callback) => {
 			watchStartup = callback;
 		},

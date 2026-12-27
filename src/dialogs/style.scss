@@ -1,3 +1,5 @@
+@use "../styles/mixins.scss";
+
 @keyframes prompt-enter {
   0% {
     transform: translate(-50%, -50%) scale(0.9) translateZ(0);
@@ -29,7 +31,7 @@
   width: 100vw;
   max-width: 320px;
   background-color: rgb(255, 255, 255);
-  background-color: var(--popup-background-color);
+  @include mixins.floating-surface(var(--popup-background-color));
   box-shadow: 0 0 16px rgba(0, 0, 0, 0.2);
   box-shadow: 0 0 16px var(--box-shadow-color);
   border-radius: 2px !important;
@@ -345,7 +347,7 @@
     max-height: calc(100vh - 80px);
     width: 100%;
     max-width: 300px;
-    background-color: inherit;
+    background-color: transparent;
     border: none;
     color: rgb(37, 37, 37);
     color: var(--popup-text-color);
@@ -385,8 +387,10 @@
     padding: 0 8px 8px;
     gap: 4px;
     box-sizing: border-box;
+    background-color: transparent;
 
     > button {
+      background-color: transparent;
       min-height: 40px;
       border-radius: 6px;
       text-transform: capitalize;

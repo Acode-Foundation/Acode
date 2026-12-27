@@ -5,17 +5,76 @@ import WebKit
 @MainActor
 final class SplashTests: BridgeTestCase {
     func testNativeBackgroundMatchesLaunchColorBeforeWebContentLoads() async throws {
+        let restore = keepSavedTheme()
+        defer { restore() }
+        SavedTheme.clear()
         let controller = WebViewController()
         controller.loadViewIfNeeded()
         controller.webView.stopLoading()
         // Keep the fixture alive until native service initialization finishes.
         try await Task.sleep(for: .milliseconds(100))
-        let expected = try XCTUnwrap(UIColor(hexString: "#20202c"))
         let launch = try XCTUnwrap(Bundle.main.infoDictionary?["UILaunchScreen"] as? [String: String])
         let color = try XCTUnwrap(UIColor(named: try XCTUnwrap(launch["UIColorName"])))
-        XCTAssertEqual(color.cgColor.components, expected.cgColor.components)
+        for (style, hex) in [(UIUserInterfaceStyle.light, "#ffffff"), (.dark, "#20202c")] {
+            let expected = try XCTUnwrap(UIColor(hexString: hex))
+            let resolved = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            XCTAssertEqual(resolved.cgColor.components, expected.cgColor.components)
+        }
         XCTAssertEqual(controller.view.backgroundColor, color)
         XCTAssertEqual(controller.webView.backgroundColor, color)
+        for (style, type) in [(UIUserInterfaceStyle.light, "light"), (.dark, "dark")] {
+            controller.overrideUserInterfaceStyle = style
+            controller.view.layoutIfNeeded()
+            XCTAssertEqual(controller.themeType, type)
+        }
+    }
+
+    func testSystemThemeForgetsTheSavedColor() {
+        let restore = keepSavedTheme()
+        defer { restore() }
+        SavedTheme.save(["name": "Glass", "primaryColor": "#FFFFFF", "type": "light"])
+        SavedTheme.save(["name": "System", "primaryColor": "#FFFFFF", "type": "light"])
+        XCTAssertNil(SavedTheme.color)
+        XCTAssertNil(SavedTheme.type)
+    }
+
+    func testHexColorsReadAlphaLastLikeCSS() throws {
+        let color = try XCTUnwrap(UIColor(hexString: "#1E3C5AE6"))
+        XCTAssertEqual(color, UIColor(red: 30.0 / 255, green: 60.0 / 255, blue: 90.0 / 255, alpha: 230.0 / 255))
+    }
+
+    func testPageKnowsWhetherTransparencyIsReduced() async throws {
+        let webView = try await editorWebView()
+        let reduced = try await webView.evaluateJavaScript("window.REDUCE_TRANSPARENCY") as? Bool
+        XCTAssertEqual(reduced, UIAccessibility.isReduceTransparencyEnabled)
+    }
+
+    func testPageLearnsWhenTransparencyChanges() async throws {
+        let webView = try await editorWebView()
+        _ = try await webView.evaluateJavaScript("""
+            window.REDUCE_TRANSPARENCY='stale';
+            window.addEventListener('reducetransparencychange',()=>{window.changedTransparency=window.REDUCE_TRANSPARENCY},{once:true});true
+            """)
+        NotificationCenter.default.post(name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+        let reported = try await webView.evaluateJavaScript("window.changedTransparency") as? Bool
+        XCTAssertEqual(reported, UIAccessibility.isReduceTransparencyEnabled)
+    }
+
+    func testNativeBackgroundStartsInTheSavedThemeColor() async throws {
+        let restore = keepSavedTheme()
+        defer { restore() }
+        SavedTheme.save(["primaryColor": "#FFFBF5", "type": "light"])
+        SavedTheme.save(["primaryColor": "not a color", "type": "dark"])
+
+        let controller = WebViewController()
+        controller.loadViewIfNeeded()
+        controller.webView.stopLoading()
+        try await Task.sleep(for: .milliseconds(100))
+
+        let expected = try XCTUnwrap(UIColor(hexString: "#FFFBF5"))
+        XCTAssertEqual(controller.view.backgroundColor, expected)
+        XCTAssertEqual(controller.webView.backgroundColor, expected)
+        XCTAssertEqual(controller.preferredStatusBarStyle, .darkContent)
     }
 
     func testSplashUpdatesBothSafeAreasBeforeEditorStartup() async throws {
@@ -66,5 +125,11 @@ final class SplashTests: BridgeTestCase {
             screenshot.lifetime = .keepAlways
             add(screenshot)
         }
+    }
+
+    private func keepSavedTheme() -> () -> Void {
+        let keys = ["acode.theme.primaryColor", "acode.theme.type"]
+        let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+        return { zip(keys, saved).forEach { UserDefaults.standard.set($1, forKey: $0) } }
     }
 }

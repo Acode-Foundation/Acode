@@ -11,21 +11,21 @@ afterEach(() => vi.resetAllMocks());
 
 it("recalculates dialog dimming when the System theme changes appearance", () => {
 	const theme = themes.find(({ id }) => id === "system");
-	const darken = vi.fn();
-	Color.mockReturnValue({ darken });
+	const blend = vi.fn();
+	Color.mockReturnValue({ blend });
 
 	for (const [isDark, primary, dimmed] of [
 		[true, "rgb(35, 39, 42)", "#151719"],
 		[false, "rgb(255, 255, 255)", "#999999"],
 		[true, "rgb(35, 39, 42)", "#151719"],
 	]) {
-		darken.mockReturnValue({ hex: { toString: () => dimmed } });
+		blend.mockReturnValue({ hex: { toString: () => dimmed } });
 		vi.clearAllMocks();
 
 		updateSystemTheme(isDark, false);
 
 		expect(Color).toHaveBeenCalledExactlyOnceWith(primary);
-		expect(darken).toHaveBeenCalledExactlyOnceWith(0.4);
+		expect(blend).toHaveBeenCalledExactlyOnceWith("rgb(0, 0, 0)", 0.4);
 		expect(theme.primaryColor).toBe(primary);
 		expect(theme.darkenedPrimaryColor).toBe(dimmed);
 	}

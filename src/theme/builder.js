@@ -1,5 +1,9 @@
 import Color from "utils/color";
 
+/** Same as the `.mask` behind dialogs and palettes. */
+const MASK_COLOR = "rgb(0, 0, 0)";
+const MASK_OPACITY = 0.4;
+
 export default class ThemeBuilder {
 	#theme = {
 		"--popup-border-radius": "4px",
@@ -39,6 +43,12 @@ export default class ThemeBuilder {
 	/** @type {string | null} */
 	preferredTerminalTheme = null;
 	preferredFont = null;
+	/**
+	 * Red, green and blue of see-through pages, and of the dialogs and menus
+	 * floating above them, e.g. "255, 255, 255".
+	 * @type {import("./glass").GlassTint | null}
+	 */
+	glassTint = null;
 
 	/**
 	 * Creates a theme
@@ -141,10 +151,8 @@ export default class ThemeBuilder {
 	}
 
 	set primaryColor(value) {
-		if (this.autoDarkened) {
-			this.darkenedPrimaryColor = Color(value).darken(0.4).hex.toString();
-		}
 		this.#theme["--primary-color"] = value;
+		if (this.autoDarkened) this.darkenPrimaryColor();
 	}
 
 	get primaryTextColor() {
@@ -298,11 +306,11 @@ export default class ThemeBuilder {
 	}
 
 	/**
-	 * This method is used to set a darkened primary color.
+	 * Sets the system bar color that matches the header while it is masked.
 	 */
 	darkenPrimaryColor() {
 		this.darkenedPrimaryColor = Color(this.primaryColor)
-			.darken(0.4)
+			.blend(MASK_COLOR, MASK_OPACITY)
 			.hex.toString();
 	}
 

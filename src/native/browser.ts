@@ -18,7 +18,7 @@ function open(
 	const ACTION = "open";
 	const success = () => {};
 	const error = options.onError ?? console.error;
-	const theme = themes.get(settings.value.appTheme).toJSON("hex");
+	const theme = themes.resolve(settings.value.appTheme).toJSON("hex");
 	Bridge.exec(success, error, SERVICE, ACTION, [
 		url,
 		theme,

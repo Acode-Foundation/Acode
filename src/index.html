@@ -108,7 +108,7 @@
       top: 15px;
       left: 15px;
 
-      color: rgb(209, 209, 209);
+      color: var(--splash-text-color, rgb(209, 209, 209));
       font-size: 0.8rem;
       white-space: pre;
       font-family: monospace;
@@ -120,7 +120,7 @@
       bottom: 15px;
       left: 50%;
       transform: translateX(-50%);
-      color: rgb(209, 209, 209);
+      color: var(--splash-text-color, rgb(209, 209, 209));
       font-size: 1rem;
       width: 90vw;
       text-align: center;
@@ -132,18 +132,26 @@
     (function () {
       var MIN_WEBVIEW_MAJOR = 67;
       var color = localStorage.getItem("__primary_color");
-      var bg = color || "#20202c";
+      var ios = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.exec;
+      // The System theme, saved as "", follows the device. So does the iOS launch
+      // screen until a theme has been saved.
+      var followsDevice = color === "" || ios;
+      var isLight = followsDevice && window.matchMedia("(prefers-color-scheme: light)").matches;
+      var bg = color || (isLight ? "#ffffff" : "#20202c");
 
       document.documentElement.style.setProperty("--bg-color", bg);
       document.documentElement.style.backgroundColor = bg;
       document.body && (document.body.style.backgroundColor = bg);
 
-      var ios = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.exec;
+      var background = getComputedStyle(document.documentElement).backgroundColor;
+      var components = background.indexOf("rgb") === 0 && background.match(/[\d.]+/g);
+      if (components && isBright(components)) {
+        document.documentElement.style.setProperty("--splash-text-color", "rgb(46, 46, 46)");
+      }
+
       if (ios) {
         document.documentElement.setAttribute("data-platform", "ios");
-        var background = getComputedStyle(document.documentElement).backgroundColor;
-        var components = background.match(/[\d.]+/g);
-        if (background.indexOf("rgb") === 0 && components) {
+        if (components) {
           ios.postMessage({
             service: "SystemBarPlugin",
             action: "setStatusBarBackgroundColor",
@@ -151,6 +159,10 @@
             id: 0
           });
         }
+      }
+
+      function isBright(rgb) {
+        return rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114 > 128;
       }
 
       function getWebViewMajor() {

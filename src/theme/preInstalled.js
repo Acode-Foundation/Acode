@@ -26,7 +26,6 @@ dark.preferredTerminalTheme = "dark";
 const oled = createBuiltInTheme("OLED");
 oled.primaryColor = "rgb(0, 0, 0)";
 oled.primaryTextColor = "rgb(255, 255, 255)";
-oled.darkenedPrimaryColor = "rgb(0, 0, 0)";
 oled.secondaryColor = "rgb(8, 8, 8)";
 oled.secondaryTextColor = "rgb(240, 240, 240)";
 oled.activeColor = "rgb(0, 122, 255)";
@@ -50,7 +49,6 @@ oled.preferredEditorTheme = "tokyoNight";
 oled.preferredTerminalTheme = "dark";
 
 const ocean = createBuiltInTheme("Ocean");
-ocean.darkenedPrimaryColor = "rgb(19, 19, 26)";
 ocean.primaryColor = "rgb(32, 32, 44)";
 ocean.primaryTextColor = WHITE;
 ocean.secondaryColor = "rgb(38, 38, 53)";
@@ -69,7 +67,6 @@ ocean.preferredFont = "Fira Code";
 ocean.preferredTerminalTheme = "ocean";
 
 const bump = createBuiltInTheme("Bump");
-bump.darkenedPrimaryColor = "rgb(24, 28, 36)";
 bump.primaryColor = "rgb(36, 40, 52)";
 bump.primaryTextColor = "rgb(230, 232, 238)";
 bump.secondaryColor = "rgb(44, 50, 64)";
@@ -93,7 +90,6 @@ bump.preferredEditorTheme = "one_dark";
 bump.preferredTerminalTheme = "oneDark";
 
 const bling = createBuiltInTheme("Bling");
-bling.darkenedPrimaryColor = "rgb(16, 12, 28)";
 bling.primaryColor = "rgb(25, 20, 40)";
 bling.primaryTextColor = "rgb(228, 225, 240)";
 bling.secondaryColor = "rgb(35, 28, 55)";
@@ -117,7 +113,6 @@ bling.preferredEditorTheme = "tokyoNight";
 bling.preferredTerminalTheme = "tokyoNight";
 
 const moon = createBuiltInTheme("Moon");
-moon.darkenedPrimaryColor = "rgb(16, 20, 26)";
 moon.primaryColor = "rgb(26, 32, 42)";
 moon.primaryTextColor = "rgb(210, 225, 230)";
 moon.secondaryColor = "rgb(34, 42, 54)";
@@ -141,7 +136,6 @@ moon.preferredEditorTheme = "tokyoNight";
 moon.preferredTerminalTheme = "nord";
 
 const atticus = createBuiltInTheme("Atticus");
-atticus.darkenedPrimaryColor = "rgb(26, 24, 22)";
 atticus.primaryColor = "rgb(38, 36, 33)";
 atticus.primaryTextColor = "rgb(228, 222, 212)";
 atticus.secondaryColor = "rgb(48, 45, 40)";
@@ -165,7 +159,6 @@ atticus.preferredEditorTheme = "monokai";
 atticus.preferredTerminalTheme = "gruvbox";
 
 const tomyris = createBuiltInTheme("Tomyris");
-tomyris.darkenedPrimaryColor = "rgb(22, 12, 20)";
 tomyris.primaryColor = "rgb(32, 18, 28)";
 tomyris.primaryTextColor = "rgb(235, 225, 232)";
 tomyris.secondaryColor = "rgb(45, 26, 38)";
@@ -189,7 +182,6 @@ tomyris.preferredEditorTheme = "monokai";
 tomyris.preferredTerminalTheme = "dracula";
 
 const menes = createBuiltInTheme("Menes");
-menes.darkenedPrimaryColor = "rgb(18, 22, 28)";
 menes.primaryColor = "rgb(28, 32, 40)";
 menes.primaryTextColor = "rgb(225, 230, 240)";
 menes.secondaryColor = "rgb(36, 42, 52)";
@@ -280,24 +272,23 @@ export function updateSystemTheme(darkTheme, applyTheme = true) {
 	}
 
 	system.preferredEditorTheme = getSystemEditorTheme(darkTheme);
+	system.preferredTerminalTheme = system.type;
 
 	if (applyTheme && appSettings?.value?.appTheme === "system") {
-		apply(system.id);
-		appSettings.update({ editorTheme: system.preferredEditorTheme }, false);
+		apply(system.id, true);
 	}
 }
 
-const glass = createBuiltInTheme("Glass");
-glass.darkenedPrimaryColor = "rgb(250, 250, 255)";
+const glass = createBuiltInTheme("Glass", "light");
 glass.primaryColor = "rgb(255, 255, 255)";
 glass.primaryTextColor = "rgb(17, 24, 39)";
-glass.secondaryColor = "rgba(255, 255, 255, 0.8)";
+glass.secondaryColor = "rgb(243, 244, 251)";
 glass.secondaryTextColor = "rgb(55, 65, 81)";
 glass.activeColor = "rgb(99, 102, 241)";
 glass.linkTextColor = "rgb(79, 70, 229)";
 glass.borderColor = "rgba(99, 102, 241, 0.2)";
 glass.popupIconColor = "rgb(17, 24, 39)";
-glass.popupBackgroundColor = "rgba(255, 255, 255, 0.95)";
+glass.popupBackgroundColor = "rgb(255, 255, 255)";
 glass.popupTextColor = "rgb(17, 24, 39)";
 glass.popupActiveColor = "rgb(99, 102, 241)";
 glass.buttonBackgroundColor = "rgb(99, 102, 241)";
@@ -308,10 +299,16 @@ glass.activeTextColor = "rgb(255, 255, 255)";
 glass.errorTextColor = "rgb(185, 28, 28)";
 glass.dangerColor = "rgb(220, 38, 38)";
 glass.scrollbarColor = "rgba(0, 0, 0, 0.15)";
+glass.preferredEditorTheme = "noctisLilac";
 glass.preferredTerminalTheme = "glass";
+glass.glassTint = {
+	page: "243, 244, 251",
+	floating: "255, 255, 255",
+	backdropFilter: "contrast(0.2) brightness(1.8)",
+	unfilteredOpacity: 0.88,
+};
 
 const neon = createBuiltInTheme("Neon");
-neon.darkenedPrimaryColor = "rgb(9, 9, 11)";
 neon.primaryColor = "rgb(15, 15, 17)";
 neon.primaryTextColor = "rgb(10, 255, 200)";
 neon.secondaryColor = "rgb(24, 24, 27)";
@@ -335,16 +332,15 @@ neon.scrollbarColor = "rgba(10, 255, 200, 0.3)";
 neon.preferredTerminalTheme = "synthwave";
 
 const glassDark = createBuiltInTheme("Glass Dark", "dark");
-glassDark.darkenedPrimaryColor = "rgb(15, 15, 20)";
 glassDark.primaryColor = "rgb(24, 24, 32)";
 glassDark.primaryTextColor = "rgb(229, 231, 235)";
-glassDark.secondaryColor = "rgba(31, 31, 42, 0.8)";
+glassDark.secondaryColor = "rgb(31, 31, 42)";
 glassDark.secondaryTextColor = "rgb(156, 163, 175)";
 glassDark.activeColor = "rgb(99, 102, 241)";
 glassDark.linkTextColor = "rgb(129, 140, 248)";
 glassDark.borderColor = "rgba(99, 102, 241, 0.3)";
 glassDark.popupIconColor = "rgb(229, 231, 235)";
-glassDark.popupBackgroundColor = "rgba(31, 31, 42, 0.95)";
+glassDark.popupBackgroundColor = "rgb(42, 42, 57)";
 glassDark.popupTextColor = "rgb(229, 231, 235)";
 glassDark.popupActiveColor = "rgb(99, 102, 241)";
 glassDark.buttonBackgroundColor = "rgb(99, 102, 241)";
@@ -357,9 +353,14 @@ glassDark.dangerColor = "rgb(239, 68, 68)";
 glassDark.scrollbarColor = "rgba(255, 255, 255, 0.2)";
 glassDark.preferredEditorTheme = "tokyoNight";
 glassDark.preferredTerminalTheme = "glassDark";
+glassDark.glassTint = {
+	page: "31, 31, 42",
+	floating: "42, 42, 57",
+	backdropFilter: "brightness(0.2)",
+	unfilteredOpacity: 1,
+};
 
-const sunset = createBuiltInTheme("Sunset");
-sunset.darkenedPrimaryColor = "rgb(251, 243, 235)";
+const sunset = createBuiltInTheme("Sunset", "light");
 sunset.primaryColor = "rgb(255, 251, 247)";
 sunset.primaryTextColor = "rgb(124, 45, 18)";
 sunset.secondaryColor = "rgb(254, 235, 217)";
@@ -381,7 +382,6 @@ sunset.scrollbarColor = "rgba(124, 45, 18, 0.2)";
 sunset.preferredTerminalTheme = "sunset";
 
 const obsidian = createBuiltInTheme("Obsidian");
-obsidian.darkenedPrimaryColor = "rgb(18, 17, 21)";
 obsidian.primaryColor = "rgb(28, 27, 31)";
 obsidian.primaryTextColor = "rgb(232, 228, 220)";
 obsidian.secondaryColor = "rgb(38, 37, 42)";
@@ -405,7 +405,6 @@ obsidian.preferredEditorTheme = "one_dark";
 obsidian.preferredTerminalTheme = "oneDark";
 
 const ember = createBuiltInTheme("Ember");
-ember.darkenedPrimaryColor = "rgb(22, 16, 13)";
 ember.primaryColor = "rgb(32, 24, 20)";
 ember.primaryTextColor = "rgb(240, 228, 210)";
 ember.secondaryColor = "rgb(45, 35, 28)";
@@ -429,7 +428,6 @@ ember.preferredEditorTheme = "monokai";
 ember.preferredTerminalTheme = "sunset";
 
 const dusk = createBuiltInTheme("Dusk");
-dusk.darkenedPrimaryColor = "rgb(13, 11, 24)";
 dusk.primaryColor = "rgb(20, 18, 35)";
 dusk.primaryTextColor = "rgb(215, 210, 235)";
 dusk.secondaryColor = "rgb(30, 27, 50)";
@@ -453,7 +451,6 @@ dusk.preferredEditorTheme = "tokyoNight";
 dusk.preferredTerminalTheme = "tokyoNight";
 
 const carbon = createBuiltInTheme("Carbon");
-carbon.darkenedPrimaryColor = "rgb(14, 14, 16)";
 carbon.primaryColor = "rgb(22, 22, 24)";
 carbon.primaryTextColor = "rgb(235, 235, 240)";
 carbon.secondaryColor = "rgb(32, 32, 35)";
@@ -477,7 +474,6 @@ carbon.preferredEditorTheme = "one_dark";
 carbon.preferredTerminalTheme = "oneDark";
 
 const mint = createBuiltInTheme("Mint", "light");
-mint.darkenedPrimaryColor = "rgb(235, 245, 240)";
 mint.primaryColor = "rgb(250, 253, 252)";
 mint.primaryTextColor = "rgb(28, 42, 38)";
 mint.secondaryColor = "rgb(240, 248, 245)";
@@ -501,7 +497,6 @@ mint.preferredEditorTheme = "noctisLilac";
 mint.preferredTerminalTheme = "light";
 
 const sandstone = createBuiltInTheme("Sandstone", "light");
-sandstone.darkenedPrimaryColor = "rgb(238, 230, 218)";
 sandstone.primaryColor = "rgb(252, 248, 242)";
 sandstone.primaryTextColor = "rgb(60, 45, 35)";
 sandstone.secondaryColor = "rgb(244, 238, 228)";
@@ -525,7 +520,6 @@ sandstone.preferredEditorTheme = "noctisLilac";
 sandstone.preferredTerminalTheme = "solarizedLight";
 
 const blossom = createBuiltInTheme("Blossom", "light");
-blossom.darkenedPrimaryColor = "rgb(242, 234, 237)";
 blossom.primaryColor = "rgb(254, 250, 251)";
 blossom.primaryTextColor = "rgb(48, 38, 42)";
 blossom.secondaryColor = "rgb(248, 240, 243)";
@@ -551,13 +545,9 @@ blossom.preferredTerminalTheme = "light";
 const custom = createBuiltInTheme("Custom");
 custom.autoDarkened = true;
 
-const legacy = createBuiltInTheme("Legacy", "dark", "free");
-legacy.dangerColor = "rgb(220, 38, 38)";
-
 export default [
 	system,
 	custom,
-	legacy,
 	dark,
 	light,
 	glass,

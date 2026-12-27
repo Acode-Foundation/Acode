@@ -25,6 +25,7 @@ interface Window {
 	KEYBINDING_FILE: string;
 	ANDROID_SDK_INT: number;
 	DOES_SUPPORT_THEME: boolean;
+	REDUCE_TRANSPARENCY?: boolean;
 	acode: object;
 }
 

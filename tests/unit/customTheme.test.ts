@@ -247,7 +247,7 @@ function createColor(color: string) {
 		get hsl() {
 			return Hsl.fromRgb(rgb);
 		},
-		darken: () => createColor(color),
+		blend: () => createColor(color),
 	};
 }
 

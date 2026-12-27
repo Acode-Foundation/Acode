@@ -34,7 +34,7 @@ final class WebViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(named: "SplashBackground")
+        view.backgroundColor = SavedTheme.color ?? UIColor(named: "LaunchBackground")
 
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(AppURLSchemeHandler(), forURLScheme: "acode")
@@ -46,6 +46,7 @@ final class WebViewController: UIViewController {
         }
         #endif
         WebShadowCaret.install(on: contentController)
+        contentController.addUserScript(reduceTransparencyScript())
         contentController.add(WeakScriptMessageHandler(bridge), name: "exec")
         config.userContentController = contentController
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -114,6 +115,7 @@ final class WebViewController: UIViewController {
 
         NotificationCenter.default.addObserver(self, selector: #selector(appMovedToBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appCameToForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reduceTransparencyChanged), name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
     }
 
     override func viewWillLayoutSubviews() {
@@ -160,6 +162,20 @@ final class WebViewController: UIViewController {
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
+    /// WebKit has no prefers-reduced-transparency.
+    private func reduceTransparencyScript() -> WKUserScript {
+        WKUserScript(
+            source: "window.REDUCE_TRANSPARENCY=\(UIAccessibility.isReduceTransparencyEnabled);",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    }
+
+    @objc private func reduceTransparencyChanged() {
+        let script = reduceTransparencyScript()
+        // Runs after the earlier script on the next load, so the page keeps the newer value.
+        webView.configuration.userContentController.addUserScript(script)
+        webView.evaluateJavaScript(script.source + "window.dispatchEvent(new Event('reducetransparencychange'));", completionHandler: nil)
+    }
+
     private func observeKeyboard() {
         guard !ProcessInfo.processInfo.isiOSAppOnMac else { return }
         NotificationCenter.default.addObserver(
@@ -188,7 +204,9 @@ final class WebViewController: UIViewController {
         webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('keyboardhide'))", completionHandler: nil)
     }
 
-    private(set) var themeType: String = "dark"
+    /// Follows the phone, like the launch screen, until a theme has been set.
+    var themeType: String { chosenThemeType ?? (traitCollection.userInterfaceStyle == .light ? "light" : "dark") }
+    private var chosenThemeType = SavedTheme.type
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
         themeType == "light" ? .darkContent : .lightContent
@@ -212,7 +230,7 @@ final class WebViewController: UIViewController {
     }
 
     func setThemeType(_ type: String) {
-        themeType = type
+        chosenThemeType = type
         (webView as? AppWebView)?.setKeyboardStyle(type == "light" ? .light : .dark)
         fullscreen?.updateControls()
         updateStatusBar()
