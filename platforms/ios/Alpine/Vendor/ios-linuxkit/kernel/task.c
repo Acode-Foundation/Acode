@@ -80,6 +80,7 @@ struct task *task_create_(struct task *parent) {
 
     // Initialize blocking state for deadlock detection.
     task->blocking = false;
+    task->polling_terminal = false;
     {
         struct timespec start_time;
         clock_gettime(CLOCK_MONOTONIC, &start_time);

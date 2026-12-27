@@ -5,6 +5,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 const MINUTE = 60 * 1000;
 const enabled = new Set();
 
+vi.hoisted(() => {
+	globalThis.document = new EventTarget();
+});
+
 vi.mock("lib/background", () => ({
 	default: {
 		enable: vi.fn(async (source) => void enabled.add(source)),
@@ -38,6 +42,19 @@ test("an external preview runs until ten minutes pass without a request", async 
 	expect(enabled.has("preview")).toBe(false);
 });
 
+test("requests stop extending it an hour after the user left Acode", async () => {
+	await previewBackground.start(8158, "index.html");
+	document.dispatchEvent(new Event("appbackground"));
+	pollFor(59);
+	document.dispatchEvent(new Event("appforeground"));
+	document.dispatchEvent(new Event("appbackground"));
+	pollFor(59);
+	expect(enabled.has("preview")).toBe(true);
+	pollFor(11);
+	expect(enabled.has("preview")).toBe(false);
+	document.dispatchEvent(new Event("appforeground"));
+});
+
 test("a page that keeps polling cannot turn it back on after Exit", async () => {
 	await previewBackground.start(8158, "index.html");
 	enabled.clear();
@@ -55,3 +72,10 @@ test("a refusal does not stop the browser from opening", async () => {
 	expect(report).toHaveBeenCalledOnce();
 	report.mockRestore();
 });
+
+function pollFor(minutes) {
+	for (let minute = 0; minute < minutes; minute++) {
+		vi.advanceTimersByTime(MINUTE);
+		previewBackground.recordRequest();
+	}
+}

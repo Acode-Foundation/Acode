@@ -2,7 +2,16 @@ import background from "./background";
 
 const SOURCE = "preview";
 const IDLE_LIMIT = 10 * 60 * 1000;
+const AWAY_LIMIT = 60 * 60 * 1000;
 let idleTimer: ReturnType<typeof setTimeout>;
+let leftAt = Number.POSITIVE_INFINITY;
+
+document.addEventListener("appbackground", () => {
+	leftAt = Date.now();
+});
+document.addEventListener("appforeground", () => {
+	leftAt = Number.POSITIVE_INFINITY;
+});
 
 /** Keeps the preview server answering an external browser until it goes unused. */
 export default {
@@ -19,9 +28,13 @@ export default {
 		}
 	},
 
-	/** Restarts the idle limit, unless the user or the limit already ended it. */
+	/**
+	 * Restarts the idle limit, unless the user or the limit already ended it.
+	 * Any app can request the page, so requests stop counting once the user has been away for long.
+	 */
 	recordRequest(): void {
-		if (background.isEnabled(SOURCE)) restartIdleTimer();
+		if (background.isEnabled(SOURCE) && Date.now() - leftAt < AWAY_LIMIT)
+			restartIdleTimer();
 	},
 
 	stop,

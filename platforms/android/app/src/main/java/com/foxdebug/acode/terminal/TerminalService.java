@@ -213,6 +213,8 @@ public class TerminalService extends Service {
             try {
                 Process process = processManager.createProcessBuilder(cmd, useAlpine).start();
                 commands.put(execId, process);
+                // Exit may have run before the command was listed.
+                if (!activeWork.contains(execId)) ProcessUtils.killProcessTree(process);
                 ProcessManager.ExecResult result = ProcessManager.readResult(process);
                 
                 if (result.isSuccess()) {

@@ -8,6 +8,7 @@ interface BackgroundOptions {
 
 const sources = new Map<string, BackgroundOptions>();
 let applied = "";
+let pending: Promise<unknown>;
 let watching = false;
 let away = false;
 let halted = false;
@@ -29,7 +30,7 @@ export default {
 		try {
 			await apply();
 		} catch (error) {
-			sources.delete(source);
+			if (sources.get(source) === options) sources.delete(source);
 			announce();
 			throw error;
 		}
@@ -59,12 +60,14 @@ async function apply(): Promise<void> {
 		labels.flatMap(({ summary }) => summary || []).join(", "),
 	] as const;
 	const next = JSON.stringify(state);
-	if (next === applied) return;
-	applied = next;
+	if (next !== applied) {
+		applied = next;
+		pending = Executor!.setBackground(...state);
+	}
 	try {
-		await Executor!.setBackground(...state);
+		await pending;
 	} catch (error) {
-		applied = "";
+		if (applied === next) applied = "";
 		throw error;
 	}
 }

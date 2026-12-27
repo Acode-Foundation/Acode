@@ -27,6 +27,7 @@ struct AlpineTerminal {
 static int terminal_write(struct tty *tty, const void *data, size_t length, bool blocking);
 static void terminal_cleanup(struct tty *tty);
 static int attach_terminal(void *argument);
+static bool awaits_input(struct task *task, struct tty *tty);
 
 static const struct tty_driver_ops terminal_ops = {
     .write = terminal_write,
@@ -76,6 +77,7 @@ void alpine_terminal_drained(AlpineTerminal *terminal) {
 }
 
 // Shells with job control give every job its own process group within the session.
+// The leader itself is busy unless it waits for input: `exec` or a loop of builtins starts no job.
 bool alpine_terminal_busy(AlpineTerminal *terminal) {
     struct tty *tty = terminal->tty;
     lock(&tty->lock);
@@ -86,6 +88,8 @@ bool alpine_terminal_busy(AlpineTerminal *terminal) {
     lock(&pids_lock);
     struct pid *session = pid_get(leader);
     if (session != NULL) {
+        struct task *shell = session->task;
+        busy = shell != NULL && !shell->zombie && !shell->exiting && !shell->group->stopped && !awaits_input(shell, tty);
         struct tgroup *group;
         list_for_each_entry(&session->session, group, session) {
             if (group->pgid != leader && !group->stopped) { busy = true; break; }
@@ -137,6 +141,14 @@ static int terminal_write(struct tty *tty, const void *data, size_t length, bool
     }
     terminal->callbacks.output(terminal->context, data, length);
     return 0;
+}
+
+// Called with pids_lock, which keeps the task alive.
+static bool awaits_input(struct task *task, struct tty *tty) {
+    lock(&task->waiting_cond_lock);
+    bool reading = task->waiting_cond == &tty->produced;
+    unlock(&task->waiting_cond_lock);
+    return reading || task->polling_terminal;
 }
 
 // Runs once the host and every guest descriptor have released the tty.

@@ -38,7 +38,7 @@ final class BackgroundSession {
     private var extended = false
     private var background = false
     private var suspended = false
-    private var held: PageAwake?
+    private(set) var held: PageAwake?
     var enabled = true
     var onSuspend: (() -> Void)?
     private var busy: Bool { held != nil || (enabled && guest.busy()) }
@@ -189,6 +189,7 @@ final class BackgroundSession {
         guard !suspended else { return }
         suspended = true
         onSuspend?()
+        held?.stop()
         guest.suspend()
     }
 
@@ -233,7 +234,10 @@ private extension BackgroundSession.Guest {
         busy: { AlpineRuntime.shared.busy || TerminalServer.shared.busy || alpine_terminal_serving() },
         setUnattended: { TerminalServer.shared.setUnattended($0) },
         // Guest servers keep listening across suspension; iOS reclaims their host sockets meanwhile.
-        suspend: { alpine_suspend() },
+        suspend: {
+            TerminalServer.shared.releasePages()
+            alpine_suspend()
+        },
         resume: { alpine_resume() }
     )
 }

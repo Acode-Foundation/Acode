@@ -51,6 +51,13 @@ final class TerminalServer {
         }
     }
 
+    /// Lets WebKit suspend the accelerated terminals. Their output must stay unblocked until Acode returns.
+    func releasePages() {
+        queue.async { [self] in
+            for session in sessions.live.values { session.webRuntime?.setUnattended(false) }
+        }
+    }
+
     /// A saved tab can still attach once to receive a detached shell's exit.
     func restorableSessionIDs(_ candidates: [String]) -> [String] {
         queue.sync {

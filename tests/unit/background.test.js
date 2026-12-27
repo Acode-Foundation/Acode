@@ -119,6 +119,28 @@ test("a refusal that arrives behind another app still pauses", async () => {
 	expect(events).toEqual(["pause"]);
 });
 
+test("a call that matches a pending request shares its refusal", async () => {
+	Executor.setBackground.mockRejectedValueOnce(new Error("refused"));
+	const calls = await Promise.allSettled([
+		background.enable("sync"),
+		background.enable("build"),
+	]);
+	expect(calls.map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+	expect(background.isEnabled()).toBe(false);
+	expect(Executor.setBackground).toHaveBeenCalledOnce();
+});
+
+test("an older refusal leaves a newer update of the source alone", async () => {
+	Executor.setBackground.mockRejectedValueOnce(new Error("refused"));
+	const older = background.enable("sync", { summary: "2 left" });
+	const newer = background.enable("sync", { summary: "1 left" });
+	await expect(older).rejects.toThrow("refused");
+	await newer;
+	expect(background.isEnabled("sync")).toBe(true);
+	await background.enable("sync", { summary: "1 left" });
+	expect(Executor.setBackground).toHaveBeenCalledTimes(2);
+});
+
 test("reports a refusal without recording the source", async () => {
 	Executor.setBackground.mockRejectedValueOnce(new Error("refused"));
 	await expect(background.enable("sync")).rejects.toThrow("refused");

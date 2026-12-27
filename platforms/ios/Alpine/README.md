@@ -103,8 +103,9 @@ SIGUSR1` in Xcode's debug console, then `continue`.
 - `alpine_suspend`/`alpine_resume` run upstream `sockrestart` when
   `runner/lib/terminal/BackgroundSession.swift` pauses the guest in the background
   and when the app returns, so guest servers keep their listening sockets.
-- `alpine_terminal_busy` reports whether a terminal has a running job other than
-  its shell. An idle shell never keeps the app running in the background.
+- `alpine_terminal_busy` reports whether a terminal has a running job, or a shell
+  that is not waiting for input. `fs/poll.c` marks tasks that poll a terminal. An
+  idle shell never keeps the app running in the background.
 - `alpine_terminal_serving` finds network servers that left their terminal's
   session, such as daemons. `struct tgroup` carries a `from_terminal` flag across
   forks and `fs/sockrestart.c` records it for each listening socket, so language

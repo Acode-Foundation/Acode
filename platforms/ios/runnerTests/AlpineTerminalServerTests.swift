@@ -2,6 +2,7 @@ import AcodeAlpine
 import Network
 import XCTest
 import WebKit
+@testable import runner
 
 @MainActor
 final class AlpineTerminalServerTests: BridgeTestCase {
@@ -51,6 +52,41 @@ final class AlpineTerminalServerTests: BridgeTestCase {
         _ = try await webView.callAsyncJavaScript(Self.prelude + #"""
             await request('/terminals/' + pid + '/terminate', {});
             """#, arguments: ["pid": pid], in: nil, contentWorld: .page)
+    }
+
+    func testAShellCountsAsBusyOnlyWhileItIsNotWaitingForInput() async throws {
+        let webView = try await editorWebView()
+        let pid = try await webView.callAsyncJavaScript(Self.prelude + #"""
+            return (await request('/terminals', {cols:80, rows:24})).data.trim();
+            """#, arguments: [:], in: nil, contentWorld: .page) as? String ?? ""
+        let socket = RawWebSocket()
+        try await socket.open("/terminals/\(pid)")
+        try await expectBusy(false, "A new shell at its prompt")
+        try await socket.send("for ((i = 0; i < 1000000000; i++)); do :; done\r")
+        try await expectBusy(true, "A loop of builtins")
+        try await socket.send("\u{03}")
+        try await expectBusy(false, "A shell after Ctrl-C")
+        try await socket.send("read answer\r")
+        try await expectBusy(false, "A script waiting for an answer")
+        try await socket.send("yes\r")
+        try await socket.send("exec sh\r")
+        try await expectBusy(false, "Another shell started with exec")
+        try await socket.send("exec sleep 600\r")
+        try await expectBusy(true, "A command started with exec")
+        socket.close()
+        _ = try await webView.callAsyncJavaScript(Self.prelude + #"""
+            await request('/terminals/' + pid + '/terminate', {});
+            """#, arguments: ["pid": pid], in: nil, contentWorld: .page)
+    }
+
+    /// The state must hold for two seconds, so a moment between commands is not mistaken for it.
+    private func expectBusy(_ expected: Bool, _ what: String) async throws {
+        var held = 0
+        for _ in 0..<150 where held < 20 {
+            try await Task.sleep(for: .milliseconds(100))
+            held = TerminalServer.shared.busy == expected ? held + 1 : 0
+        }
+        XCTAssertEqual(held, 20, "\(what) should \(expected ? "" : "not ")count as busy")
     }
 
     private func waitForServer(_ expected: Bool) async throws -> Bool {

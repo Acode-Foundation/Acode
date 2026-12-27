@@ -6,6 +6,7 @@ import WebKit
 final class PageAwake {
     private weak var page: WKWebView?
     private var timer: Timer?
+    var active: Bool { timer != nil }
 
     init(_ page: WKWebView?) { self.page = page }
 
@@ -16,7 +17,7 @@ final class PageAwake {
     }
 
     func stop() {
-        guard timer != nil else { return }
+        guard active else { return }
         timer?.invalidate()
         timer = nil
         run("globalThis.release?.()")

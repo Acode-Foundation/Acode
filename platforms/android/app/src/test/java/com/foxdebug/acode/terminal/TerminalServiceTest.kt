@@ -122,6 +122,15 @@ class TerminalServiceTest {
     }
 
     @Test
+    fun exitStopsACommandThatIsStillStarting() {
+        val output = File(service.filesDir, "output")
+        send(TerminalService.MSG_EXEC, "cmd" to "sleep 1; echo ran > '$output'", "alpine" to "false")
+        service.onStartCommand(Intent().setAction(TerminalService.ACTION_EXIT_SERVICE), 0, 1)
+        waitUntil(2_500) { output.exists() }
+        assertFalse(output.exists())
+    }
+
+    @Test
     fun stoppingTheProcessesKeepsAHold() {
         startProcess()
         TerminalService.held = true

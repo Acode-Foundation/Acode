@@ -177,6 +177,19 @@ final class BackgroundSessionTests: XCTestCase {
         XCTAssertEqual(events, ["unattended", "reported", "suspend"])
     }
 
+    @MainActor
+    func testStopAlsoReleasesAHeldPage() {
+        busy = false
+        let session = makeSession()
+        let page = WKWebView()
+        session.hold(page)
+        leaveApp()
+        runtime.onStart?()
+        XCTAssertEqual(session.held?.active, true)
+        runtime.onExpire?()
+        XCTAssertEqual(session.held?.active, false)
+    }
+
     func testDisabledSettingSuspendsARunningCommand() {
         let session = makeSession()
         session.enabled = false

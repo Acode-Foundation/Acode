@@ -11,6 +11,7 @@
 #include "fs/fd.h"
 #include "fs/poll.h"
 #include "fs/real.h"
+#include "fs/tty.h"
 
 #include "fs/sockrestart.h"
 
@@ -68,6 +69,10 @@ struct poll *poll_create() {
 
 static inline bool poll_fd_is_real(struct poll_fd *pollfd) {
     return pollfd->fd->ops->poll == realfs_poll;
+}
+
+static inline bool poll_fd_awaits_terminal(struct poll_fd *pollfd) {
+    return pollfd->types & POLL_READ && pollfd->fd->ops->poll == tty_dev.fd.poll;
 }
 
 // does not do its own locking
@@ -333,6 +338,8 @@ int poll_wait(struct poll *poll_, poll_callback_t callback, void *context, struc
 
         // wait for a ready notification
         list_for_each_entry(&poll_->poll_fds, poll_fd, fds) {
+            if (poll_fd_awaits_terminal(poll_fd))
+                current->polling_terminal = true;
             sockrestart_begin_listen_wait(poll_fd->fd);
         }
         unlock(&poll_->lock);
@@ -468,6 +475,7 @@ int poll_wait(struct poll *poll_, poll_callback_t callback, void *context, struc
         }
     }
 
+    current->polling_terminal = false;
     // release the pipe
     if (--poll_->waiters == 0) {
         real_poll_update(&poll_->real, poll_->notify_pipe[0], 0, NULL);
