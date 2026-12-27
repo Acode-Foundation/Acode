@@ -38,6 +38,7 @@ describe("Pro page", () => {
 		expect(page.textContent).toContain("Support the open source Acode project");
 		expect(page.textContent).toContain("One-time payment. No subscription.");
 		expect(page.textContent).toContain("Use same Google account");
+		expect(page.textContent).not.toContain("backed up to your Acode account");
 		expect(page.querySelector(".pro-reason")).toBeNull();
 		expect(h.removeAds.requestProPurchase).not.toHaveBeenCalled();
 	});
@@ -48,6 +49,7 @@ describe("Pro page", () => {
 		await vi.waitFor(() => expect(priceOf(page)).toBe("₹580"));
 		expect(h.iap.getProducts).not.toHaveBeenCalled();
 		expect(page.querySelector(".pro-restore")).toBeNull();
+		expect(page.textContent).toContain("backed up to your Acode account");
 	});
 
 	it.each([

@@ -955,6 +955,7 @@ declare type LangStrings = {
 	"pro theme included": string;
 	"pro benefit themes": string;
 	"pro benefit icon": string;
+	"pro benefit sync": string;
 	"pro benefit open source": string;
 	"prompt discover views consent message": string;
 	"count discover views": string;

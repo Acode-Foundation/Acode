@@ -7,6 +7,8 @@ import auth from "lib/auth";
 import settingsSync from "lib/settingsSync";
 import { getErrorMessage } from "lib/settingsSync/accountErrors";
 import choosePreference from "lib/settingsSync/choosePreference";
+import openProPage from "pages/pro";
+import helpers from "utils/helpers";
 
 export default function syncSettings() {
 	const title = strings["settings sync"];
@@ -96,9 +98,16 @@ async function run(task) {
 }
 
 async function enable() {
-	if (!(await auth.getLoggedInUser())) {
+	let user = await auth.getLoggedInUser();
+	if (!user) {
 		if (!(await confirm(strings.confirm, strings["confirm-login"]))) return;
 		await auth.login();
+		user = await auth.getLoggedInUser();
+	}
+	if (!user?.acode_pro && helpers.shouldAllowExternalPurchase()) {
+		loader.removeTitleLoader();
+		if (!(await openProPage({ source: "settings" }))) return;
+		loader.showTitleLoader();
 	}
 	await settingsSync.enable(() =>
 		choosePreference(strings["sync choose settings"]),

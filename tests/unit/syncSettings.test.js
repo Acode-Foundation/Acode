@@ -5,17 +5,36 @@ const mocks = vi.hoisted(() => ({
 	status: { state: "off", skipped: [] },
 	page: null,
 	elements: null,
+	callback: null,
+	enable: vi.fn(async () => true),
+	getLoggedInUser: vi.fn(),
+	openProPage: vi.fn(),
+	allowsExternalPurchase: true,
 }));
 
-vi.mock("components/settingsPage", () => ({ default: () => mocks.page }));
+vi.mock("components/settingsPage", () => ({
+	default: (_title, _items, callback) => {
+		mocks.callback = callback;
+		return mocks.page;
+	},
+}));
 vi.mock("dialogs/alert", () => ({ default: vi.fn() }));
 vi.mock("dialogs/confirm", () => ({ default: vi.fn() }));
-vi.mock("dialogs/loader", () => ({ default: {} }));
+vi.mock("dialogs/loader", () => ({
+	default: { showTitleLoader: vi.fn(), removeTitleLoader: vi.fn() },
+}));
 vi.mock("dialogs/select", () => ({ default: vi.fn() }));
-vi.mock("lib/auth", () => ({ default: {} }));
+vi.mock("lib/auth", () => ({
+	default: { getLoggedInUser: mocks.getLoggedInUser },
+}));
+vi.mock("pages/pro", () => ({ default: mocks.openProPage }));
+vi.mock("utils/helpers", () => ({
+	default: { shouldAllowExternalPurchase: () => mocks.allowsExternalPurchase },
+}));
 vi.mock("lib/settingsSync/accountErrors", () => ({ getErrorMessage: vi.fn() }));
 vi.mock("lib/settingsSync", () => ({
 	default: {
+		enable: mocks.enable,
 		get status() {
 			return mocks.status;
 		},
@@ -31,6 +50,7 @@ import syncSettings from "settings/syncSettings";
 let close;
 
 beforeEach(() => {
+	vi.clearAllMocks();
 	vi.stubGlobal(
 		"strings",
 		new Proxy({}, { get: (_target, name) => String(name) }),
@@ -74,4 +94,27 @@ it("shows what changed while the page was closed", () => {
 	mocks.status = { state: "waiting", skipped: [] };
 	page.show();
 	expect(mocks.elements.status.textContent).toBe("sync waiting");
+});
+
+it.each([
+	["turns on with Pro on the account", 1, true, false, 0, 1],
+	["turns on once Pro is bought", 0, true, true, 1, 1],
+	["stays off when Pro isn't bought", 0, true, false, 1, 0],
+	[
+		"leaves the reason to the server where Pro is bought in a store",
+		0,
+		false,
+		false,
+		0,
+		1,
+	],
+])("%s", async (_name, acode_pro, external, bought, offers, enables) => {
+	mocks.getLoggedInUser.mockResolvedValue({ id: 7, acode_pro });
+	mocks.allowsExternalPurchase = external;
+	mocks.openProPage.mockResolvedValue(bought);
+	syncSettings();
+	await mocks.callback("enabled", true);
+
+	expect(mocks.openProPage).toHaveBeenCalledTimes(offers);
+	expect(mocks.enable).toHaveBeenCalledTimes(enables);
 });
