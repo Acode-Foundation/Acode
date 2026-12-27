@@ -43,7 +43,7 @@ export default class PatternHistory {
 	}
 
 	/**
-	 * Keep a pattern that found something, to save once it is replaced.
+	 * Keep a searched pattern, to save once it is replaced.
 	 * @param {Pattern} pattern
 	 */
 	hold(pattern) {

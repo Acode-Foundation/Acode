@@ -558,10 +558,7 @@ function appendSearchResult(data) {
 	if (index < 0) {
 		index = filesSearched.length;
 		filesSearched.push(Tree.fromJSON(file));
-		if (filesSearched.length === 1) {
-			searchResult.setValue("");
-			searchPatterns.hold(getSearchPattern());
-		}
+		if (filesSearched.length === 1) searchResult.setValue("");
 		resultOverview.filesCount += 1;
 		fileNames.push({ name: file.name, path: file.path, count: 0 });
 	} else {
@@ -812,6 +809,7 @@ async function searchAll() {
 		searchResult.removeGhostText();
 		return;
 	}
+	searchPatterns.hold(getSearchPattern());
 
 	const version = searchVersion;
 	await waitForFileListIfReady(version);
