@@ -9,6 +9,7 @@ afterEach(() => vi.useRealTimers());
  */
 function setup({ hasPro, cached = false }) {
 	let answer;
+	let fail;
 	const storage = new Map(cached ? [["acode_pro", "true"]] : []);
 	const config = { HAS_PRO: hasPro };
 	const enablePro = vi.fn(() => {
@@ -20,7 +21,8 @@ function setup({ hasPro, cached = false }) {
 			"utils/helpers": {
 				__esModule: true,
 				default: {
-					promisify: (fn) => new Promise((resolve) => fn(resolve)),
+					promisify: (fn) =>
+						new Promise((resolve, reject) => fn(resolve, reject)),
 				},
 			},
 			"./config": { __esModule: true, default: config },
@@ -40,8 +42,9 @@ function setup({ hasPro, cached = false }) {
 				PURCHASE_STATE_PURCHASED: 1,
 				startConnection: (resolve) => resolve(),
 				// The store answers whenever the test decides.
-				getPurchases: (resolve) => {
+				getPurchases: (resolve, reject) => {
 					answer = resolve;
+					fail = reject;
 				},
 			},
 		},
@@ -57,6 +60,11 @@ function setup({ hasPro, cached = false }) {
 			answer(
 				owned ? [{ purchaseState: 1, productIds: ["acode_pro_new"] }] : [],
 			);
+			await vi.advanceTimersByTimeAsync(0);
+		},
+		fail: async () => {
+			while (!fail) await Promise.resolve();
+			fail(new Error("store error"));
 			await vi.advanceTimersByTimeAsync(0);
 		},
 		timeOut: () => vi.advanceTimersByTimeAsync(PRO_CHECK_TIMEOUT_MS),
@@ -101,4 +109,14 @@ it("keeps Pro and its cache when a purchase or login upgraded the session meanwh
 	await f.check;
 	expect(f.config.HAS_PRO).toBe(true);
 	expect(f.storage.get("acode_pro")).toBe("true");
+});
+
+it.each([
+	["the store answers", (f) => f.answer(false), true],
+	["the store is too slow", (f) => f.timeOut(), false],
+	["the store fails", (f) => f.fail(), false],
+])("tells whether the result is final when %s", async (name, settle, isFinal) => {
+	const f = setup({ hasPro: false });
+	await settle(f);
+	expect(await f.check).toBe(isFinal);
 });

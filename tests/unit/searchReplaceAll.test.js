@@ -18,6 +18,9 @@ function createReplaceAll({ search, replace, native = false }) {
 		terminateWorker: vi.fn(),
 		getOptions: () => ({ regExp: false }),
 		toRegex: (value) => new RegExp(value, "g"),
+		rememberSearchPattern: vi.fn(),
+		replacePatterns: { add: vi.fn() },
+		getReplacePattern: () => ({ value: replace }),
 		supportsNativeSearch: () => native,
 		sendNativeSearch: vi.fn(),
 		sendMessage: vi.fn(),
@@ -57,6 +60,19 @@ describe("search in files replace all", () => {
 		expect(context.sendNativeSearch.mock.calls[0][0]).toBe("replace");
 		expect(context.sendNativeSearch.mock.calls[0][4]).toBe("");
 		expect(context.sendMessage).not.toHaveBeenCalled();
+	});
+
+	it("saves the replacement only when something is replaced", async () => {
+		const context = createReplaceAll({ search: "foo", replace: "bar" });
+		await vm.runInContext("replaceAll()", context);
+		expect(context.replacePatterns.add).toHaveBeenCalledExactlyOnceWith({
+			value: "bar",
+		});
+
+		const empty = createReplaceAll({ search: "foo", replace: "bar" });
+		empty.filesSearched.length = 0;
+		await vm.runInContext("replaceAll()", empty);
+		expect(empty.replacePatterns.add).not.toHaveBeenCalled();
 	});
 
 	it("does nothing without a search query", async () => {
