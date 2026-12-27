@@ -126,9 +126,14 @@ export async function receive(
 	});
 }
 
-export async function getProUser(refresh = false) {
+export async function getUser(refresh = false) {
 	const user = await auth.getLoggedInUser(refresh);
 	if (!user) throw new RequestError(401, { error: "Not signed in" });
+	return user;
+}
+
+export async function getProUser(refresh = false) {
+	const user = await getUser(refresh);
 	if (!user.acode_pro)
 		throw new RequestError(403, { error: "Not a Pro account" });
 	return user;

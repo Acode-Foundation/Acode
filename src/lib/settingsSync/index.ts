@@ -9,7 +9,12 @@ import {
 import api, { type SettingsDocument, type Version } from "./api";
 import choosePreference, { type Preference } from "./choosePreference";
 import { applyToDevice, hasOwnChoices, readDevice } from "./device";
-import exchange, { type Choose, getProUser, receive } from "./exchange";
+import exchange, {
+	type Choose,
+	getProUser,
+	getUser,
+	receive,
+} from "./exchange";
 import { clearState, loadState, type SyncState, saveState } from "./state";
 
 /** The server allows 120 requests in 15 minutes. */
@@ -110,7 +115,8 @@ class SettingsSync {
 	/** Deletes the account's copy, which also turns sync off on other devices. */
 	erase(): Promise<void> {
 		return this.#enqueue(async () => {
-			await api.erase(getUserId());
+			// The copy stays in the account while sync is off, and can be deleted then.
+			await api.erase(loadState()?.userId ?? (await getUser(true)).id);
 			this.#stop();
 		});
 	}

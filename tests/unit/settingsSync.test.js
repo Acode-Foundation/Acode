@@ -532,6 +532,20 @@ it.each([
 	expect(phone.settings.value.tabSize).toBe(changes.tabSize ?? 8);
 });
 
+it("deletes the copy of the signed-in account while sync is off, also without Pro", async () => {
+	const phone = await createDevice({ settings: { tabSize: 8 } });
+	await phone.enable();
+	await phone.run(() => phone.sync.disable());
+	account = { ...ACCOUNT, acode_pro: 0 };
+
+	await phone.run(() => phone.sync.erase());
+	expect(server.data).toBeNull();
+	account = null;
+	await expect(phone.run(() => phone.sync.erase())).rejects.toMatchObject({
+		status: 401,
+	});
+});
+
 it("doesn't delete another account's copy", async () => {
 	const phone = await createDevice({ settings: { tabSize: 8 } });
 	await phone.enable();
