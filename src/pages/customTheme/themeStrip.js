@@ -54,7 +54,8 @@ export default function themeStrip(onSelect) {
 			"{name}",
 			name,
 		);
-		if (!(await confirm(strings.warning, message))) return;
+		if (!(await confirm(strings.warning, message, false, { danger: true })))
+			return;
 		await deleteTheme(name);
 		refresh();
 	}
