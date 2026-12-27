@@ -2,7 +2,7 @@ import fitPlate from "./fitPlate";
 import { colorDistance, SOLID_ALPHA } from "./pixels";
 
 export const CONTRAST_LOW = 28;
-const PLATE_EDGE_SHARE = 0.85;
+const PLATE_EDGE_SHARE = 0.8;
 const OPAQUE_FILL_RATIO = 0.95;
 const OPAQUE_EDGE_SHARE = 0.6;
 

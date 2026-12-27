@@ -3,6 +3,10 @@
  * startup bundle.
  */
 
+import helpers from "utils/helpers";
+
+export const TERMINAL_SESSION_STORAGE_KEY = "acodeTerminalSessions";
+
 /** @type {import("./terminalManager").default | null} */
 let manager = null;
 /** @type {Promise<import("./terminalManager").default> | null} */
@@ -13,6 +17,16 @@ let loading = null;
  */
 export function getLoadedTerminalManager() {
 	return manager;
+}
+
+/**
+ * Whether terminals from an earlier run are saved for restoring.
+ */
+export function hasPersistedSessions() {
+	const sessions = helpers.parseJSON(
+		localStorage.getItem(TERMINAL_SESSION_STORAGE_KEY),
+	);
+	return Array.isArray(sessions) && sessions.length > 0;
 }
 
 /**

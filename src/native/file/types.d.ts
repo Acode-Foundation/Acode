@@ -385,6 +385,8 @@ interface NativeBridge {
 		externalCacheDirectory: string;
 		/* Android: the external storage (SD card) root. */
 		externalRootDirectory: string;
+		/* Android: the built-in shared storage root, even when the SD card is the default storage. */
+		internalStorageDirectory: string;
 		/* iOS: Temp directory that the OS can clear at will. */
 		tempDirectory: string;
 		/* iOS: Holds app-specific files that should be synced (e.g. to iCloud). */

@@ -10,6 +10,7 @@ import quickToolsAdapters from "lib/quickToolsAdapter";
 import { watchQuickToolsOverlays } from "lib/quickToolsOverlays";
 import appSettings from "lib/settings";
 import haptic from "utils/haptic";
+import guardScrollInput from "./editorWorkaround";
 import actions, { cancelQuickToolsModifierInput, key } from "./quickTools";
 
 const CONTEXT_MENU_TIMEOUT = 500;
@@ -173,6 +174,7 @@ export default function init() {
 	});
 
 	root.append($footer);
+	guardScrollInput($footer);
 	new CursorController().mount($footer);
 	if (appSettings.value.floatingButton) {
 		root.appendOuter($toggler);

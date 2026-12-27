@@ -1,5 +1,6 @@
 import sidebarApps from "sidebarApps";
 import DOMPurify from "dompurify";
+import guardScrollInput from "handlers/editorWorkaround";
 import Ref from "html-tag-js/ref";
 import { animate } from "motion";
 
@@ -43,6 +44,7 @@ class NotificationManager {
 
 	init() {
 		document.body.appendChild(notificationToastContainer);
+		guardScrollInput(notificationToastContainer);
 		this.renderNotifications();
 		this.startTimeUpdates();
 	}

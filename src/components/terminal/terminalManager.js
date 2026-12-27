@@ -15,10 +15,9 @@ import platform from "lib/platform";
 import appSettings from "lib/settings";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
+import { TERMINAL_SESSION_STORAGE_KEY } from "./loader";
 import TerminalComponent from "./terminal";
 import TerminalTouchSelection from "./terminalTouchSelection";
-
-const TERMINAL_SESSION_STORAGE_KEY = "acodeTerminalSessions";
 
 class TerminalManager {
 	constructor() {
