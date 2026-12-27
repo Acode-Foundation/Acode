@@ -30,7 +30,10 @@ import {
 } from "cm/modelist";
 import Contextmenu from "components/contextmenu";
 import Sidebar from "components/sidebar";
-import { loadTerminalManager } from "components/terminal/loader";
+import {
+	hasPersistedSessions,
+	loadTerminalManager,
+} from "components/terminal/loader";
 import tile from "components/tile";
 import toast from "components/toast";
 import { initIconTooltips } from "components/tooltip";
@@ -477,10 +480,6 @@ async function onAppRendered(proPurchaseCheck) {
 	// load plugins
 	startPluginGracePeriod();
 	try {
-		// Plugins may use the synchronous terminal APIs, so have them ready.
-		await loadTerminalManager().catch((error) => {
-			console.error("Failed to load terminal module:", error);
-		});
 		await proStatusReady;
 		await loadPlugins();
 		fileIcons.refreshRenderedIcons();
@@ -874,16 +873,18 @@ async function loadApp() {
 	acode.exec("save-state");
 	initFileList();
 
-	loadTerminalManager().then(
-		(TerminalManager) => {
-			TerminalManager.restorePersistedSessions().catch((error) => {
-				console.error("Terminal restoration failed:", error);
-			});
-		},
-		(error) => {
-			console.error("Failed to load terminal module:", error);
-		},
-	);
+	if (hasPersistedSessions()) {
+		loadTerminalManager().then(
+			(TerminalManager) => {
+				TerminalManager.restorePersistedSessions().catch((error) => {
+					console.error("Terminal restoration failed:", error);
+				});
+			},
+			(error) => {
+				console.error("Failed to load terminal module:", error);
+			},
+		);
+	}
 
 	/**
 	 *

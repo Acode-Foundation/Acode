@@ -9,6 +9,11 @@ import prompt from "dialogs/prompt";
 import select from "dialogs/select";
 import actions from "handlers/quickTools";
 import recents from "lib/recents";
+// Loading these on demand leaves nothing focused after a quicktools shortcut, so
+// iOS starts hiding the keyboard and the palette closes as soon as it opens.
+import changeMode from "palettes/changeMode";
+import commandPalette from "palettes/commandPalette";
+import findFile from "palettes/findFile";
 import { getColorRange } from "utils/color/regex";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
@@ -389,10 +394,7 @@ const commands = {
 		if (!appSettings.value.checkFiles) return;
 		checkFiles();
 	},
-	async "command-palette"() {
-		const { default: commandPalette } = await import(
-			/* webpackChunkName: "commandPalette" */ "palettes/commandPalette"
-		);
+	"command-palette"() {
 		commandPalette();
 	},
 	"disable-fullscreen"() {
@@ -417,10 +419,7 @@ const commands = {
 		if (!activeFile?.uri) return;
 		activeFile.editWith?.();
 	},
-	async "find-file"() {
-		const { default: findFile } = await import(
-			/* webpackChunkName: "findFile" */ "palettes/findFile"
-		);
+	"find-file"() {
 		findFile();
 	},
 	async files() {
@@ -686,10 +685,7 @@ const commands = {
 			helpers.error(error);
 		}
 	},
-	async syntax() {
-		const { default: changeMode } = await import(
-			/* webpackChunkName: "changeMode" */ "palettes/changeMode"
-		);
+	syntax() {
 		changeMode();
 	},
 	async "change-app-theme"() {

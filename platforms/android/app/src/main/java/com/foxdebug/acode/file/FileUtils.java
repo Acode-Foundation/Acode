@@ -1006,6 +1006,7 @@ public class FileUtils extends Service {
                 ret.put("externalDataDirectory", toDirUrl(context.getExternalFilesDir(null)));
                 ret.put("externalCacheDirectory", toDirUrl(context.getExternalCacheDir()));
                 ret.put("externalRootDirectory", toDirUrl(Environment.getExternalStorageDirectory()));
+                ret.put("internalStorageDirectory", toDirUrl(InternalStorage.getDirectory(context)));
             } catch (NullPointerException e) {
                 /* If external storage is unavailable, context.getExternal* returns null */
                 Log.d(LOG_TAG, "Unable to access these paths, most liklely due to USB storage");
