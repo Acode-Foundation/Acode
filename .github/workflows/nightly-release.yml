@@ -25,7 +25,7 @@ jobs:
       contents: read
       pull-requests: read
     with:
-      android_only: true
+      platforms: android
 
   build:
     if: ${{ github.repository_owner == 'Acode-Foundation' }}
