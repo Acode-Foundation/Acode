@@ -38,6 +38,20 @@ it("saves the search as soon as the field is emptied", () => {
 	expect(saved()).toEqual(["alpha"]);
 });
 
+it("saves a search held-deleted before it found anything", () => {
+	search("qqqq");
+	for (const value of ["qqq", "qq", "q", ""]) type(value);
+
+	expect(saved()).toEqual(["qqqq"]);
+});
+
+it("doesn't save an unfinished regex", () => {
+	search("(const|", { regExp: true });
+	type("");
+
+	expect(saved()).toEqual([]);
+});
+
 it("doesn't save the steps of typing one pattern", () => {
 	search("al");
 	search("alpha");
@@ -57,7 +71,7 @@ it("doesn't save a pause between keys, however long the next one lasts", () => {
 
 it("keeps the time when the same search runs again", () => {
 	search("alpha", { stay: 1500 });
-	vm.runInContext("searchPatterns.hold(getSearchPattern())", context);
+	vm.runInContext("searchAll()", context);
 	vi.advanceTimersByTime(500);
 	type("beta");
 
@@ -83,7 +97,7 @@ it("doesn't save a replacement that was only typed", () => {
 function search(value, { regExp = false, stay = 2000 } = {}) {
 	context.$regExp.el.checked = regExp;
 	type(value);
-	vm.runInContext("searchPatterns.hold(getSearchPattern())", context);
+	vm.runInContext("searchAll()", context);
 	vi.advanceTimersByTime(stay);
 }
 
@@ -101,7 +115,12 @@ function createPanel() {
 	const panel = vm.createContext({
 		document,
 		store: {},
-		$search: { el: document.createElement("textarea") },
+		$search: {
+			el: document.createElement("textarea"),
+			get value() {
+				return this.el.value;
+			},
+		},
 		$replace: { el: document.createElement("textarea") },
 		$caseSensitive: checkbox(),
 		$wholeWord: checkbox(),
@@ -116,14 +135,35 @@ function createPanel() {
 		autosize: { update() {} },
 		Sidebar: { on() {}, off() {} },
 		onInput: vi.fn(),
+		searchVersion: 0,
+		searchResult: { removeGhostText() {} },
+		toRegex: (search) => {
+			try {
+				return new RegExp(search);
+			} catch {
+				return null;
+			}
+		},
+		// The search never gets to a result.
+		waitForFileListIfReady: () => new Promise(() => {}),
 	});
 	vm.runInContext(
-		source.slice(
-			source.indexOf("function setupPatternSuggestions()"),
-			source.indexOf("function onSearchOptionChange("),
-		),
+		[
+			sliceBetween(
+				"function setupPatternSuggestions()",
+				"function onSearchOptionChange(",
+			),
+			sliceBetween(
+				"async function searchAll(",
+				"async function readSearchFileContent(",
+			),
+		].join("\n"),
 		panel,
 	);
 	vm.runInContext("setupPatternSuggestions()", panel);
 	return panel;
+}
+
+function sliceBetween(start, end) {
+	return source.slice(source.indexOf(start), source.indexOf(end));
 }
