@@ -62,15 +62,21 @@ export default function themePreview(onPick) {
 		}
 	}
 
-	/** Points out the parts that use a color, in another scene if needed. */
+	/** Points out the parts that use a color, or opens the scene that uses it most. */
 	function highlight(key) {
 		const selector = `[data-color="${key}"]`;
-		const matches = scenes.filter(({ $scene }) => $scene.get(selector));
+		const matches = scenes
+			.map(({ id, $scene }) => ({
+				id,
+				isOpen: !$scene.hidden,
+				$parts: [...$scene.getAll(selector)],
+			}))
+			.filter(({ $parts }) => $parts.length)
+			.sort((a, b) => b.isOpen - a.isOpen || b.$parts.length - a.$parts.length);
 		if (!matches.length) return;
-		const { id, $scene } =
-			matches.find(({ $scene }) => !$scene.hidden) ?? matches[0];
+		const [{ id, $parts }] = matches;
 		show(id);
-		for (const $part of $scene.getAll(selector)) {
+		for (const $part of $parts) {
 			$part.classList.remove("changed");
 			// Reading the size restarts the animation when it is still running.
 			void $part.offsetWidth;

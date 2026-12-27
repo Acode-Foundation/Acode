@@ -1,4 +1,5 @@
 import helpers from "utils/helpers";
+import createDialogs, { createMenu } from "./previewPopups";
 
 /** Small copies of the app's screens, marked with the color each part uses. */
 export default function previewScenes() {
@@ -13,7 +14,7 @@ export default function previewScenes() {
 		{
 			id: "dialogs",
 			label: strings["theme-editor:scene-dialogs"],
-			$element: createDialogs(),
+			$element: createDialogsScene(),
 		},
 	];
 }
@@ -36,6 +37,7 @@ function createEditor() {
 					<span className={`icon ${icon}`} data-color="primaryTextColor"></span>
 				))}
 			</div>
+			{createMenu()}
 		</div>
 	);
 }
@@ -95,6 +97,9 @@ function createSettings() {
 					<span className="mock-button pressed" data-color="buttonActiveColor">
 						<span data-color="buttonTextColor">{strings.update}</span>
 					</span>
+					<span className="mock-button danger" data-color="dangerColor">
+						<span data-color="dangerTextColor">{strings.delete}</span>
+					</span>
 				</div>
 				<span className="mock-scrollbar" data-color="scrollbarColor"></span>
 			</div>
@@ -102,29 +107,12 @@ function createSettings() {
 	);
 }
 
-function createDialogs() {
+function createDialogsScene() {
 	return (
-		<div className="scene mock-popups" data-color="secondaryColor">
-			{createPopup(
-				"mock-dialog",
-				<b data-color="popupTextColor">{strings.rename}</b>,
-				<span className="mock-input" data-color="activeColor">
-					<span data-color="popupTextColor">index.js</span>
-				</span>,
-				<div className="mock-actions">
-					<span className="mock-button danger" data-color="dangerColor">
-						<span data-color="dangerTextColor">{strings.delete}</span>
-					</span>
-					<b data-color="popupActiveColor">{strings.ok}</b>
-				</div>,
-			)}
-			{createPopup(
-				"mock-menu",
-				createMenuItem("copy", strings.copy),
-				createMenuItem("edit", strings.rename),
-				<span className="mock-divider" data-color="borderColor"></span>,
-				createMenuItem("delete", strings.delete),
-			)}
+		<div className="scene">
+			{createHeader("arrow_back", strings.settings, "search")}
+			<div className="mock-page" data-color="secondaryColor"></div>
+			{createDialogs()}
 		</div>
 	);
 }
@@ -171,27 +159,6 @@ function createFile(icon, name, count) {
 					<span data-color="activeTextColor">{count}</span>
 				</span>
 			)}
-		</div>
-	);
-}
-
-function createPopup(className, ...content) {
-	return (
-		<div className={`mock-shadow ${className}`} data-color="boxShadowColor">
-			<div className="mock-border" data-color="popupBorderColor">
-				<div className="mock-popup" data-color="popupBackgroundColor">
-					{content}
-				</div>
-			</div>
-		</div>
-	);
-}
-
-function createMenuItem(icon, text) {
-	return (
-		<div className="mock-item">
-			<span className={`icon ${icon}`} data-color="popupIconColor"></span>
-			<span data-color="popupTextColor">{text}</span>
 		</div>
 	);
 }

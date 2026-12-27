@@ -24,7 +24,7 @@ it("lets every color be picked from the preview", () => {
 it("shows the scene that uses a changed color", () => {
 	const { $element, highlight } = createPreview(vi.fn());
 
-	highlight("popupIconColor");
+	highlight("popupActiveColor");
 	expect(getOpenScene($element)).toBe("theme-editor:scene-dialogs");
 
 	highlight("activeColor");
@@ -32,15 +32,27 @@ it("shows the scene that uses a changed color", () => {
 
 	highlight("scrollbarColor");
 	expect(getOpenScene($element)).toBe("settings");
+
+	highlight("popupBackgroundColor");
+	expect(getOpenScene($element)).toBe("theme-editor:scene-dialogs");
+
+	highlight("popupIconColor");
+	expect(getOpenScene($element)).toBe("theme-editor:scene-editor");
 });
 
 function createPreview(onPick) {
 	const globals = { tag, strings, document };
+	const previewPopups = loadSourceModule(
+		"src/pages/customTheme/previewPopups.js",
+		{ "html-tag-js": tag },
+		globals,
+	);
 	const previewScenes = loadSourceModule(
 		"src/pages/customTheme/previewScenes.js",
 		{
 			"html-tag-js": tag,
 			"utils/helpers": asDefault({ getIconForFile: () => "file" }),
+			"./previewPopups": previewPopups,
 		},
 		globals,
 	);
