@@ -79,6 +79,39 @@ final class AlpineTerminalServerTests: BridgeTestCase {
             """#, arguments: ["pid": pid], in: nil, contentWorld: .page)
     }
 
+    func testATerminalOpeningWhileAcodeLeavesKeepsItsPageAwakeUntilReleased() async throws {
+        let server = TerminalServer.shared
+        defer { server.setUnattended(false) }
+        let webView = try await editorWebView()
+        _ = try await webView.callAsyncJavaScript(Self.prelude + "return true;", arguments: [:], in: nil, contentWorld: .page)
+        for released in [false, true] {
+            server.setUnattended(false)
+            let pid = try await openTerminal {
+                server.setUnattended(true)
+                if released { server.releasePages() }
+            }
+            let web = try XCTUnwrap(server.session(pid)?.webRuntime)
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(web.awake?.active, !released, released ? "A stopped app stays awake" : "The page can be suspended")
+            server.terminateSession(pid)
+        }
+    }
+
+    /// Holds the guest queue, so the shell cannot start before `leave` has run.
+    private func openTerminal(whileOpening leave: () -> Void) async throws -> Int32 {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:8767/terminals")))
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"cols":80,"rows":24}"#.utf8)
+        let guestQueue = AlpineRuntime.shared.queue
+        guestQueue.suspend()
+        async let opened = URLSession.shared.data(for: request)
+        try? await Task.sleep(for: .milliseconds(500))
+        leave()
+        guestQueue.resume()
+        let (body, _) = try await opened
+        return try XCTUnwrap(Int32(String(decoding: body, as: UTF8.self)))
+    }
+
     /// The state must hold for two seconds, so a moment between commands is not mistaken for it.
     private func expectBusy(_ expected: Bool, _ what: String) async throws {
         var held = 0

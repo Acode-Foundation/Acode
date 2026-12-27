@@ -15,7 +15,7 @@ final class WebTerminalRuntime {
     private var host = ""
     private var socket: LocalWebSocket?
     private var view: WKWebView?
-    private var awake: PageAwake?
+    private(set) var awake: PageAwake?
     private var jobs = [String: WebTerminalJob]()
     private var ready: ((String?) -> Void)?
     private var terminal = [String: Int]()

@@ -19,6 +19,7 @@ final class TerminalServer {
     private(set) var shell = ""
     private var accelerated = false
     private var unattended = false
+    private var pagesAwake = false
     private let sessions = TerminalSessionRegistry()
 
     init(queue: DispatchQueue, notifications: NotificationCenter, makeListener: @escaping LocalHTTPServer.ListenerFactory) {
@@ -39,6 +40,8 @@ final class TerminalServer {
         for (pid, session) in sessions { self.sessions.register(session, pid: pid) }
     }
 
+    func session(_ pid: Int32) -> TerminalSession? { queue.sync { sessions.live[pid] } }
+
     var sessionIDs: [String] { queue.sync { sessions.live.keys.map(String.init) } }
     #endif
 
@@ -49,6 +52,7 @@ final class TerminalServer {
     func setUnattended(_ unattended: Bool) {
         queue.async { [self] in
             self.unattended = unattended
+            pagesAwake = unattended
             for session in sessions.live.values { session.setUnattended(unattended) }
         }
     }
@@ -56,6 +60,7 @@ final class TerminalServer {
     /// Lets WebKit suspend the accelerated terminals. Their output must stay unblocked until Acode returns.
     func releasePages() {
         queue.async { [self] in
+            pagesAwake = false
             for session in sessions.live.values { session.webRuntime?.setUnattended(false) }
         }
     }
@@ -150,7 +155,10 @@ final class TerminalServer {
                 let session = try runtime.startTerminal(shell, rows: size.rows, cols: size.cols, queue: queue)
                 queue.async { [self, session] in
                     guard listener.isRunning, !client.finished else { web?.stop(); terminate(session); return }
+                    // Acode can leave the foreground while a terminal is opening.
+                    session.setUnattended(unattended)
                     session.webRuntime = web
+                    web?.setUnattended(pagesAwake)
                     web?.onFailure = { [weak session] in
                         session?.receive(Data("\r\nWeb runtime stopped. Open a new terminal or use ACODE_LINUX=1.\r\n".utf8))
                     }
