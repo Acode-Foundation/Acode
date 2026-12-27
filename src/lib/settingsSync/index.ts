@@ -8,7 +8,12 @@ import {
 } from "./accountErrors";
 import api, { type SettingsDocument, type Version } from "./api";
 import choosePreference, { type Preference } from "./choosePreference";
-import { applyToDevice, hasOwnChoices, readDevice } from "./device";
+import {
+	applyToDevice,
+	hasOwnChoices,
+	readDevice,
+	type SkippedSettings,
+} from "./device";
 import exchange, {
 	type Choose,
 	getProUser,
@@ -43,12 +48,12 @@ class SettingsSync {
 	/** Whether the user left the question about a conflict unanswered. */
 	#undecided = false;
 	#error: string | undefined;
-	#skipped = new Set<string>();
+	#skipped: SkippedSettings = new Map();
 	#listeners = new Set<() => void>();
 
 	get status(): SyncStatus {
 		const state = loadState();
-		const skipped = [...this.#skipped];
+		const skipped = [...this.#skipped.keys()];
 		if (!state) return { state: "off", skipped };
 		const { syncedAt } = state;
 		if (this.#syncing) return { state: "syncing", syncedAt, skipped };

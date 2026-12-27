@@ -6,7 +6,13 @@ import api, {
 	type SettingsDocument,
 } from "./api";
 import type { Preference } from "./choosePreference";
-import { applyToDevice, readDevice, withNewDefaults } from "./device";
+import {
+	applyToDevice,
+	readDevice,
+	releaseChanged,
+	type SkippedSettings,
+	withNewDefaults,
+} from "./device";
 import {
 	getBaseToPrefer,
 	getChanges,
@@ -39,10 +45,11 @@ export type Choose = () => Promise<Preference | undefined>;
  */
 export default async function exchange(
 	checkAccount: boolean,
-	skipped: Set<string>,
+	skipped: SkippedSettings,
 	choose: Choose,
 ): Promise<Outcome> {
 	let isCurrent = !checkAccount;
+	releaseChanged(skipped);
 
 	for (let round = 0; round < MAX_ROUNDS; round++) {
 		const state = loadState();
@@ -95,7 +102,7 @@ export default async function exchange(
  */
 export async function receive(
 	{ revision, data }: AccountCopy,
-	skipped: Set<string>,
+	skipped: SkippedSettings,
 ): Promise<Interruption | undefined> {
 	const state = loadState();
 	if (!state || !(await isSignedIn(state))) return "other-account";
@@ -150,7 +157,7 @@ async function isSignedIn({ userId }: SyncState): Promise<boolean> {
 /** Like `receive`, but asks first when both sides changed. */
 async function accept(
 	copy: AccountCopy,
-	skipped: Set<string>,
+	skipped: SkippedSettings,
 	choose: Choose,
 ): Promise<Interruption | undefined> {
 	const state = loadState();
@@ -164,7 +171,7 @@ async function send(
 	state: SyncState,
 	local: SettingsDocument,
 	changes: DocumentChanges,
-	skipped: Set<string>,
+	skipped: SkippedSettings,
 ): Promise<AccountCopy | undefined> {
 	saveState({ ...state, sent: local });
 	try {
@@ -177,7 +184,7 @@ async function send(
 		if (status === 409) return body as AccountCopy;
 		const name = getRefusedSetting(error);
 		if (!name || skipped.has(name)) throw error;
-		skipped.add(name);
+		skipped.set(name, changes.settings.set[name]);
 	}
 }
 
@@ -208,7 +215,7 @@ async function confirmSent(
  */
 async function settleConflict(
 	{ data }: AccountCopy,
-	skipped: Set<string>,
+	skipped: SkippedSettings,
 	choose: Choose,
 ): Promise<boolean> {
 	const state = loadState();

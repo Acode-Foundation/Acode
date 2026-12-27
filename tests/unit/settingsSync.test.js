@@ -531,11 +531,7 @@ it("syncs the rest when one setting is too large", async () => {
 	const phone = await createDevice({
 		settings: { tabSize: 8, [PLUGIN]: { cache: "large" } },
 	});
-	server.refuse = (method, body) =>
-		body?.changes.settings.set[PLUGIN] && {
-			status: 413,
-			body: { error: "Too large", key: `settings.${PLUGIN}` },
-		};
+	refuseLargeCache();
 	await phone.enable();
 
 	expect(server.data.settings.tabSize).toBe(8);
@@ -543,6 +539,41 @@ it("syncs the rest when one setting is too large", async () => {
 		state: "synced",
 		skipped: [PLUGIN],
 	});
+});
+
+it.each([
+	["smaller", { cache: "small" }],
+	["removed", undefined],
+])("syncs a setting that was too large once it is %s", async (_name, value) => {
+	const phone = await createDevice({
+		settings: { tabSize: 8, [PLUGIN]: { cache: "large" } },
+	});
+	refuseLargeCache();
+	await phone.enable();
+	if (value) phone.settings.value[PLUGIN] = value;
+	else delete phone.settings.value[PLUGIN];
+	await phone.change({});
+
+	expect(server.data.settings[PLUGIN]).toEqual(value);
+	expect(phone.sync.status).toMatchObject({ state: "synced", skipped: [] });
+});
+
+it("sends a setting that is too large again only when it changes", async () => {
+	const phone = await createDevice({
+		settings: { tabSize: 8, [PLUGIN]: { cache: "large" } },
+	});
+	refuseLargeCache();
+	await phone.enable();
+	server.requests.length = 0;
+	await phone.change({ tabSize: 3 });
+
+	expect(server.requests).toEqual(["PATCH"]);
+	phone.settings.value[PLUGIN] = { cache: "large", level: 3 };
+	await phone.change({ tabSize: 4 });
+
+	expect(server.requests).toEqual(["PATCH", "PATCH", "PATCH"]);
+	expect(server.data.settings.tabSize).toBe(4);
+	expect(phone.sync.status.skipped).toEqual([PLUGIN]);
 });
 
 it("turns off when the account's copy is deleted, without uploading it again", async () => {
@@ -668,6 +699,14 @@ it("sends several changes together, and none when nothing changed", async () => 
 	await vi.advanceTimersByTimeAsync(600_000);
 	expect(server.requests).toEqual(["PATCH"]);
 });
+
+function refuseLargeCache() {
+	server.refuse = (_method, body) =>
+		body?.changes.settings.set[PLUGIN]?.cache === "large" && {
+			status: 413,
+			body: { error: "Too large", key: `settings.${PLUGIN}` },
+		};
+}
 
 async function createSyncedDevices(settings, keyBindings) {
 	const phone = await createDevice({ settings, keyBindings });

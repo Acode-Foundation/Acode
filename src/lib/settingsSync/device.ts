@@ -12,14 +12,16 @@ import { withoutSecrets, withSecrets } from "./secrets";
 /** What is installed on this device, and the consent that was given on it. */
 const DEVICE_SETTINGS = ["appIcon", "pluginsDisabled", "countDiscoverViews"];
 
+/** Settings the account has no room for, with the values it refused. */
+export type SkippedSettings = Map<string, unknown>;
+
 /**
  * Reads what this device has to sync. Values that aren't synced from here are
  * taken from `base`, so that they count as unchanged.
- * @param skipped Settings the account has no room for
  */
 export async function readDevice(
 	base: SettingsDocument,
-	skipped: Set<string>,
+	skipped: SkippedSettings,
 ): Promise<SettingsDocument> {
 	const keyBindings = (await readKeyBindings()) ?? base.keyBindings;
 	return { settings: readSettings(base.settings, skipped), keyBindings };
@@ -32,7 +34,7 @@ export async function readDevice(
 export async function applyToDevice(
 	local: SettingsDocument,
 	target: SettingsDocument,
-	skipped: Set<string>,
+	skipped: SkippedSettings,
 ): Promise<SettingsDocument> {
 	const saving = applySettings(local.settings, target.settings, skipped);
 	// Read before waiting, so that a change made in the meantime isn't missed.
@@ -41,6 +43,13 @@ export async function applyToDevice(
 	if (!isEmpty(getChanges(local.keyBindings, target.keyBindings)))
 		await writeKeyBindings(target.keyBindings);
 	return { settings, keyBindings: target.keyBindings };
+}
+
+/** Lets settings sync again whose value isn't the refused one anymore. */
+export function releaseChanged(skipped: SkippedSettings): void {
+	const settings = readUploadable();
+	for (const [name, refused] of skipped)
+		if (!areEqual(settings[name], refused)) skipped.delete(name);
 }
 
 /** Whether the user would lose own choices by taking the account's settings. */
@@ -79,16 +88,17 @@ export function withNewDefaults(
 	};
 }
 
-function readSettings(base: Values, skipped: Set<string>): Values {
-	const settings = withoutSecrets(
-		JSON.parse(JSON.stringify(appSettings.value)),
-	);
+function readSettings(base: Values, skipped: SkippedSettings): Values {
 	const held = getHeldSettings(skipped, appSettings.value.appTheme);
-	return hold(settings, base, held);
+	return hold(readUploadable(), base, held);
 }
 
-function getHeldSettings(skipped: Set<string>, appTheme: string): string[] {
-	const held = [...DEVICE_SETTINGS, ...skipped];
+function readUploadable(): Values {
+	return withoutSecrets(JSON.parse(JSON.stringify(appSettings.value)));
+}
+
+function getHeldSettings(skipped: SkippedSettings, appTheme: string): string[] {
+	const held = [...DEVICE_SETTINGS, ...skipped.keys()];
 	// The System theme picks the editor theme by this device's dark mode.
 	if (appTheme === "system") held.push("editorTheme");
 	return held;
@@ -106,7 +116,7 @@ function hold(values: Values, base: Values, keys: string[]): Values {
 async function applySettings(
 	local: Values,
 	target: Values,
-	skipped: Set<string>,
+	skipped: SkippedSettings,
 ): Promise<void> {
 	const { appTheme, editorTheme } = appSettings.value;
 	const nextAppTheme = isAvailable("appTheme", target.appTheme)
