@@ -295,6 +295,8 @@ export default function mainSettings() {
 				const confirmation = await confirm(
 					strings.warning,
 					strings["restore default settings"],
+					false,
+					{ danger: true },
 				);
 				if (confirmation) {
 					await appSettings.reset();

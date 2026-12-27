@@ -1437,6 +1437,8 @@ export default class EditorFile {
 			const confirmation = await confirm(
 				strings.warning,
 				strings["unsaved file"],
+				false,
+				{ confirmText: strings.close, danger: true },
 			);
 			if (!confirmation) return false;
 		}

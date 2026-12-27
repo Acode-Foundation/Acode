@@ -1024,6 +1024,8 @@ async function showReviews({ pluginId, author, stats, onStatsChange }) {
 			{
 				direction: getLocaleDirection(locale),
 				aboveOverlay: true,
+				confirmText: strings.delete,
+				danger: true,
 			},
 		);
 		if (!approved || state.closed) return;

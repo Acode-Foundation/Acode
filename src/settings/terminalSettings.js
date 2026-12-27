@@ -319,6 +319,8 @@ export default function terminalSettings() {
 				const confirmation = await confirm(
 					strings.confirm,
 					strings["settings-info-terminal-uninstall"],
+					false,
+					{ danger: true },
 				);
 				if (confirmation) {
 					loader.showTitleLoader();

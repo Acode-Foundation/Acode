@@ -426,6 +426,7 @@ backupRestore.restore = async function (url) {
 			strings.restore.capitalize(),
 			confirmParts.join(""),
 			true,
+			{ danger: true },
 		);
 
 		if (!shouldContinue) {

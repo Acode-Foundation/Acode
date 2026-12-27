@@ -399,6 +399,24 @@
       &:last-child {
         font-weight: 600;
       }
+
+      &.danger {
+        color: var(--danger-color);
+        // Many themes pick a danger color meant for fills, too dim to read as text.
+        color: color-mix(
+          in srgb,
+          var(--danger-color) 75%,
+          var(--popup-text-color)
+        );
+
+        &:active {
+          background-color: color-mix(
+            in srgb,
+            var(--danger-color) 15%,
+            transparent
+          );
+        }
+      }
     }
   }
 }

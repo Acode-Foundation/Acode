@@ -173,7 +173,11 @@ export default function patternSuggestions(
 
 	async function clearHistory() {
 		hide();
-		if (await confirm(strings.warning, strings["restore warning"])) {
+		if (
+			await confirm(strings.warning, strings["restore warning"], false, {
+				danger: true,
+			})
+		) {
 			history.clear();
 		}
 	}
