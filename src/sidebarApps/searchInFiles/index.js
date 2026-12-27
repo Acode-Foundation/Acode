@@ -123,7 +123,9 @@ const store = {
 const searchPatterns = new PatternHistory("search-in-files-search-patterns");
 const replacePatterns = new PatternHistory("search-in-files-replace-patterns");
 
-const debounceSearch = helpers.debounce(searchAll, 500);
+const debounceSearch = helpers.debounce((version) => {
+	if (version === searchVersion) searchAll();
+}, 500);
 
 let showReplace = false;
 let showExtras = !!(store.exclude || store.include);
@@ -341,9 +343,11 @@ export default [
 			</>
 		);
 		const removePatternSuggestions = setupPatternSuggestions();
+		const removeSearchOnEnter = setupSearchOnEnter();
 		return () => {
 			Sidebar.off("show", restoreResultScroll);
 			removePatternSuggestions();
+			removeSearchOnEnter();
 		};
 	},
 	false, // show as first item
@@ -381,6 +385,31 @@ function setupPatternSuggestions() {
 		replaceSuggestions.hide();
 		rememberSearchPattern();
 	}
+}
+
+// Listens after the suggestions, which use Enter to pick the active one.
+function setupSearchOnEnter() {
+	for (const { el } of [$search, $include, $exclude]) {
+		el.addEventListener("keydown", onSearchKeydown);
+	}
+	updateEnterKey();
+	settings.on("update:searchInFilesOnType", updateEnterKey);
+	return () => settings.off("update:searchInFilesOnType", updateEnterKey);
+
+	function updateEnterKey() {
+		const { searchInFilesOnType } = settings.value;
+		$search.el.enterKeyHint = searchInFilesOnType ? "" : "search";
+	}
+}
+
+function onSearchKeydown(event) {
+	const { key, shiftKey, isComposing, defaultPrevented, target } = event;
+	if (settings.value.searchInFilesOnType || defaultPrevented) return;
+	if (key !== "Enter" || shiftKey || isComposing) return;
+	event.preventDefault();
+	onInput(event);
+	// Puts the keyboard away so the results are visible.
+	target.blur();
 }
 
 function releaseSearchPattern() {
@@ -700,8 +729,9 @@ async function finishReplaceTask(version = searchVersion) {
 }
 
 /**
- * On input event handler
- * @param {InputEvent} e
+ * Clears the results and searches again. Typed text waits for Enter when
+ * searching while typing is off.
+ * @param {Event} [e]
  */
 
 function onInput(e) {
@@ -756,13 +786,17 @@ function onInput(e) {
 	searchResult.setValue("");
 	removeEvents();
 	// Keep the result summary hidden until there is something to search for
-	$resultHeader.classList.toggle("idle", !$search.value);
-	if (!$search.value) {
+	const waitsForEnter =
+		e?.type === "input" && !settings.value.searchInFilesOnType;
+	const isIdle = !$search.value || waitsForEnter;
+	$resultHeader.classList.toggle("idle", isIdle);
+	if (isIdle) {
 		searchResult.removeGhostText();
 		return;
 	}
 	searchResult.setGhostText(strings["searching..."], { row: 0, column: 0 });
-	debounceSearch();
+	if (e?.type === "keydown") searchAll();
+	else debounceSearch(searchVersion);
 }
 
 async function searchAll() {
