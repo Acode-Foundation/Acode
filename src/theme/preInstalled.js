@@ -552,6 +552,7 @@ custom.autoDarkened = true;
 
 export default [
 	system,
+	custom,
 	createBuiltInTheme("Legacy", "dark", "free"),
 	dark,
 	light,
@@ -574,5 +575,4 @@ export default [
 	mint,
 	sandstone,
 	blossom,
-	custom,
 ];
