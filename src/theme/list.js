@@ -173,15 +173,15 @@ function render(theme) {
  */
 export function update(theme) {
 	if (!(theme instanceof ThemeBuilder)) return;
-	const oldTheme = get(theme.id);
+	// Settings load before init() adds the built-in themes.
+	const oldTheme = get(theme.id) ?? themes.find(({ id }) => id === theme.id);
 	if (!oldTheme) {
 		add(theme);
 		return;
 	}
-	const json = theme.toJSON();
-	Object.keys(json).forEach((key) => {
-		oldTheme[key] = json[key];
-	});
+	// Saved colors must not decide whether a theme needs Pro.
+	const { version, ...values } = theme.toJSON();
+	Object.assign(oldTheme, values);
 }
 
 function syncSystemTheme(event, applyTheme = true) {

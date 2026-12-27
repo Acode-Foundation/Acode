@@ -17,11 +17,15 @@ export const PRO_CHECK_TIMEOUT_MS = 5000;
  * has already moved on with the current status.
  * @param {boolean} isFreePackage
  * @param {{log(level: string, message: unknown): void}} logger
+ * @returns {Promise<boolean>} Whether the answer is final: false when the store
+ * failed or was too slow, so a missing purchase proves nothing
  */
 export default async function verifyProPurchase(isFreePackage, logger) {
 	const initialHasPro = config.HAS_PRO;
 	let timedOut = false;
+	let isFinal = typeof iap === "undefined";
 	const check = findProPurchase(logger).then((isPro) => {
+		if (isPro !== null) isFinal = true;
 		if (isPro) {
 			// Ads or the Pro page may be showing if the check was slow.
 			enablePro();
@@ -55,6 +59,7 @@ export default async function verifyProPurchase(isFreePackage, logger) {
 		};
 		check.then(() => settle(), settle);
 	});
+	return isFinal;
 }
 
 /**
