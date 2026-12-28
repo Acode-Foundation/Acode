@@ -15,16 +15,14 @@ export default function purchaseListener(onpurchase, onerror, productId) {
 				if (!purchase.isAcknowledged) {
 					iap.acknowledgePurchase(
 						purchase.purchaseToken,
-						() => {
-							onpurchase();
-						},
+						() => complete(purchase),
 						(error) => {
 							if (typeof onerror === "function") onerror(error);
 						},
 					);
 					return;
 				}
-				onpurchase();
+				complete(purchase);
 				return;
 			}
 
@@ -38,7 +36,7 @@ export default function purchaseListener(onpurchase, onerror, productId) {
 		},
 		(error) => {
 			if (error === iap.ITEM_ALREADY_OWNED) {
-				onpurchase();
+				complete();
 				return;
 			}
 
@@ -48,4 +46,13 @@ export default function purchaseListener(onpurchase, onerror, productId) {
 			if (typeof onerror === "function") onerror(message);
 		},
 	];
+
+	async function complete(purchase) {
+		try {
+			await onpurchase(purchase);
+		} catch (error) {
+			window.log("error", error);
+			onerror?.(error);
+		}
+	}
 }
