@@ -19,12 +19,8 @@ class Color {
 	 * @param {string} color
 	 */
 	constructor(color) {
-		const { canvas } = ctx;
-		ctx.clearRect(0, 0, canvas.width, canvas.height);
 		ctx.fillStyle = color;
-		ctx.fillRect(0, 0, 1, 1);
-		const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
-		this.rgb = new Rgb(r, g, b, a / 255);
+		this.rgb = parseFill(ctx.fillStyle) ?? readPaintedFill();
 	}
 
 	darken(ratio) {
@@ -86,4 +82,33 @@ class Color {
 	get hsl() {
 		return Hsl.fromRgb(this.rgb);
 	}
+}
+
+/**
+ * Canvases report sRGB fills as `#rrggbb` or `rgba(r, g, b, a)`. Reading that
+ * text keeps colors working when the device fails to read pixels back.
+ * @param {string} fill
+ * @returns {Rgb | null} null for fills in other color spaces
+ */
+function parseFill(fill) {
+	const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(fill);
+	if (hex) {
+		const [r, g, b] = hex
+			.slice(1)
+			.map((channel) => Number.parseInt(channel, 16));
+		return new Rgb(r, g, b);
+	}
+	const rgba = /^rgba\((\d+), (\d+), (\d+), ([\d.e-]+)\)$/.exec(fill);
+	if (!rgba) return null;
+	const [r, g, b, a] = rgba.slice(1).map(Number);
+	// Android reads #RRGGBBAA as #AARRGGBB, so only #00000000 stays transparent
+	return a === 0 ? new Rgb(0, 0, 0, 0) : new Rgb(r, g, b, a);
+}
+
+function readPaintedFill() {
+	const { canvas } = ctx;
+	ctx.clearRect(0, 0, canvas.width, canvas.height);
+	ctx.fillRect(0, 0, 1, 1);
+	const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+	return new Rgb(r, g, b, a / 255);
 }
