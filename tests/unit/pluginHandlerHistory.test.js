@@ -57,6 +57,12 @@ function setup(plugins, pluginsDisabled = {}) {
 			strings,
 			PLUGIN_DIR: "plugins",
 			window: { log: () => {} },
+			URL,
+			document: {
+				getElementById: (id) => ({
+					src: getScriptUrl(id.replace("-mainScript", "")),
+				}),
+			},
 		},
 	);
 	return {
@@ -65,12 +71,25 @@ function setup(plugins, pluginsDisabled = {}) {
 		loadPluginWithTimeout: module.loadPluginWithTimeout,
 		isHandlerReady: module.isHandlerReady,
 		onHandlersReady: module.onHandlersReady,
-		registerHandler: (id) => fileTypeHandler.onRegister(id),
+		registerHandler: (id, pluginId = id) =>
+			runPluginScript(pluginId, () => fileTypeHandler.onRegister(id)),
 		settings,
 		toast,
 		markHandledExtensionsKnown,
 		loadTerminalManager,
 	};
+}
+
+/** Calls back from a script whose URL appears in the call stack, like a plugin's. */
+function runPluginScript(pluginId, callback) {
+	new Function(
+		"callback",
+		`callback();\n//# sourceURL=${getScriptUrl(pluginId)}`,
+	)(callback);
+}
+
+function getScriptUrl(pluginId) {
+	return `https://localhost/plugins/${pluginId}/main.js`;
 }
 
 it("records handler history once every plugin has loaded", async () => {
@@ -138,7 +157,7 @@ it("announces a handler that a loaded plugin registers late", async () => {
 	void f.loadPluginWithTimeout("stuck");
 	const loading = f.loadPluginWithTimeout("docs");
 	f.registerHandler("docs");
-	f.registerHandler("other-id");
+	f.registerHandler("other-id", "docs");
 	expect(listener).toHaveBeenCalledOnce();
 	await vi.advanceTimersByTimeAsync(100);
 	await loading;
@@ -188,7 +207,7 @@ it.each([
 ])("treats a handler with %s as ready only once its own plugin has loaded", async (description, handlerId) => {
 	const f = setup({ docs: 300, other: 100 });
 	const loadingDocs = f.loadPluginWithTimeout("docs");
-	f.registerHandler(handlerId);
+	f.registerHandler(handlerId, "docs");
 	const loadingOther = f.loadPluginWithTimeout("other");
 	await vi.advanceTimersByTimeAsync(100);
 	await loadingOther;
@@ -202,10 +221,29 @@ it("never treats the handler of a plugin that failed to load as ready", async ()
 	const f = setup({ broken: "broken", other: 100 });
 	vi.spyOn(console, "error").mockImplementation(() => {});
 	const loading = f.loadPluginWithTimeout("broken");
-	f.registerHandler("viewer.pdf");
+	f.registerHandler("viewer.pdf", "broken");
 	await expect(loading).rejects.toThrow("Broken plugin");
 	const loadingOther = f.loadPluginWithTimeout("other");
 	await vi.advanceTimersByTimeAsync(100);
 	await loadingOther;
 	expect(f.isHandlerReady("viewer.pdf")).toBe(false);
+});
+
+it.each([
+	["fails", "broken"],
+	["never finishes", null],
+])("announces a loaded plugin's handler while another plugin loads and %s", async (description, otherLoad) => {
+	const f = setup({ docs: 100, other: otherLoad });
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const loadingDocs = f.loadPluginWithTimeout("docs");
+	await vi.advanceTimersByTimeAsync(100);
+	await loadingDocs;
+	const listener = vi.fn();
+	f.onHandlersReady(listener);
+	const loadingOther = f.loadPluginWithTimeout("other").catch(() => {});
+	f.registerHandler("viewer.pdf", "docs");
+	expect(listener).toHaveBeenCalledOnce();
+	await vi.advanceTimersByTimeAsync(15000);
+	await loadingOther;
+	expect(f.isHandlerReady("viewer.pdf")).toBe(true);
 });

@@ -42,11 +42,11 @@ let pluginDisabledUpdateQueue = Promise.resolve();
 const handlerListeners = new Set();
 const loadingPlugins = new Set();
 /**
- * By handler id, the plugins that were loading when it was registered. One of
- * them owns it, as a plugin may register a handler before it is ready to use it.
- * @type {Map<string, string[]>}
+ * The plugin that registered each handler, by handler id. A plugin may register
+ * a handler before it is ready to use it.
+ * @type {Map<string, string | undefined>}
  */
-const possibleHandlerOwners = new Map();
+const handlerOwners = new Map();
 let initialPluginLoadComplete = false;
 const initialPluginLoadWaiters = [];
 /** Plugins still loading in the background after PLUGIN_LOAD_TIMEOUT. */
@@ -54,7 +54,7 @@ const SLOW_PLUGIN_LOADS = new Set();
 let handlerHistoryPending = false;
 
 fileTypeHandler.onRegister = (handlerId) => {
-	possibleHandlerOwners.set(handlerId, findPossibleOwners(handlerId));
+	handlerOwners.set(handlerId, findHandlerOwner(handlerId));
 	if (isHandlerReady(handlerId)) notifyHandlerListeners();
 };
 
@@ -223,8 +223,8 @@ export function onHandlersReady(listener) {
  * @param {string} handlerId
  */
 export function isHandlerReady(handlerId) {
-	const owners = possibleHandlerOwners.get(handlerId) ?? [];
-	return !owners.length || owners.some((id) => LOADED_PLUGINS.has(id));
+	const owner = handlerOwners.get(handlerId);
+	return !owner || LOADED_PLUGINS.has(owner);
 }
 
 /**
@@ -257,11 +257,20 @@ async function markPluginLoaded(pluginId, justInstalled = false) {
 	}
 }
 
-/** Handler ids usually match the plugin id, but do not have to. */
-function findPossibleOwners(handlerId) {
-	if (LOADED_PLUGINS.has(handlerId)) return [];
-	if (loadingPlugins.has(handlerId)) return [handlerId];
-	return [...loadingPlugins];
+/**
+ * Handler ids do not have to match the plugin id, and plugins share one API, so
+ * the call stack is what tells which plugin's script registers the handler.
+ * @param {string} handlerId
+ * @returns {string | undefined}
+ */
+function findHandlerOwner(handlerId) {
+	const pluginIds = [...loadingPlugins, ...LOADED_PLUGINS];
+	if (pluginIds.includes(handlerId)) return handlerId;
+	const { stack } = new Error();
+	return pluginIds.find((id) => {
+		const $script = document.getElementById(`${id}-mainScript`);
+		return $script && stack.includes(new URL(".", $script.src).href);
+	});
 }
 
 function notifyHandlerListeners() {
