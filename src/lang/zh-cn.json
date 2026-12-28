@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "当 ftp/sftp 连接失败时重试",
 	"more": "更多",
 	"thank you :)": "感谢你的支持 :)",
-	"purchase pending": "待购买",
+	"purchase pending": "付款处理中",
 	"cancelled": "已关闭",
 	"local": "本地",
 	"remote": "远程",
@@ -1034,5 +1034,10 @@
 	"theme-editor:dangerTextColor": "Text on danger",
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
-	"theme-editor:boxShadowColor": "Shadows"
+	"theme-editor:boxShadowColor": "Shadows",
+	"purchase pending info": "您的付款仍在处理中，可能需要几分钟或更长时间。您无需再次付款：付款完成后，即可使用所购内容。",
+	"payment failed": "付款失败",
+	"payment failed info": "{name} 的付款未成功。您可以随时重新购买。",
+	"purchase ended": "购买已失效",
+	"purchase ended info": "{name} 已不在您的 Google Play 购买记录中（例如因为已退款），因此将被停用。如果您使用多个 Google 账户，请切换到购买时使用的账户。"
 }

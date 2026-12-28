@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "Ulangi FTP/SFTP saat gagal",
 	"more": "Lebih banyak",
 	"thank you :)": "Terima kasih :)",
-	"purchase pending": "Pembelian Tertunda",
+	"purchase pending": "Pembelian tertunda",
 	"cancelled": "Dibatalkan",
 	"local": "Lokal",
 	"remote": "Jarak Jauh",
@@ -1034,5 +1034,10 @@
 	"theme-editor:dangerTextColor": "Text on danger",
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
-	"theme-editor:boxShadowColor": "Shadows"
+	"theme-editor:boxShadowColor": "Shadows",
+	"purchase pending info": "Pembayaran Anda masih diproses. Ini bisa memakan waktu beberapa menit atau lebih. Anda tidak perlu membayar lagi: pembelian Anda akan tersedia segera setelah pembayaran selesai.",
+	"payment failed": "Pembayaran gagal",
+	"payment failed info": "Pembayaran Anda untuk {name} tidak berhasil. Anda dapat membelinya lagi kapan saja.",
+	"purchase ended": "Pembelian tidak aktif lagi",
+	"purchase ended info": "{name} tidak lagi tercantum dalam pembelian Anda di Google Play, misalnya karena dananya telah dikembalikan, sehingga akan dinonaktifkan. Jika Anda menggunakan beberapa akun Google, beralihlah ke akun yang Anda gunakan saat membelinya."
 }

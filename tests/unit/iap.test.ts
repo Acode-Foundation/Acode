@@ -224,3 +224,22 @@ test("a new purchase reconnects a released listener and discards its stale owner
 	expect(stale).not.toHaveBeenCalled();
 	expect(legacy).toHaveBeenCalledWith(1);
 });
+
+test("only the App Store has purchases acknowledged by the app, because the server does it on Google Play", () => {
+	const success = vi.fn();
+	const failure = vi.fn();
+	iap.acknowledgePurchase("token", success, failure);
+	expect(exec).toHaveBeenCalledExactlyOnceWith(
+		success,
+		failure,
+		"Iap",
+		"acknowledgePurchase",
+		["token"],
+	);
+	expect(success).not.toHaveBeenCalled();
+	vi.stubGlobal("Bridge", { platformId: "android", exec });
+	iap.acknowledgePurchase("token", success, failure);
+	expect(success).toHaveBeenCalledOnce();
+	expect(exec).toHaveBeenCalledOnce();
+	expect(failure).not.toHaveBeenCalled();
+});

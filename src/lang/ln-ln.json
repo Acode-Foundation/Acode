@@ -851,7 +851,7 @@
 	"rewarded ad incomplete": "Finish watching the ad to earn the reward.",
 	"unable to delete file": "unable to delete file",
 	"optional": "optional",
-	"purchase pending": "purchase pending",
+	"purchase pending": "Kofuta ezali kosalema",
 	"cancelled": "cancelled",
 	"plugin-review:dialog-label": "Plugin reviews",
 	"plugin-review:account-check-failed": "Unable to check your account. Try again.",
@@ -1034,5 +1034,10 @@
 	"theme-editor:dangerTextColor": "Text on danger",
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
-	"theme-editor:boxShadowColor": "Shadows"
+	"theme-editor:boxShadowColor": "Shadows",
+	"purchase pending info": "Kofuta na yo ezali naino kosalema. Ekoki kozwa mwa miniti to koleka. Esengeli te kofuta lisusu: bosombi na yo ekozala na ntango kofuta ekosila.",
+	"payment failed": "Kofuta elongi te",
+	"payment failed info": "Kofuta na yo mpo na {name} elongi te. Okoki kosomba yango lisusu ntango nyonso olingi.",
+	"purchase ended": "Bosombi ezali lisusu kosala te",
+	"purchase ended info": "{name} ezali lisusu te kati na biloko osombi na Google Play, ndakisa mpo mbongo ezongisamaki, yango wana ekokangama. Soki osalelaka ba compte Google ebele, kende na oyo osombelaki yango."
 }

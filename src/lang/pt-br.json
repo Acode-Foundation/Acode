@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "Tentar FTP/SFTP novamente quando falhar",
 	"more": "Mais",
 	"thank you :)": "Obrigado :)",
-	"purchase pending": "compra pendente",
+	"purchase pending": "Compra pendente",
 	"cancelled": "cancelado",
 	"local": "Local",
 	"remote": "Remoto",
@@ -1034,5 +1034,10 @@
 	"theme-editor:dangerTextColor": "Text on danger",
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
-	"theme-editor:boxShadowColor": "Shadows"
+	"theme-editor:boxShadowColor": "Shadows",
+	"purchase pending info": "Seu pagamento ainda está sendo processado. Isso pode levar alguns minutos ou mais. Você não precisa pagar de novo: sua compra estará disponível assim que o pagamento for concluído.",
+	"payment failed": "Falha no pagamento",
+	"payment failed info": "O pagamento de {name} não foi concluído. Você pode comprar novamente quando quiser.",
+	"purchase ended": "A compra não está mais ativa",
+	"purchase ended info": "{name} não aparece mais entre suas compras no Google Play, por exemplo, devido a um reembolso, e por isso será desativado. Se você usa várias contas do Google, mude para a que usou na compra."
 }

@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "Retry ftp/sftp when fail",
 	"more": "More",
 	"thank you :)": "Thank you :)",
-	"purchase pending": "purchase pending",
+	"purchase pending": "خرید در انتظار پرداخت",
 	"cancelled": "cancelled",
 	"local": "Local",
 	"remote": "Remote",
@@ -1034,5 +1034,10 @@
 	"theme-editor:dangerTextColor": "Text on danger",
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
-	"theme-editor:boxShadowColor": "Shadows"
+	"theme-editor:boxShadowColor": "Shadows",
+	"purchase pending info": "پرداخت شما هنوز در حال پردازش است. این کار ممکن است چند دقیقه یا بیشتر طول بکشد. نیازی به پرداخت دوباره نیست: خرید شما به محض تکمیل پرداخت در دسترس خواهد بود.",
+	"payment failed": "پرداخت ناموفق بود",
+	"payment failed info": "پرداخت شما برای {name} انجام نشد. هر زمان که بخواهید می‌توانید دوباره آن را بخرید.",
+	"purchase ended": "خرید دیگر فعال نیست",
+	"purchase ended info": "{name} دیگر در فهرست خریدهای شما در Google Play نیست، مثلاً به دلیل بازپرداخت وجه، بنابراین غیرفعال خواهد شد. اگر از چند حساب Google استفاده می‌کنید، به حسابی بروید که با آن خرید کرده‌اید."
 }

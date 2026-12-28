@@ -12,7 +12,9 @@ import customTab from "lib/customTab";
 import installPlugin from "lib/installPlugin";
 import InstallState from "lib/installState";
 import platform from "lib/platform";
+import { onPurchaseChange, watchPurchase } from "lib/purchaseWatch";
 import settings from "lib/settings";
+import showPurchaseError from "lib/showPurchaseError";
 import { isInterstitialReady, loadInterstitial } from "lib/startAd";
 import markdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
@@ -50,6 +52,7 @@ export default async function PluginInclude(
 	let plugin = {};
 	let currentVersion = "";
 	let purchased = false;
+	let pending = false;
 	let cancelled = false;
 	let update = false;
 	let isPaid = false;
@@ -79,6 +82,13 @@ export default async function PluginInclude(
 			} catch {}
 		});
 	};
+
+	cleanups.push(
+		onPurchaseChange(({ productId }) => {
+			if (productId !== product?.productId) return;
+			refreshPurchase().then(render, console.error);
+		}),
+	);
 
 	$lastPluginPage = $page;
 	app.append($page);
@@ -199,13 +209,20 @@ export default async function PluginInclude(
 								remotePlugin.sku,
 							]);
 							if (product) {
-								const purchase = await getPurchase(product.productId);
-								purchased = !!purchase;
+								const purchase = await refreshPurchase();
 								price = product.price;
-								purchaseToken = purchase?.purchaseToken;
+								if (purchase) {
+									watchPurchase({
+										productId: product.productId,
+										name: plugin.name,
+										pluginId: id,
+										purchaseToken: purchase.purchaseToken,
+										pending,
+									});
+								}
 							}
 						} catch (error) {
-							helpers.error(error);
+							showPurchaseError(error);
 						}
 					}
 				}
@@ -321,14 +338,19 @@ export default async function PluginInclude(
 				return;
 			}
 
-			iap.setPurchaseUpdatedListener(
-				...purchaseListener(onpurchase, onerror, product.productId),
+			const [onupdate, onfail, resume] = purchaseListener(
+				onpurchase,
+				onerror,
+				product.productId,
+				{ name: plugin.name, pluginId: id },
 			);
+			iap.setPurchaseUpdatedListener(onupdate, onfail);
 			$button.textContent = strings["loading..."];
-			await helpers.promisify(iap.purchase, product.productId);
+			if (await resume()) return;
+			await helpers.promisify(iap.purchase, product.productId).catch(onfail);
 
-			async function onpurchase(e) {
-				const purchase = await getPurchase(product.productId);
+			async function onpurchase(purchase) {
+				if (!purchase) throw new Error(strings["store purchase not found"]);
 				await fetch(Url.join(config.API_BASE, "plugin/order"), {
 					method: "POST",
 					headers: {
@@ -336,26 +358,34 @@ export default async function PluginInclude(
 					},
 					body: JSON.stringify({
 						id: plugin.id,
-						token: purchase?.purchaseToken,
+						token: purchase.purchaseToken,
 						package: BuildInfo.packageName,
 					}),
 				});
-				purchaseToken = purchase?.purchaseToken;
-				purchased = !!purchase;
+				purchaseToken = purchase.purchaseToken;
+				purchased = true;
 				$button.textContent = oldText;
+				setPending(false);
 				install();
 			}
 
-			async function onerror(error) {
-				helpers.error(error);
+			function onerror(error) {
+				showPurchaseError(error);
 				$button.textContent = oldText;
+				setPending(error === strings["purchase pending"]);
 			}
 		} catch (error) {
 			window.log("error", "Failed to buy:");
 			window.log("error", error);
-			helpers.error(error);
+			showPurchaseError(error);
 			$button.textContent = oldText;
 		}
+	}
+
+	function setPending(value) {
+		if (pending === value) return;
+		pending = value;
+		render();
 	}
 
 	async function refund(e) {
@@ -464,6 +494,7 @@ export default async function PluginInclude(
 						.render(plugin.changelogs)
 				: null,
 			purchased,
+			pending,
 			installed,
 			update,
 			isPaid,
@@ -607,6 +638,14 @@ export default async function PluginInclude(
 	async function getPurchase(sku) {
 		const purchases = await helpers.promisify(iap.getPurchases);
 		const purchase = purchases.find((p) => p.productIds.includes(sku));
+		return purchase;
+	}
+
+	async function refreshPurchase() {
+		const purchase = await getPurchase(product.productId);
+		pending = purchase?.purchaseState === iap.PURCHASE_STATE_PENDING;
+		purchased = !!purchase && !pending;
+		purchaseToken = purchased ? purchase.purchaseToken : undefined;
 		return purchase;
 	}
 }

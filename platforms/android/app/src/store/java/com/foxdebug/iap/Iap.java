@@ -3,8 +3,6 @@ package com.foxdebug.iap;
 import android.app.Activity;
 import android.content.Context;
 
-import com.android.billingclient.api.AcknowledgePurchaseParams;
-import com.android.billingclient.api.AcknowledgePurchaseResponseListener;
 import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.BillingClient.BillingResponseCode;
 import com.android.billingclient.api.BillingClientStateListener;
@@ -72,7 +70,6 @@ public class Iap extends Service {
       case "purchase":
       case "consume":
       case "getPurchases":
-      case "acknowledgePurchase":
         break;
       default:
         return false;
@@ -101,9 +98,6 @@ public class Iap extends Service {
                 break;
               case "getPurchases":
                 getPurchases(callbackContext);
-                break;
-              case "acknowledgePurchase":
-                acknowledgePurchase(arg1, callbackContext);
                 break;
             }
           }
@@ -396,35 +390,6 @@ public class Iap extends Service {
             }
           } catch (JSONException e) {
             callbackContext.error(e.getMessage());
-          }
-        }
-      }
-    );
-  }
-
-  private void acknowledgePurchase(
-    String purchaseToken,
-    Callback callbackContext
-  ) {
-    if (billingClient == null) {
-      billingClient = getBillingClient();
-      callbackContext.error("Billing client is not connected");
-      return;
-    }
-
-    AcknowledgePurchaseParams params = AcknowledgePurchaseParams.newBuilder()
-      .setPurchaseToken(purchaseToken)
-      .build();
-
-    billingClient.acknowledgePurchase(
-      params,
-      new AcknowledgePurchaseResponseListener() {
-        public void onAcknowledgePurchaseResponse(BillingResult billingResult) {
-          int responseCode = billingResult.getResponseCode();
-          if (responseCode == BillingResponseCode.OK) {
-            callbackContext.success();
-          } else {
-            callbackContext.error(responseCode);
           }
         }
       }

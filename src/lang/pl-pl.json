@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "Ponów ftp/sftp w przypadku niepowodzenia",
 	"more": "Więcej",
 	"thank you :)": "Dziękuję :)",
-	"purchase pending": "zakup w trakcie realizacji",
+	"purchase pending": "Zakup w trakcie realizacji",
 	"cancelled": "anulowany",
 	"local": "Lokalne",
 	"remote": "Zdalne",
@@ -1034,5 +1034,10 @@
 	"theme-editor:dangerTextColor": "Text on danger",
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
-	"theme-editor:boxShadowColor": "Shadows"
+	"theme-editor:boxShadowColor": "Shadows",
+	"purchase pending info": "Twoja płatność jest nadal przetwarzana. Może to potrwać kilka minut lub dłużej. Nie musisz płacić ponownie: zakup będzie dostępny, gdy tylko płatność zostanie zakończona.",
+	"payment failed": "Płatność nie powiodła się",
+	"payment failed info": "Płatność za {name} nie powiodła się. Możesz ponowić zakup w dowolnej chwili.",
+	"purchase ended": "Zakup nie jest już aktywny",
+	"purchase ended info": "{name} nie znajduje się już wśród Twoich zakupów w Google Play, na przykład z powodu zwrotu pieniędzy, dlatego nastąpi wyłączenie. Jeśli używasz kilku kont Google, przełącz się na to, z którego dokonano zakupu."
 }

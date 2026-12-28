@@ -657,6 +657,10 @@ class Acode {
 																onpurchase,
 																onerror,
 																product.productId,
+																{
+																	name: remotePlugin.name,
+																	pluginId: remotePlugin.id,
+																},
 															),
 														);
 														return helpers.promisify(
@@ -680,8 +684,9 @@ class Acode {
 											);
 										});
 
-									async function onpurchase(e) {
-										const purchase = await getPurchase(product.productId);
+									async function onpurchase(received) {
+										const purchase =
+											received ?? (await getPurchase(product.productId));
 										await fetch(Url.join(config.API_BASE, "plugin/order"), {
 											method: "POST",
 											headers: {

@@ -56,7 +56,6 @@ export default async function installPlugin(
 			"plugin/download/",
 			`${id}?device=${device.uuid}`,
 		);
-		if (purchaseToken) pluginUrl += `&token=${purchaseToken}`;
 		pluginUrl += `&package=${BuildInfo.packageName}`;
 		pluginUrl += `&version=${device.version}`;
 
@@ -80,6 +79,7 @@ export default async function installPlugin(
 				(loaded, total) => {
 					loaderDialog.setMessage(formatDownloadProgress(loaded, total));
 				},
+				purchaseToken ? { "X-Purchase-Token": purchaseToken } : undefined,
 			);
 		} else {
 			// Bridge http plugin for others
@@ -469,13 +469,16 @@ async function resolveDep(manifest) {
 		}
 
 		iap.setPurchaseUpdatedListener(
-			...purchaseListener(onpurchase, onerror, product.productId),
+			...purchaseListener(onpurchase, onerror, product.productId, {
+				name: manifest.name,
+				pluginId: manifest.id,
+			}),
 		);
 		loaderDialog.setMessage(strings["loading..."]);
 		await helpers.promisify(iap.purchase, product.productId);
 
-		async function onpurchase(e) {
-			const purchase = await getPurchase(product.productId);
+		async function onpurchase(received) {
+			const purchase = received ?? (await getPurchase(product.productId));
 			await fetch(Url.join(config.API_BASE, "plugin/order"), {
 				method: "POST",
 				headers: {

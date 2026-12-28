@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
 	user: {},
 	platform: { isIOS: false },
 }));
+vi.mock("lib/purchaseWatch", () => ({ watchPurchase: vi.fn() }));
 vi.mock("dialogs/alert", () => ({ default: vi.fn() }));
 vi.mock("dialogs/confirm", () => ({ default: vi.fn() }));
 vi.mock("dialogs/loader", () => ({
@@ -16,6 +17,8 @@ vi.mock("utils/helpers", () => ({
 	default: {
 		error: vi.fn(),
 		shouldAllowExternalPurchase: () => mocks.external,
+		promisify: (fn, ...args) =>
+			new Promise((resolve, reject) => fn(...args, resolve, reject)),
 	},
 }));
 vi.mock("lib/auth", () => ({
@@ -51,7 +54,6 @@ beforeEach(() => {
 	mocks.user = { acode_pro: false };
 	vi.stubGlobal("strings", {
 		"purchase pending": "Pending",
-		canceled: "Cancelled",
 		failed: "Failed",
 	});
 	vi.stubGlobal("BuildInfo", { debug: false });
@@ -69,6 +71,7 @@ beforeEach(() => {
 		setPurchaseUpdatedListener: (update, error) => {
 			store = { update, error };
 		},
+		getPurchases: (success) => success([]),
 		purchase: vi.fn(),
 		restorePurchases: (success) => success([owned]),
 	});
@@ -78,9 +81,11 @@ describe("store purchases", () => {
 	it("counts one view, one tap however often it is pressed, and the sale", async () => {
 		proEvents.recordView("ad");
 		const cancelled = requestProPurchase();
+		await storeOpened();
 		store.error(iap.USER_CANCELED);
 		await cancelled;
 		const bought = requestProPurchase();
+		await storeOpened();
 		store.update([owned]);
 		await bought;
 		enablePro();
@@ -107,6 +112,7 @@ describe("store purchases", () => {
 	it("counts a pending payment once a later launch confirms it", async () => {
 		proEvents.recordView("theme");
 		const pending = requestProPurchase();
+		await storeOpened();
 		store.update([{ ...owned, purchaseState: 2 }]);
 		await expect(pending).rejects.toBe("Pending");
 		expect(sent()).toEqual(["view theme", "tap theme"]);
@@ -118,6 +124,7 @@ describe("store purchases", () => {
 		proEvents.recordView("theme");
 		vi.setSystemTime(Date.now() + 6 * DAY);
 		const pending = requestProPurchase();
+		await storeOpened();
 		store.update([{ ...owned, purchaseState: 2 }]);
 		await expect(pending).rejects.toBe("Pending");
 		vi.setSystemTime(Date.now() + 2 * DAY);
@@ -128,6 +135,7 @@ describe("store purchases", () => {
 	it("does not count Pro that was already owned or restored", async () => {
 		proEvents.recordView("icon");
 		const request = requestProPurchase();
+		await storeOpened();
 		store.error(iap.ITEM_ALREADY_OWNED);
 		await request;
 		await restorePurchases();
@@ -192,4 +200,10 @@ function sent() {
 		const { event, source } = JSON.parse(body);
 		return `${event} ${source}`;
 	});
+}
+
+/** It opens after a look at the purchases that were already made. */
+async function storeOpened() {
+	await vi.waitFor(() => expect(iap.purchase).toHaveBeenCalledOnce());
+	iap.purchase.mockClear();
 }

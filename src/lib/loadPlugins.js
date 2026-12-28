@@ -247,7 +247,12 @@ function markPluginTimedOut(pluginId, pluginState) {
 	}, PLUGIN_DISABLE_TIMEOUT - PLUGIN_LOAD_TIMEOUT);
 }
 
-function updatePluginDisabled(pluginId, disabled) {
+/**
+ * Turns a plugin on or off from the next start on.
+ * @param {string} pluginId
+ * @param {boolean} disabled
+ */
+export function updatePluginDisabled(pluginId, disabled) {
 	const updatePromise = pluginDisabledUpdateQueue
 		.catch(() => {})
 		.then(async () => {
