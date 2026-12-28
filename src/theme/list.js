@@ -160,6 +160,9 @@ function render(theme) {
 	localStorage.__primary_color =
 		theme.id === "system" ? "" : theme.primaryColor;
 	document.body.setAttribute("theme-type", theme.type);
+	// Shows until the page repaints after growing, such as when the keyboard
+	// closes. The splash sets it inline, so the theme styles can't replace it.
+	document.documentElement.style.backgroundColor = theme.primaryColor;
 	renderStyles(theme);
 
 	const primaryColor = color(theme.primaryColor).hex.toString();

@@ -76,6 +76,18 @@ describe("app theme fallback", () => {
 		expect(localStorage.__primary_color).toBe("");
 	});
 
+	it("replaces the splash color behind the page when the theme changes", () => {
+		const { style } = document.documentElement;
+		style.backgroundColor = "#ffffff";
+		const { list } = open("system", { device: { isDark: false } });
+
+		list.apply("dark");
+		expect(style.backgroundColor).toBe(list.get("dark").primaryColor);
+
+		list.apply("light");
+		expect(style.backgroundColor).toBe(list.get("light").primaryColor);
+	});
+
 	it("uses Dark on devices that can't show themes", () => {
 		const { list, restoreTheme, settings, setUiTheme } = open("ocean", {
 			hasPro: true,
