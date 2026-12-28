@@ -127,12 +127,21 @@ export default class PluginInstall {
 
 	async #run(task) {
 		try {
-			await task();
+			// A download that can't be aborted must not keep a cancelled install open.
+			await Promise.race([task(), this.#whenCancelled()]);
 			this.#settle("installed");
 		} catch (error) {
 			this.#settle(error?.code === CANCELLED ? "cancelled" : "failed");
 			throw error;
 		}
+	}
+
+	#whenCancelled() {
+		return new Promise((resolve, reject) => {
+			this.signal.addEventListener("abort", () =>
+				reject(createCancelledError()),
+			);
+		});
 	}
 
 	#showProgress(done, total, label) {

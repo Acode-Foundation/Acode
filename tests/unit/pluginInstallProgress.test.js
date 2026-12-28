@@ -97,6 +97,29 @@ it("cancels a download without touching the installed version", async () => {
 	expect(fixture.loadPlugin).not.toHaveBeenCalled();
 });
 
+it("ends at once when cancelled, even if the download can't be aborted", async () => {
+	const fixture = await setup();
+	let finishDownload;
+	const { promise, resolve } = Promise.withResolvers();
+	fixture.read.mockImplementation((progress) => {
+		progress(1, 2);
+		resolve();
+		return new Promise((done) => {
+			finishDownload = done;
+		});
+	});
+	const finished = fixture.installPlugin("fixture");
+	await promise;
+	fixture.getActiveInstall("fixture").cancel();
+	await expect(finished).rejects.toMatchObject({ code: 0 });
+
+	finishDownload(new ArrayBuffer(8));
+	await new Promise((done) => setTimeout(done, 20));
+	expect(fixture.files.has("file:///plugins/fixture/plugin.json")).toBe(false);
+	expect(fixture.loadPlugin).not.toHaveBeenCalled();
+	expect(fixture.updates.at(-1)[0]).toBe("cancelled");
+});
+
 it("cannot be cancelled once files are being written", async () => {
 	const fixture = await setup();
 	const cancelWhileWriting = vi.fn((install) => install.cancel());
