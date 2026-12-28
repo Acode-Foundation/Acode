@@ -10,9 +10,6 @@ final class SplashTests: BridgeTestCase {
         SavedTheme.clear()
         let controller = WebViewController()
         controller.loadViewIfNeeded()
-        controller.webView.stopLoading()
-        // Keep the fixture alive until native service initialization finishes.
-        try await Task.sleep(for: .milliseconds(100))
         let launch = try XCTUnwrap(Bundle.main.infoDictionary?["UILaunchScreen"] as? [String: String])
         let color = try XCTUnwrap(UIColor(named: try XCTUnwrap(launch["UIColorName"])))
         for (style, hex) in [(UIUserInterfaceStyle.light, "#ffffff"), (.dark, "#20202c")] {
@@ -27,6 +24,9 @@ final class SplashTests: BridgeTestCase {
             controller.view.layoutIfNeeded()
             XCTAssertEqual(controller.themeType, type)
         }
+        // Keep the fixture alive until native service initialization finishes.
+        try await Task.sleep(for: .milliseconds(100))
+        controller.webView.stopLoading()
     }
 
     func testSystemThemeForgetsTheSavedColor() {
@@ -68,13 +68,13 @@ final class SplashTests: BridgeTestCase {
 
         let controller = WebViewController()
         controller.loadViewIfNeeded()
-        controller.webView.stopLoading()
-        try await Task.sleep(for: .milliseconds(100))
 
         let expected = try XCTUnwrap(UIColor(hexString: "#FFFBF5"))
         XCTAssertEqual(controller.view.backgroundColor, expected)
         XCTAssertEqual(controller.webView.backgroundColor, expected)
         XCTAssertEqual(controller.preferredStatusBarStyle, .darkContent)
+        try await Task.sleep(for: .milliseconds(100))
+        controller.webView.stopLoading()
     }
 
     func testSplashUpdatesBothSafeAreasBeforeEditorStartup() async throws {

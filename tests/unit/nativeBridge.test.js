@@ -771,6 +771,28 @@ describe("typed native API behavior", () => {
 		expect(toasts).toEqual(["hello"]);
 		expect(values.at(-1)).toBe("toast complete");
 	});
+
+	test("warns once per volume button when iOS cannot override it", async () => {
+		const { window, pending } = await createBridge("paid", false, "ios");
+		const warnings = [];
+		window.console.warn = (message) => warnings.push(message);
+		const listener = () => {};
+		const rejectLast = () =>
+			window.iOS.callback({
+				id: pending.at(-1).id,
+				error: "overrideButton is unavailable on iOS",
+			});
+		for (const name of ["volumeupbutton", "volumedownbutton", "backbutton"]) {
+			window.document.addEventListener(name, listener);
+			rejectLast();
+			window.document.removeEventListener(name, listener);
+			rejectLast();
+		}
+		expect(warnings).toEqual([
+			'"volumeupbutton" is not supported on ios.',
+			'"volumedownbutton" is not supported on ios.',
+		]);
+	});
 });
 
 describe("legacy plugin compatibility", () => {

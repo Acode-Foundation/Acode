@@ -84,7 +84,11 @@ External documents use Apple's document picker and security-scoped bookmarks;
 there is no unrestricted filesystem permission on iOS. Services unavailable on a
 platform must reject calls promptly instead of leaving promises pending.
 `App.overrideButton` and `App.clearHistory` reject on iOS through both
-`Bridge.exec` and the legacy `CoreAndroid` compatibility entry point. App bridge
+`Bridge.exec` and the legacy `CoreAndroid` compatibility entry point. Listening for
+`volumeupbutton` or `volumedownbutton` logs a warning, since App Review guideline
+2.5.9 rejects apps that alter the volume switches. Firebase Auth's Google frame
+script throws on `acode://`, so `WebFirebaseAuth` blocks it and Firebase starts
+without its popup and redirect sign-in. App bridge
 regressions cover those error callbacks alongside shared editor startup.
 
 ## Verified locally

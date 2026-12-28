@@ -110,7 +110,11 @@ final class WebViewController: UIViewController {
 
         fullscreen = WebFullscreen(controller: self)
         bridge.setup(webView: webView, viewController: self)
-        webView.load(URLRequest(url: URL(string: "acode://localhost/")!))
+        // Rules only cover requests made after they are added, so plugins must not start first.
+        Task {
+            await WebFirebaseAuth.install(on: contentController)
+            webView.load(URLRequest(url: URL(string: "acode://localhost/")!))
+        }
         observeKeyboard()
 
         NotificationCenter.default.addObserver(self, selector: #selector(appMovedToBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
