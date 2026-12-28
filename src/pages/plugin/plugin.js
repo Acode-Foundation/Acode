@@ -347,7 +347,8 @@ export default async function PluginInclude(
 			}
 
 			async function onerror(error) {
-				helpers.error(error);
+				// The purchase listener has already explained a pending payment.
+				if (error !== strings["purchase pending"]) helpers.error(error);
 				$button.textContent = oldText;
 			}
 		} catch (error) {

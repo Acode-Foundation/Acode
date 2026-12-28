@@ -1,6 +1,9 @@
+import alert from "dialogs/alert";
 import purchaseListener from "handlers/purchase";
+import helpers from "utils/helpers";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+vi.mock("dialogs/alert", () => ({ default: vi.fn() }));
 vi.mock("utils/helpers", () => ({ default: { error: vi.fn() } }));
 
 const purchase = {
@@ -14,7 +17,12 @@ let receive;
 let fail;
 
 beforeEach(() => {
-	vi.stubGlobal("strings", { failed: "failed", canceled: "canceled" });
+	vi.stubGlobal("strings", {
+		failed: "failed",
+		canceled: "canceled",
+		"purchase pending": "Purchase pending",
+		"purchase pending info": "Still being processed.",
+	});
 	vi.stubGlobal("window", { log: vi.fn() });
 	vi.stubGlobal("iap", {
 		PURCHASE_STATE_PURCHASED: 1,
@@ -52,4 +60,16 @@ test("reports a purchase that can't be completed", async () => {
 	await vi.waitFor(() => expect(onerror).toHaveBeenCalledWith(error));
 	fail(iap.ITEM_ALREADY_OWNED);
 	await vi.waitFor(() => expect(onerror).toHaveBeenCalledTimes(2));
+});
+
+test("asks to wait for a pending payment, and completes it once it clears", () => {
+	receive([{ ...purchase, purchaseState: 2 }]);
+	expect(alert).toHaveBeenCalledExactlyOnceWith(
+		"Purchase pending",
+		"Still being processed.",
+	);
+	expect(helpers.error).not.toHaveBeenCalled();
+	expect(onerror).toHaveBeenCalledExactlyOnceWith("Purchase pending");
+	receive([purchase]);
+	expect(onpurchase).toHaveBeenCalledOnce();
 });

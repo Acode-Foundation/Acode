@@ -1038,6 +1038,7 @@ declare type LangStrings = {
 	"theme-editor:borderColor": string;
 	"theme-editor:scrollbarColor": string;
 	"theme-editor:boxShadowColor": string;
+	"purchase pending info": string;
 };
 
 declare var strings: LangStrings;

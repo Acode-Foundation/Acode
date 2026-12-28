@@ -58,6 +58,7 @@ beforeEach(() => {
 		"loading...": "Loading...",
 		"no-product-info": "No product",
 		"purchase pending": "Pending",
+		"purchase pending info": "Please wait",
 		failed: "Failed",
 		success: "Success",
 		canceled: "Cancelled",
@@ -250,7 +251,9 @@ describe("shared Pro purchase flow", () => {
 		expect(mocks.loader.destroy).toHaveBeenCalledOnce();
 		expect(mocks.config.HAS_PRO).toBe(false);
 		expect(mocks.suppress).not.toHaveBeenCalled();
-		expect(mocks.alert).not.toHaveBeenCalled();
+		expect(mocks.alert.mock.calls).toEqual(
+			kind === "pending" ? [["Pending", "Please wait"]] : [],
+		);
 	});
 	it("shares an active billing request and grants Pro once after acknowledgement", async () => {
 		const first = removeAds();
@@ -289,7 +292,10 @@ describe("shared Pro purchase flow", () => {
 			{ productIds: ["acode_pro_new"], purchaseState: 1, isAcknowledged: true },
 		]);
 		expect(mocks.config.HAS_PRO).toBe(true);
-		expect(mocks.alert).toHaveBeenCalledExactlyOnceWith("Success", "Thanks");
+		expect(mocks.alert.mock.calls).toEqual([
+			["Pending", "Please wait"],
+			["Success", "Thanks"],
+		]);
 	});
 	it("cancels pending product lookup and ignores its late result", async () => {
 		let productsLoaded;

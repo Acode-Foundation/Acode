@@ -1,3 +1,4 @@
+import alert from "dialogs/alert";
 import helpers from "utils/helpers";
 
 export default function purchaseListener(onpurchase, onerror, productId) {
@@ -26,13 +27,14 @@ export default function purchaseListener(onpurchase, onerror, productId) {
 				return;
 			}
 
-			const message =
-				purchase.purchaseState === iap.PURCHASE_STATE_PENDING
-					? strings["purchase pending"]
-					: strings.failed;
+			if (purchase.purchaseState === iap.PURCHASE_STATE_PENDING) {
+				alert(strings["purchase pending"], strings["purchase pending info"]);
+				onerror?.(strings["purchase pending"]);
+				return;
+			}
 
-			helpers.error(message);
-			if (typeof onerror === "function") onerror(message);
+			helpers.error(strings.failed);
+			onerror?.(strings.failed);
 		},
 		(error) => {
 			if (error === iap.ITEM_ALREADY_OWNED) {

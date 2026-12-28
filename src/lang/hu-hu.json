@@ -1034,5 +1034,6 @@
 	"theme-editor:dangerTextColor": "Szöveg a veszélyjelzésen",
 	"theme-editor:borderColor": "Elválasztók",
 	"theme-editor:scrollbarColor": "Görgetősáv",
-	"theme-editor:boxShadowColor": "Árnyékok"
+	"theme-editor:boxShadowColor": "Árnyékok",
+	"purchase pending info": "Your payment is still being processed. This can take a few minutes or longer. You don’t need to pay again: your purchase will be available as soon as the payment is complete."
 }
