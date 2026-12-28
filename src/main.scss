@@ -875,6 +875,10 @@ input[type="search"]::-webkit-search-results-decoration {
     white-space: wrap;
     box-sizing: border-box;
     will-change: transform, opacity;
+
+    .notification-footer {
+      justify-content: flex-end;
+    }
   }
 
   >* {

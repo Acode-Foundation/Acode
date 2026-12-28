@@ -16,65 +16,97 @@
     @include mixins.bar-loader(30%, 2px);
   }
 
+  &.clickable {
+    cursor: pointer;
+  }
+
+  &.removing {
+    pointer-events: none;
+  }
+
   .notification-header {
     display: flex;
     width: 100%;
-    align-items: center;
-
-    .notification-title {
-      flex: 1;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--primary-text-color);
-      display: flex;
-      flex-direction: column;
-
-      .notification-time {
-        font-weight: normal;
-        opacity: 0.6;
-        font-size: smaller;
-      }
-    }
+    align-items: flex-start;
 
     .notification-icon {
-      width: 20px;
-      height: 20px;
+      width: 16px;
+      height: 16px;
+      margin-right: 6px;
       display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      font-size: 16px;
       color: var(--primary-text-color);
     }
 
+    .notification-title {
+      flex: 1;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 16px;
+      color: var(--primary-text-color);
+      overflow-wrap: break-word;
+      overflow-wrap: anywhere;
+    }
+
     .notification-close {
-      width: 50px;
-      height: calc(100% + 12px);
-      margin-right: -12px;
-      padding-right: 12px;
-      padding-top: 12px;
-      margin-top: -12px;
+      position: relative;
+      z-index: 1;
+      width: 24px;
+      height: 24px;
+      margin: -4px -6px -4px 0;
+      flex-shrink: 0;
       display: flex;
       align-items: center;
-      justify-content: end;
-      border-radius: unset;
+      justify-content: center;
+      font-size: 14px;
+      color: var(--primary-text-color);
+      opacity: 0.6;
+
+      // Wider tap area, so a near miss doesn't run the notification's action
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -12px;
+      }
+
+      &:active {
+        opacity: 1;
+      }
     }
   }
 
   .notification-message {
+    width: 100%;
     font-size: 12px;
     color: var(--secondary-text-color);
     line-height: 1.4;
     overflow-wrap: break-word;
-    hyphens: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .notification-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    width: 100%;
+  }
+
+  .notification-time {
+    font-size: 11px;
+    color: var(--primary-text-color);
+    opacity: 0.6;
   }
 
   .notification-actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 6px;
-    width: 100%;
-    margin-top: -2px;
+    min-width: 0;
   }
 
   .notification-action {
@@ -120,22 +152,15 @@
   }
 
 
-
-  &.success {
-    .notification-icon {
-      color: #48c158;
-    }
+  &.success .notification-icon {
+    color: #48c158;
   }
 
-  &.warning {
-    .notification-icon {
-      color: var(--danger-color);
-    }
+  &.warning .notification-icon {
+    color: #f59e0b;
   }
 
-  &.error {
-    .notification-icon {
-      color: var(--error-color);
-    }
+  &.error .notification-icon {
+    color: var(--danger-color);
   }
 }
