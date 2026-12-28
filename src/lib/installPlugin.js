@@ -56,7 +56,6 @@ export default async function installPlugin(
 			"plugin/download/",
 			`${id}?device=${device.uuid}`,
 		);
-		if (purchaseToken) pluginUrl += `&token=${purchaseToken}`;
 		pluginUrl += `&package=${BuildInfo.packageName}`;
 		pluginUrl += `&version=${device.version}`;
 
@@ -80,6 +79,7 @@ export default async function installPlugin(
 				(loaded, total) => {
 					loaderDialog.setMessage(formatDownloadProgress(loaded, total));
 				},
+				purchaseToken ? { "X-Purchase-Token": purchaseToken } : undefined,
 			);
 		} else {
 			// Bridge http plugin for others

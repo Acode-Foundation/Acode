@@ -19,7 +19,7 @@ it.each([
 	expect(
 		JSON.parse(fixture.files.get("file:///plugins/dependency/plugin.json")).id,
 	).toBe("dependency");
-	expect(fixture.download.mock.calls[0][0]).not.toContain("token=");
+	expect(fixture.download.mock.calls[0][1]).toBeUndefined();
 	for (const method of Object.values(fixture.iap))
 		expect(method).not.toHaveBeenCalled();
 });
@@ -40,7 +40,9 @@ it("retains the Android purchase token when installing a paid dependency", async
 	await fixture.install("file:///parent.zip");
 	expect(fixture.iap.getProducts).toHaveBeenCalledOnce();
 	expect(fixture.iap.getPurchases).toHaveBeenCalledOnce();
-	expect(fixture.download.mock.calls[0][0]).toContain("&token=android-token");
+	const [url, headers] = fixture.download.mock.calls[0];
+	expect(url).not.toContain("android-token");
+	expect(headers).toEqual({ "X-Purchase-Token": "android-token" });
 	expect(fixture.loaded).toHaveBeenCalledWith("parent", true);
 });
 
@@ -89,11 +91,11 @@ async function setup(platformId, manifest) {
 		const url = join(...parts);
 		return {
 			exists: async () => files.has(url),
-			readFile: async () => {
+			readFile: async (_encoding, _progress, headers) => {
 				if (url === "https://fixture.invalid/plugin/dependency")
 					return dependency;
 				if (url.startsWith("https://fixture.invalid/plugin/download/"))
-					return download(url);
+					return download(url, headers);
 				if (!files.has(url)) throw new Error(`Missing fixture: ${url}`);
 				return files.get(url);
 			},

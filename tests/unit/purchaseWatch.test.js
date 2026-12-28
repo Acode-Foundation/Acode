@@ -156,8 +156,8 @@ describe("a completed purchase", () => {
 		await store.default();
 		expect(changes).toEqual([["My plugin", "refunded"]]);
 		expect(fetch.mock.calls[0]).toEqual([
-			"https://example.test/api/plugin/download/plugin?token=token&package=app",
-			{ method: "HEAD" },
+			"https://example.test/api/plugin/download/plugin?package=app",
+			{ method: "HEAD", headers: { "X-Purchase-Token": "token" } },
 		]);
 	});
 

@@ -87,13 +87,9 @@ async function compare(item, purchase) {
  * account of the user bought.
  */
 async function isTakenBack({ pluginId, purchaseToken }) {
-	const query = new URLSearchParams({
-		token: purchaseToken,
-		package: BuildInfo.packageName,
-	});
 	const { status } = await fetch(
-		`${config.API_BASE}/plugin/download/${pluginId}?${query}`,
-		{ method: "HEAD" },
+		`${config.API_BASE}/plugin/download/${pluginId}?package=${BuildInfo.packageName}`,
+		{ method: "HEAD", headers: { "X-Purchase-Token": purchaseToken } },
 	);
 	if (status === 429 || status >= 500)
 		throw new Error(`The server can't tell right now (${status})`);

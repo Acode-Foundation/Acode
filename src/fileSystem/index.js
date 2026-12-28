@@ -100,11 +100,16 @@ fsOperation.extend(
 	(url) => /^https?:/.test(url),
 	(url) => {
 		return {
-			async readFile(encoding, progress) {
+			async readFile(encoding, progress, headers = {}) {
 				const data = await ajax.get(url, {
 					responseType: "arraybuffer",
 					contentType: "application/x-www-form-urlencoded",
 					onprogress: progress,
+					configure(xhr) {
+						for (const [name, value] of Object.entries(headers)) {
+							xhr.setRequestHeader(name, value);
+						}
+					},
 				});
 
 				if (encoding) {
