@@ -146,7 +146,7 @@ async function installPackage(
 
 			const manifests =
 				!isDependency && pluginJson.dependencies
-					? await resolveDepsManifest(pluginJson.dependencies)
+					? await resolveDepsManifest(pluginJson.dependencies, install)
 					: [];
 			install.throwIfCancelled();
 
@@ -405,8 +405,9 @@ function isUnsafeAbsolutePath(p) {
 /**
  * Resolves Dependencies Manifest with given ids.
  * @param {string[]} deps dependencies
+ * @param {PluginInstall} install
  */
-async function resolveDepsManifest(deps) {
+async function resolveDepsManifest(deps, install) {
 	const resolved = [];
 	for (const dependency of deps) {
 		const remoteDependency = await fsOperation(
@@ -419,12 +420,14 @@ async function resolveDepsManifest(deps) {
 		if (!remoteDependency)
 			throw new Error(`Unknown plugin dependency: ${dependency}`);
 
+		install.keepDependency(remoteDependency.id);
 		await waitForPluginDirectory(remoteDependency.id);
 		if (await isUpToDate(remoteDependency)) continue;
 
 		if (remoteDependency.dependencies) {
 			const manifests = await resolveDepsManifest(
 				remoteDependency.dependencies,
+				install,
 			);
 			resolved.push(...manifests);
 		}

@@ -156,6 +156,46 @@ it("keeps a finished dependency when the next download is cancelled", async () =
 	expect(fixture.files.has("file:///plugins/parent")).toBe(false);
 });
 
+it.each([
+	undefined,
+	"1.0.0",
+])("keeps its dependencies until it ends, with nested %s installed before", async (installedNestedVersion) => {
+	const fixture = await setup({ installedNestedVersion });
+	const kept = [];
+	const check = (step) => {
+		kept.push([
+			step,
+			fixture.isNeededByInstall("nested"),
+			fixture.isNeededByInstall("direct"),
+		]);
+	};
+	fixture.onDownload((id) => {
+		if (id === "direct") check("download direct");
+	});
+	fixture.loaded.mockImplementation(async (id) => {
+		if (id === "parent") check("load parent");
+	});
+	await fixture.install("file:///parent.zip");
+	expect(kept).toEqual([
+		["download direct", true, true],
+		["load parent", true, true],
+	]);
+	expect(fixture.isNeededByInstall("nested")).toBe(false);
+});
+
+it("lets go of its dependencies when it is cancelled", async () => {
+	const fixture = await setup();
+	fixture.onDownload((id) => {
+		if (id === "direct") {
+			fixture.getActiveInstall("file:///parent.zip").cancel();
+		}
+	});
+	await expect(fixture.install("file:///parent.zip")).rejects.toMatchObject({
+		code: 0,
+	});
+	expect(fixture.isNeededByInstall("nested")).toBe(false);
+});
+
 async function setup({ installedNestedVersion } = {}) {
 	const manifests = {
 		direct: {
@@ -229,6 +269,7 @@ async function setup({ installedNestedVersion } = {}) {
 	const {
 		installPlugin: install,
 		getActiveInstall,
+		isNeededByInstall,
 		onPluginInstalled,
 	} = loadPluginInstaller({
 		fileSystem: fsOperation,
@@ -245,6 +286,7 @@ async function setup({ installedNestedVersion } = {}) {
 		downloads,
 		files,
 		getActiveInstall,
+		isNeededByInstall,
 		loaded,
 		onDownload,
 		onPluginInstalled,

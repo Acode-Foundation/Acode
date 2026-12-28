@@ -1037,6 +1037,7 @@
 	"theme-editor:boxShadowColor": "Shadows",
 	"uninstall plugin confirmation": "Désinstaller « {name} » ? Ses fichiers seront supprimés.",
 	"plugin needs dependencies": "Ce plugin a aussi besoin de : {plugins}. Tout installer ?",
+	"plugin needed by install": "Un autre plugin qui a besoin de celui-ci est en cours d’installation. Réessayez une fois l’installation terminée.",
 	"purchase pending info": "Votre paiement est toujours en cours de traitement. Cela peut prendre quelques minutes ou plus. Inutile de payer à nouveau : votre achat sera disponible dès que le paiement sera terminé.",
 	"payment failed": "Échec du paiement",
 	"payment failed info": "Votre paiement pour {name} n’a pas abouti. Vous pouvez refaire l’achat quand vous le souhaitez.",

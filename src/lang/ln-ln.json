@@ -1037,6 +1037,7 @@
 	"theme-editor:boxShadowColor": "Shadows",
 	"uninstall plugin confirmation": "Uninstall '{name}'? Its files will be deleted.",
 	"plugin needs dependencies": "This plugin also needs: {plugins}. Install everything?",
+	"plugin needed by install": "Another plugin that needs this one is being installed. Try again when that’s done.",
 	"purchase pending info": "Kofuta na yo ezali naino kosalema. Ekoki kozwa mwa miniti to koleka. Esengeli te kofuta lisusu: bosombi na yo ekozala na ntango kofuta ekosila.",
 	"payment failed": "Kofuta elongi te",
 	"payment failed info": "Kofuta na yo mpo na {name} elongi te. Okoki kosomba yango lisusu ntango nyonso olingi.",

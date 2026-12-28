@@ -27,6 +27,8 @@ export default class PluginInstall {
 	#controller = new AbortController();
 	/** @type {{ id: string, name: string } | null} */
 	#dependency = null;
+	/** @type {Set<string>} */
+	#neededPlugins = new Set();
 
 	/**
 	 * @param {string} source plugin id, or the URL it is installed from
@@ -45,6 +47,22 @@ export default class PluginInstall {
 	 */
 	isInstalling(id) {
 		return this.id === id || this.#dependency?.id === id;
+	}
+
+	/**
+	 * Keeps a dependency from being uninstalled until this install ends.
+	 * @param {string} id also when it was installed before
+	 */
+	keepDependency(id) {
+		this.#neededPlugins.add(id);
+	}
+
+	/**
+	 * @param {string} id
+	 * @returns {boolean} whether the plugin being installed depends on it
+	 */
+	needs(id) {
+		return this.#neededPlugins.has(id);
 	}
 
 	get signal() {
@@ -190,6 +208,14 @@ export function getActiveInstall(idOrSource) {
  */
 export function getInstallUsing(id) {
 	return [...activeInstalls].find((install) => install.isInstalling(id));
+}
+
+/**
+ * @param {string} id
+ * @returns {boolean} whether a plugin that depends on it is being installed
+ */
+export function isNeededByInstall(id) {
+	return [...activeInstalls].some((install) => install.needs(id));
 }
 
 /**

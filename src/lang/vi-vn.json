@@ -1037,6 +1037,7 @@
 	"theme-editor:boxShadowColor": "Shadows",
 	"uninstall plugin confirmation": "Gỡ cài đặt '{name}'? Các tệp của plugin sẽ bị xóa.",
 	"plugin needs dependencies": "Plugin này còn cần: {plugins}. Cài đặt tất cả?",
+	"plugin needed by install": "Một plugin khác cần plugin này đang được cài đặt. Hãy thử lại sau khi cài đặt xong.",
 	"purchase pending info": "Khoản thanh toán của bạn vẫn đang được xử lý. Việc này có thể mất vài phút hoặc lâu hơn. Bạn không cần thanh toán lại: giao dịch mua sẽ có hiệu lực ngay khi thanh toán hoàn tất.",
 	"payment failed": "Thanh toán không thành công",
 	"payment failed info": "Khoản thanh toán cho {name} không thành công. Bạn có thể mua lại bất cứ lúc nào.",

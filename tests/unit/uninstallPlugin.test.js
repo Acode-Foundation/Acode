@@ -34,6 +34,31 @@ it("waits for an install that uses the plugin's files", async () => {
 	(await lockPluginDirectory("a.plugin"))();
 });
 
+it("refuses while a plugin that depends on it is being installed", async () => {
+	const { uninstallPlugin, deleted, unmountPlugin, installNeeding } = setup();
+	const { finish, finished } = installNeeding("a.plugin");
+	await expect(uninstallPlugin("a.plugin")).rejects.toThrow("Needed");
+	expect(deleted).toEqual([]);
+	expect(unmountPlugin).not.toHaveBeenCalled();
+
+	finish();
+	await finished;
+	await uninstallPlugin("a.plugin");
+	expect(deleted).toHaveLength(2);
+});
+
+it("refuses when the plugin became needed while waiting for its files", async () => {
+	const { uninstallPlugin, deleted, installNeeding, lockPluginDirectory } =
+		setup();
+	const unlock = await lockPluginDirectory("a.plugin");
+	const uninstalled = uninstallPlugin("a.plugin");
+	installNeeding("a.plugin");
+	unlock();
+	await expect(uninstalled).rejects.toThrow("Needed");
+	expect(deleted).toEqual([]);
+	(await lockPluginDirectory("a.plugin"))();
+});
+
 it("names the plugin in the confirmation, whatever it contains", async () => {
 	const { confirmUninstall, confirm } = setup();
 	expect(await confirmUninstall("Cash $& more")).toBe(true);
@@ -44,7 +69,17 @@ function setup({ deleteFiles } = {}) {
 	const deleted = [];
 	const unmountPlugin = vi.fn();
 	const confirm = vi.fn(async () => true);
+	const strings = {
+		uninstall: "Uninstall",
+		"uninstall plugin confirmation": "Uninstall '{name}'?",
+		"plugin needed by install": "Needed",
+	};
 	const directoryLock = loadSourceModule("src/lib/pluginDirectoryLock.js", {});
+	const pluginInstall = loadSourceModule(
+		"src/lib/pluginInstall.js",
+		{ "./downloadProgress": () => "" },
+		{ strings, AbortController },
+	);
 	const module = loadSourceModule(
 		"src/lib/uninstallPlugin.js",
 		{
@@ -60,15 +95,13 @@ function setup({ deleteFiles } = {}) {
 				}),
 			},
 			"./pluginDirectoryLock": directoryLock,
+			"./pluginInstall": pluginInstall,
 		},
 		{
 			document,
 			PLUGIN_DIR: "file:///plugins",
 			acode: { unmountPlugin },
-			strings: {
-				uninstall: "Uninstall",
-				"uninstall plugin confirmation": "Uninstall '{name}'?",
-			},
+			strings,
 		},
 	);
 	return {
@@ -78,5 +111,14 @@ function setup({ deleteFiles } = {}) {
 		deleted,
 		unmountPlugin,
 		lockPluginDirectory: directoryLock.lockPluginDirectory,
+		installNeeding,
 	};
+
+	function installNeeding(id) {
+		const install = new pluginInstall.default("parent");
+		const { promise, resolve } = Promise.withResolvers();
+		const finished = install.start(() => promise);
+		install.keepDependency(id);
+		return { finish: resolve, finished };
+	}
 }

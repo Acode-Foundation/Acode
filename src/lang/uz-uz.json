@@ -1037,6 +1037,7 @@
 	"theme-editor:boxShadowColor": "Shadows",
 	"uninstall plugin confirmation": "'{name}' o‘chirilsinmi? Uning fayllari ham o‘chiriladi.",
 	"plugin needs dependencies": "Bu plaginga quyidagilar ham kerak: {plugins}. Hammasi o‘rnatilsinmi?",
+	"plugin needed by install": "Bu plagin kerak bo‘lgan boshqa plagin o‘rnatilmoqda. O‘rnatish tugagach, qayta urinib ko‘ring.",
 	"purchase pending info": "To‘lovingiz hali qayta ishlanmoqda. Bu bir necha daqiqa yoki undan ko‘proq vaqt olishi mumkin. Qayta to‘lash shart emas: to‘lov yakunlanishi bilan xaridingizdan foydalanishingiz mumkin bo‘ladi.",
 	"payment failed": "To‘lov amalga oshmadi",
 	"payment failed info": "{name} uchun to‘lovingiz amalga oshmadi. Uni istalgan vaqtda qayta sotib olishingiz mumkin.",

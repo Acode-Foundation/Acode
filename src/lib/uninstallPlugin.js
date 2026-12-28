@@ -3,15 +3,19 @@ import confirm from "dialogs/confirm";
 import Url from "utils/Url";
 import InstallState from "./installState";
 import { lockPluginDirectory } from "./pluginDirectoryLock";
+import { isNeededByInstall } from "./pluginInstall";
 
 /**
  * Deletes a plugin's files and unloads it.
  * @param {string} id
- * @returns {Promise<void>}
+ * @returns {Promise<void>} rejects while an install needs the plugin
  */
 export default async function uninstallPlugin(id) {
 	const unlockDirectory = await lockPluginDirectory(id);
 	try {
+		if (isNeededByInstall(id)) {
+			throw new Error(strings["plugin needed by install"]);
+		}
 		const state = await InstallState.new(id);
 		await Promise.all([
 			fsOperation(Url.join(PLUGIN_DIR, id)).delete(),
