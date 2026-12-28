@@ -8,18 +8,30 @@ it("reports the download and then the written files", async () => {
 	const fixture = await setup();
 	await fixture.installPlugin("fixture", "Fixture");
 	expect(fixture.updates).toEqual([
-		["active", "installing", null],
-		["active", "downloading...", null],
-		["active", "downloading... 50.00%", 50],
-		["active", "downloading... 100.00%", 100],
-		["active", "installing", null],
-		["active", "installing", null],
-		["active", "installing 66.67%", expect.closeTo(66.67, 1)],
-		["active", "installing 100.00%", 100],
-		["active", "loading...", null],
-		["installed", "loading...", null],
+		["active", "installing", null, ""],
+		["active", "downloading...", null, ""],
+		["active", "downloading...", 50, "50%"],
+		["active", "downloading...", 100, "100%"],
+		["active", "installing", null, ""],
+		["active", "installing", null, ""],
+		["active", "installing", 100, "100%"],
+		["active", "loading...", null, ""],
+		["installed", "loading...", null, ""],
 	]);
 	expect(fixture.getActiveInstall("fixture")).toBeUndefined();
+});
+
+it("writes the manifest last, so an interrupted install does not count", async () => {
+	const fixture = await setup();
+	const written = [];
+	const set = fixture.files.set.bind(fixture.files);
+	fixture.files.set = (url, data) => {
+		if (data) written.push(url);
+		return set(url, data);
+	};
+	await fixture.installPlugin("fixture");
+	expect(written.length).toBeGreaterThan(1);
+	expect(written.at(-1)).toBe("file:///plugins/fixture/plugin.json");
 });
 
 it("shares one install between repeated requests", async () => {
@@ -87,10 +99,14 @@ it("cancels a download without touching the installed version", async () => {
 
 it("cannot be cancelled once files are being written", async () => {
 	const fixture = await setup();
+	const cancelWhileWriting = vi.fn((install) => install.cancel());
 	fixture.onInstallChange((install) => {
-		if (install.message.startsWith("installing ")) install.cancel();
+		if (install.message === "installing" && install.percent) {
+			cancelWhileWriting(install);
+		}
 	});
 	await fixture.installPlugin("fixture");
+	expect(cancelWhileWriting).toHaveBeenCalled();
 	expect(fixture.updates.at(-1)[0]).toBe("installed");
 });
 
@@ -135,8 +151,9 @@ it("streams remote archives on iOS with their progress", async () => {
 	await fixture.installPlugin(REMOTE_URL);
 	expect(fixture.updates).toContainEqual([
 		"active",
-		"downloading... 100.00%",
+		"downloading...",
 		100,
+		"100%",
 	]);
 	expect(
 		JSON.parse(fixture.files.get("file:///plugins/fixture/plugin.json")).source,
@@ -153,8 +170,9 @@ it("ignores the length of an encoded remote archive", async () => {
 	await fixture.installPlugin(REMOTE_URL);
 	expect(fixture.updates).toContainEqual([
 		"active",
-		"downloading... 0.0 MB",
+		"downloading...",
 		null,
+		"0.0 MB",
 	]);
 });
 
@@ -218,8 +236,8 @@ async function setup({
 		system: { httpStream },
 	});
 	const updates = [];
-	installer.onInstallChange(({ status, message, percent }) =>
-		updates.push([status, message, percent]),
+	installer.onInstallChange(({ status, message, percent, progressText }) =>
+		updates.push([status, message, percent, progressText]),
 	);
 	return {
 		...installer,

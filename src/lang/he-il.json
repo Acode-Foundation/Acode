@@ -1035,6 +1035,8 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
+	"uninstall plugin confirmation": "להסיר את '{name}'? הקבצים שלו יימחקו.",
+	"plugin needs dependencies": "התוסף הזה צריך גם את: {plugins}. להתקין הכול?",
 	"purchase pending info": "התשלום שלך עדיין בעיבוד. זה עשוי להימשך כמה דקות או יותר. אין צורך לשלם שוב: הרכישה תהיה זמינה מיד עם השלמת התשלום.",
 	"payment failed": "התשלום נכשל",
 	"payment failed info": "התשלום עבור {name} לא הושלם. אפשר לרכוש שוב בכל עת.",

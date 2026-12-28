@@ -1035,6 +1035,8 @@
 	"theme-editor:borderColor": "Elválasztók",
 	"theme-editor:scrollbarColor": "Görgetősáv",
 	"theme-editor:boxShadowColor": "Árnyékok",
+	"uninstall plugin confirmation": "Eltávolítja a következőt: „{name}”? A fájljai törlődnek.",
+	"plugin needs dependencies": "Ennek a bővítménynek ezekre is szüksége van: {plugins}. Telepíti az összeset?",
 	"purchase pending info": "A fizetés feldolgozása még folyamatban van. Ez néhány percig vagy tovább is tarthat. Nem kell újra fizetnie: a vásárlás a fizetés befejeződése után azonnal elérhető lesz.",
 	"payment failed": "Sikertelen fizetés",
 	"payment failed info": "A(z) {name} kifizetése nem sikerült. Bármikor újra megvásárolhatja.",

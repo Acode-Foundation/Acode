@@ -1035,6 +1035,8 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
+	"uninstall plugin confirmation": "«{name}» حذف نصب شود؟ فایل‌های آن پاک می‌شوند.",
+	"plugin needs dependencies": "این افزونه به این موارد هم نیاز دارد: {plugins}. همه نصب شوند؟",
 	"purchase pending info": "پرداخت شما هنوز در حال پردازش است. این کار ممکن است چند دقیقه یا بیشتر طول بکشد. نیازی به پرداخت دوباره نیست: خرید شما به محض تکمیل پرداخت در دسترس خواهد بود.",
 	"payment failed": "پرداخت ناموفق بود",
 	"payment failed info": "پرداخت شما برای {name} انجام نشد. هر زمان که بخواهید می‌توانید دوباره آن را بخرید.",

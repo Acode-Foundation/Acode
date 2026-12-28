@@ -24,13 +24,6 @@
       min-height: 0;
       padding-top: 6px;
       overflow-y: auto;
-
-      // Rows grow while they show an install.
-      >.tile {
-        height: auto;
-        min-height: 34px;
-        padding: 0 8px;
-      }
     }
   }
 
@@ -148,17 +141,42 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    flex-wrap: wrap;
     min-height: 30px;
     padding: 6px 8px;
 
-    .text {
-      &.sub-text {
-        font-size: 0.8rem;
+    &[data-plugin-id] .text {
+      display: flex;
+      flex-direction: column;
+      font-size: 0.8rem;
 
-        &::after {
-          font-size: 0.7rem;
-        }
+      .plugin-name,
+      .plugin-details {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .install-status,
+      .plugin-details {
+        font-size: 0.7rem;
+        opacity: 0.6;
+      }
+
+      .install-status {
+        opacity: 0.8;
+      }
+    }
+
+    .install-ring {
+      margin-left: 10px;
+    }
+
+    &.busy {
+      opacity: 0.5;
+
+      &,
+      * {
+        pointer-events: none !important;
       }
     }
 

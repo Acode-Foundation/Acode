@@ -1035,6 +1035,8 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
+	"uninstall plugin confirmation": "Copot '{name}'? Berkasnya akan dihapus.",
+	"plugin needs dependencies": "Plugin ini juga membutuhkan: {plugins}. Pasang semuanya?",
 	"purchase pending info": "Pembayaran Anda masih diproses. Ini bisa memakan waktu beberapa menit atau lebih. Anda tidak perlu membayar lagi: pembelian Anda akan tersedia segera setelah pembayaran selesai.",
 	"payment failed": "Pembayaran gagal",
 	"payment failed info": "Pembayaran Anda untuk {name} tidak berhasil. Anda dapat membelinya lagi kapan saja.",

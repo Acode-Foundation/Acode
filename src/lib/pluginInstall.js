@@ -4,10 +4,10 @@ const CANCELLED = 0;
 
 /** @type {Set<PluginInstall>} */
 const activeInstalls = new Set();
-/** @type {Map<string, Promise<void>>} last holder of each plugin's directory */
-const directoryLocks = new Map();
 /** @type {Set<(install: PluginInstall) => void>} */
 const listeners = new Set();
+/** @type {Set<(id: string) => void>} */
+const installedListeners = new Set();
 
 /**
  * State of one plugin install, including its dependencies. It runs in the
@@ -19,13 +19,14 @@ export default class PluginInstall {
 	/** Percentage of the current step, or null when unknown. */
 	percent = null;
 	message = strings.installing;
+	/** How far the current step is, such as "45%". Empty when unknown. */
+	progressText = "";
 	canCancel = true;
-	/** @type {Array<() => Promise<void>>} */
-	depsLoaders = [];
 	/** @type {Promise<void>} */
 	finished;
 	#controller = new AbortController();
-	#dependencyName = "";
+	/** @type {{ id: string, name: string } | null} */
+	#dependency = null;
 
 	/**
 	 * @param {string} source plugin id, or the URL it is installed from
@@ -36,6 +37,14 @@ export default class PluginInstall {
 		this.source = source;
 		this.id = id;
 		this.name = name || "Plugin";
+	}
+
+	/**
+	 * @param {string} id
+	 * @returns {boolean} whether it is the plugin or the dependency being installed
+	 */
+	isInstalling(id) {
+		return this.id === id || this.#dependency?.id === id;
 	}
 
 	get signal() {
@@ -63,14 +72,23 @@ export default class PluginInstall {
 	}
 
 	/**
-	 * @param {string} [name] omit once the plugin itself is being installed
+	 * @param {{ id: string, name: string }} dependency installed next
 	 */
-	setDependency(name = "") {
-		this.#dependencyName = name;
+	startDependency(dependency) {
+		this.#dependency = dependency;
+		this.setMessage(strings.installing);
+	}
+
+	/** The dependency stays installed even if the plugin itself fails later. */
+	finishDependency() {
+		const { id } = this.#dependency;
+		this.#dependency = null;
+		this.setMessage(strings.installing);
+		notify(installedListeners, id);
 	}
 
 	setMessage(message) {
-		this.#update(message, null);
+		this.#update(message, null, "");
 	}
 
 	/**
@@ -99,6 +117,10 @@ export default class PluginInstall {
 		this.canCancel = false;
 	}
 
+	allowCancel() {
+		this.canCancel = true;
+	}
+
 	throwIfCancelled() {
 		if (this.signal.aborted) throw createCancelledError();
 	}
@@ -115,16 +137,18 @@ export default class PluginInstall {
 
 	#showProgress(done, total, label) {
 		this.#update(
-			formatDownloadProgress(done, total, label),
+			label,
 			total > 0 ? Math.min(100, (done / total) * 100) : null,
+			formatDownloadProgress(done, total),
 		);
 	}
 
-	#update(message, percent) {
-		this.message = this.#dependencyName
-			? `${this.#dependencyName}: ${message}`
+	#update(message, percent, progressText) {
+		this.message = this.#dependency
+			? `${this.#dependency.name}: ${message}`
 			: message;
 		this.percent = percent;
+		this.progressText = progressText;
 		this.#emit();
 	}
 
@@ -133,17 +157,11 @@ export default class PluginInstall {
 		this.status = status;
 		activeInstalls.delete(this);
 		this.#emit();
+		if (status === "installed") notify(installedListeners, this.id);
 	}
 
 	#emit() {
-		for (const listener of listeners) {
-			// A view that fails to update must not fail the install.
-			try {
-				listener(this);
-			} catch (error) {
-				console.error("Plugin install listener failed:", error);
-			}
-		}
+		notify(listeners, this);
 	}
 }
 
@@ -158,6 +176,14 @@ export function getActiveInstall(idOrSource) {
 }
 
 /**
+ * @param {string} id
+ * @returns {PluginInstall | undefined} the install of a plugin, also as a dependency
+ */
+export function getInstallUsing(id) {
+	return [...activeInstalls].find((install) => install.isInstalling(id));
+}
+
+/**
  * @param {(install: PluginInstall) => void} listener called on every state change
  * @returns {() => void} unsubscribe
  */
@@ -167,23 +193,13 @@ export function onInstallChange(listener) {
 }
 
 /**
- * Waits until no other install writes the plugin's directory. Installs that
- * share a dependency run at the same time.
- * @param {string} id plugin id
- * @returns {Promise<() => void>} unlock
+ * @param {(id: string) => void} listener called with the id of each plugin that
+ * was installed or updated, also as a dependency
+ * @returns {() => void} unsubscribe
  */
-export async function lockPluginDirectory(id) {
-	const previous = directoryLocks.get(id);
-	let unlock;
-	const lock = new Promise((resolve) => {
-		unlock = resolve;
-	});
-	directoryLocks.set(id, lock);
-	await previous;
-	return () => {
-		if (directoryLocks.get(id) === lock) directoryLocks.delete(id);
-		unlock();
-	};
+export function onPluginInstalled(listener) {
+	installedListeners.add(listener);
+	return () => installedListeners.delete(listener);
 }
 
 /**
@@ -193,4 +209,15 @@ export function createCancelledError() {
 	return Object.assign(new Error(strings.cancelled), {
 		code: CANCELLED,
 	});
+}
+
+function notify(receivers, value) {
+	for (const receiver of receivers) {
+		// A view that fails to update must not fail the install.
+		try {
+			receiver(value);
+		} catch (error) {
+			console.error("Plugin install listener failed:", error);
+		}
+	}
 }

@@ -58,7 +58,6 @@
     border-radius: 12px;
     transition: all 0.2s ease;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     overflow: hidden;
     border: 1px solid var(--border-color);
@@ -150,9 +149,13 @@
             }
           }
 
+          .install-status,
           .plugin-meta {
             font-size: 0.875rem;
             color: var(--secondary-text-color);
+          }
+
+          .plugin-meta {
             display: flex;
             flex-wrap: wrap;
             gap: 0.5rem;
@@ -213,7 +216,7 @@
     }
 
     .plugin-toggle-switch {
-      display: flex !important;
+      display: flex;
       align-items: center;
       gap: 0;
       cursor: pointer;

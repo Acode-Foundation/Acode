@@ -10,6 +10,8 @@ import { animate } from "motion";
  * @prop {string} [props.id]
  * @prop {string | (() => string)} props.title a function is read again while loading
  * @prop {string | (() => string)} props.message a function is read again while loading
+ * @prop {boolean} [props.toast = true] false adds it to the panel only
+ * @prop {() => string} [props.progressText] shown beside the message, read again while loading
  * @prop {string} [props.icon]
  * @prop {number} [props.time]
  * @prop {(notification: NotificationProps) => void} [props.action]
@@ -154,16 +156,26 @@ class NotificationManager {
 		}
 
 		const safeIcon = this.#parseIcon(notification.icon);
-		const elementRef = Ref();
+		const title = this.#readText(notification.title);
+		const message = this.#readText(notification.message);
 		const isToast = type === "toast";
+		const hasContent =
+			!!message ||
+			typeof notification.message === "function" ||
+			!!notification.progressText;
+		const elementRef = Ref();
 		const titleRef = Ref();
 		const messageRef = Ref();
+		const progressTextRef = Ref();
 		const actions = Array.isArray(notification.actions)
 			? notification.actions.map((action) => ({ ...action, ref: Ref() }))
 			: [];
 		const updateContent = () => {
 			this.#updateText(titleRef, notification.title);
-			this.#updateText(messageRef, notification.message);
+			if (hasContent) this.#updateText(messageRef, notification.message);
+			if (notification.progressText) {
+				this.#updateText(progressTextRef, notification.progressText);
+			}
 			for (const { ref, visible } of actions) {
 				if (visible) ref.el.hidden = !visible();
 			}
@@ -177,6 +189,9 @@ class NotificationManager {
 				if (notification.loading()) {
 					elementRef.classList.add("loading");
 					const nextFrame = () => {
+						// Removed, or replaced when the panel was rendered again. The
+						// panel itself is detached while another sidebar tab is open.
+						if (!elementRef.el.parentElement) return;
 						if (!notification.loading()) {
 							if (type === "toast") {
 								this.#hideNotificationToast(notification);
@@ -201,7 +216,7 @@ class NotificationManager {
 			<div
 				id={notification.id}
 				ref={elementRef}
-				className={`notification-item ${notification.type ?? ""} ${notification.action ? "clickable" : ""}`}
+				className={`notification-item ${notification.type ?? ""} ${notification.action ? "clickable" : ""} ${notification.progress ? "has-progress" : ""}`}
 				onclick={
 					notification.action ? () => notification.action(notification) : null
 				}
@@ -211,7 +226,7 @@ class NotificationManager {
 					<div
 						ref={titleRef}
 						className="notification-title"
-						textContent={this.#readText(notification.title)}
+						textContent={title}
 					/>
 					<button
 						type="button"
@@ -221,11 +236,20 @@ class NotificationManager {
 						onclick={onDismiss}
 					/>
 				</div>
-				<div
-					ref={messageRef}
-					className="notification-message"
-					textContent={this.#readText(notification.message)}
-				/>
+				{hasContent && (
+					<div className="notification-content">
+						<div
+							ref={messageRef}
+							className="notification-message"
+							textContent={message}
+						/>
+						{notification.progressText && (
+							<div ref={progressTextRef} className="notification-progress-text">
+								{this.#readText(notification.progressText)}
+							</div>
+						)}
+					</div>
+				)}
 				{(!isToast || actions.length > 0) && (
 					<div className="notification-footer">
 						{!isToast && (
@@ -381,6 +405,8 @@ class NotificationManager {
 
 		this.#addToList(notification);
 		if (!this.#isPanelVisible()) this.#setUnread(true);
+
+		if (notification.toast === false) return notification;
 
 		// show toast notification
 		const $toastEl = this.createToastNotification(notification);

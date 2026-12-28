@@ -1035,6 +1035,8 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
+	"uninstall plugin confirmation": "I-uninstall ang '{name}'? Buburahin ang mga file nito.",
+	"plugin needs dependencies": "Kailangan din ng plugin na ito ang: {plugins}. I-install lahat?",
 	"purchase pending info": "Pinoproseso pa ang iyong bayad. Maaari itong tumagal nang ilang minuto o higit pa. Hindi mo kailangang magbayad ulit: magagamit mo ang iyong binili sa sandaling makumpleto ang bayad.",
 	"payment failed": "Nabigo ang pagbabayad",
 	"payment failed info": "Hindi natuloy ang iyong bayad para sa {name}. Maaari mo itong bilhin ulit kahit kailan mo gusto.",

@@ -1,68 +1,158 @@
-.install-progress {
-  box-sizing: border-box;
-  flex: 1 0 100%;
-  order: 1;
+.install-status {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
-  padding-top: 4px;
-  color: inherit;
-  font-size: 0.75rem;
 
-  &[hidden],
-  .icon[hidden] {
+  &[hidden] {
     display: none;
   }
+
+  &:not([hidden]) ~ :not(.install-cancel) {
+    display: none !important;
+  }
+
+  .install-message {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .install-progress-text {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.install-ring,
+.install-progress {
 
   // The install, update and row actions wait until the install is over.
   &:not([hidden]) ~ * {
     display: none !important;
   }
 
-  .install-status {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 30px;
-  }
-
-  .install-message {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .icon {
-    flex: 0 0 30px;
-    width: 30px;
-    height: 30px;
+  .install-cancel.icon.clearclose {
+    position: relative;
+    flex: none;
+    width: 34px;
+    min-width: 0;
+    height: 34px;
+    margin-top: 0;
     padding: 0;
     border: none;
     background: none;
     color: inherit;
-    font-size: 1.1rem;
+    font-size: 0.75rem;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+}
+
+.install-ring {
+  $width: 2.5px;
+
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: 34px;
+  height: 34px;
+
+  &[hidden] {
+    display: none;
   }
 
-  .install-bar {
-    position: relative;
-    height: 4px;
-    overflow: hidden;
-    border-radius: 2px;
-    background: var(--border-color);
+  &::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    bottom: 4px;
+    left: 4px;
+    border-radius: 50%;
+    background: conic-gradient(
+      var(--active-color) var(--install-percent, 0%),
+      var(--border-color) 0
+    );
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - #{$width}), #000 calc(100% - #{$width - 0.5px}));
+    mask: radial-gradient(farthest-side, transparent calc(100% - #{$width}), #000 calc(100% - #{$width - 0.5px}));
+  }
 
-    &::after {
-      content: "";
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      width: var(--install-percent, 0%);
-      border-radius: inherit;
-      background: var(--active-color);
-    }
+  // Repeated to win over the icon size of the sidebar lists.
+  .install-cancel.install-cancel.icon.clearclose {
+    font-size: 0.75rem;
+  }
 
-    &.indeterminate::after {
-      width: 100%;
-      animation: bar-loader-animation 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-    }
+  &.indeterminate::before {
+    --install-percent: 25%;
+    animation: install-ring-spin 1s linear infinite;
+  }
+}
+
+.install-progress {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 220px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 6px;
+  color: var(--primary-text-color);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: start;
+
+  &[hidden] {
+    display: none;
+  }
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    background: var(--button-background-color);
+    opacity: 0.15;
+  }
+
+  &::after {
+    width: var(--install-percent, 0%);
+    opacity: 0.35;
+    transition: width 0.2s linear;
+  }
+
+  &.indeterminate::after {
+    width: 100%;
+    transition: none;
+    animation: bar-loader-animation 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .install-status {
+    z-index: 1;
+    flex: 1;
+    padding: 0 14px;
+  }
+
+  .install-cancel.icon.clearclose {
+    z-index: 1;
+    width: 40px;
+    height: 40px;
+    margin-inline-start: -8px;
+    font-size: 1rem;
+  }
+}
+
+@keyframes install-ring-spin {
+  to {
+    transform: rotate(360deg);
   }
 }

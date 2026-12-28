@@ -1035,6 +1035,8 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
+	"uninstall plugin confirmation": "'{name}' silinsin? Onun faylları da silinəcək.",
+	"plugin needs dependencies": "Bu plaginə bunlar da lazımdır: {plugins}. Hamısı quraşdırılsın?",
 	"purchase pending info": "Ödənişin hələ emal olunur. Bu, bir neçə dəqiqə və ya daha çox çəkə bilər. Yenidən ödəməyə ehtiyac yoxdur: ödəniş tamamlanan kimi satınalman əlçatan olacaq.",
 	"payment failed": "Ödəniş alınmadı",
 	"payment failed info": "{name} üçün ödənişin baş tutmadı. İstədiyin vaxt onu yenidən ala bilərsən.",

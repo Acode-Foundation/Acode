@@ -15,7 +15,10 @@ export default function loadPluginInstaller({
 	system = {},
 	globals = {},
 }) {
-	const strings = new Proxy({}, { get: (target, key) => key });
+	const strings = new Proxy(
+		{ "plugin needs dependencies": "Needs {plugins}" },
+		{ get: (texts, key) => texts[key] ?? key },
+	);
 	const environment = {
 		strings,
 		system,
@@ -49,6 +52,12 @@ export default function loadPluginInstaller({
 		{ "./downloadProgress": formatDownloadProgress },
 		environment,
 	);
+	const directoryLock = loadSourceModule("src/lib/pluginDirectoryLock.js", {});
+	const isPluginInstalled = loadSourceModule(
+		"src/lib/isPluginInstalled.js",
+		{ fileSystem },
+		environment,
+	).default;
 	const downloadPlugin = loadSourceModule(
 		"src/lib/downloadPlugin.js",
 		{
@@ -81,13 +90,15 @@ export default function loadPluginInstaller({
 					clear: async () => {},
 				}),
 			},
+			"./isPluginInstalled": isPluginInstalled,
 			"./loadPlugins": { loadPluginWithTimeout: loadPlugin },
 			"./platform": platform,
+			"./pluginDirectoryLock": directoryLock,
 			"./pluginInstall": pluginInstall,
 		},
 		environment,
 	).default;
-	return { installPlugin, ...pluginInstall };
+	return { installPlugin, ...pluginInstall, ...directoryLock };
 }
 
 export function joinUrl(...parts) {

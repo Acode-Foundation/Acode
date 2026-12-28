@@ -13,6 +13,7 @@ import auth from "lib/auth";
 import config from "lib/config";
 import installPlugin from "lib/installPlugin";
 import { enablePlugin } from "lib/loadPlugins";
+import { onPluginInstalled } from "lib/pluginInstall";
 import settings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
 import Plugin from "pages/plugin";
@@ -233,10 +234,15 @@ export default function PluginsInclude(updates) {
 	});
 
 	const stopTrackingInstalls = trackInstalls(...Object.values($list));
+	const stopWatchingInstalled = onPluginInstalled((id) => {
+		const plugin = plugins.all.find((plugin) => plugin.id === id);
+		if (plugin && !plugin.installed) onInstall(plugin);
+	});
 
 	$page.onhide = function () {
 		actionStack.remove("plugins");
 		stopTrackingInstalls();
+		stopWatchingInstalled();
 	};
 
 	$page.onconnect = () => {
@@ -743,6 +749,8 @@ export default function PluginsInclude(updates) {
 			return;
 		}
 		plugin.installed = true;
+		plugin.enabled = settings.value.pluginsDisabled?.[plugin.id] !== true;
+		plugin.onToggleEnabled = onToggleEnabled;
 
 		const existingIndex = plugins.installed.findIndex(
 			(p) => p.id === plugin.id,
@@ -763,6 +771,7 @@ export default function PluginsInclude(updates) {
 		if (!existingItem) {
 			$list.installed.append(<Item {...plugin} updates={updates} />);
 		}
+		updateStoreRow(plugin);
 	}
 
 	function onUninstall(pluginId) {
@@ -775,6 +784,7 @@ export default function PluginsInclude(updates) {
 			if (plugin) {
 				plugin.installed = false;
 				plugin.localPlugin = null;
+				updateStoreRow(plugin);
 			}
 		}
 
@@ -783,6 +793,12 @@ export default function PluginsInclude(updates) {
 		if (existingItem) {
 			existingItem.remove();
 		}
+	}
+
+	function updateStoreRow(plugin) {
+		$list.all
+			.get(`[data-id="${plugin.id}"]`)
+			?.replaceWith(<Item {...plugin} updates={updates} />);
 	}
 
 	function getLocalRes(id, name) {

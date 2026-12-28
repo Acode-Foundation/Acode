@@ -10,12 +10,16 @@ import config from "./config";
 import downloadPlugin from "./downloadPlugin";
 import showInstallNotification from "./installNotification";
 import InstallState from "./installState";
+import isPluginInstalled from "./isPluginInstalled";
 import { loadPluginWithTimeout } from "./loadPlugins";
 import platform from "./platform";
+import {
+	lockPluginDirectory,
+	waitForPluginDirectory,
+} from "./pluginDirectoryLock";
 import PluginInstall, {
 	createCancelledError,
 	getActiveInstall,
-	lockPluginDirectory,
 } from "./pluginInstall";
 
 /**
@@ -50,7 +54,7 @@ export default function installPlugin(
  * @param {string} name
  * @param {string} purchaseToken
  * @param {PluginInstall} install
- * @param {boolean} [isDependency]
+ * @param {boolean} [isDependency] the caller holds the lock of a dependency's directory
  */
 async function installPackage(
 	id,
@@ -88,7 +92,6 @@ async function installPackage(
 	}
 
 	try {
-		install.setDependency(isDependency ? name : "");
 		if (/^https?:/.test(pluginUrl)) {
 			install.setMessage(strings["downloading..."]);
 		}
@@ -148,19 +151,15 @@ async function installPackage(
 			install.throwIfCancelled();
 
 			if (manifests.length) {
-				let titleText;
-				if (manifests.length > 1) {
-					titleText = "Acode wants to install the following dependencies:";
-				} else {
-					titleText = "Acode wants to install the following dependency:";
-				}
-
+				const dependencies = manifests.map((value) => value.name).join(", ");
 				const shouldInstall = await confirm(
-					"Installer Notice",
-					titleText +
-						"<br /><br />" +
-						manifests.map((value) => value.name).join(", "),
-					true,
+					install.name,
+					strings["plugin needs dependencies"].replace(
+						"{plugins}",
+						() => dependencies,
+					),
+					false,
+					{ confirmText: strings.install },
 				);
 
 				if (!shouldInstall) throw createCancelledError();
@@ -171,7 +170,6 @@ async function installPackage(
 					if (hasError) throw new Error(strings.failed);
 				}
 				install.throwIfCancelled();
-				install.setDependency();
 			}
 
 			if (!pluginDir) {
@@ -180,9 +178,9 @@ async function installPackage(
 				pluginDir = Url.join(PLUGIN_DIR, id);
 			}
 
-			unlockDirectory = await lockPluginDirectory(id);
+			if (!isDependency) unlockDirectory = await lockPluginDirectory(id);
 			install.throwIfCancelled();
-			if (!isDependency) install.preventCancel();
+			install.preventCancel();
 			isExtracting = true;
 			state = await InstallState.new(id);
 
@@ -193,7 +191,9 @@ async function installPackage(
 			// Track unsafe absolute entries to skip
 			const ignoredUnsafeEntries = new Set();
 
-			const files = Object.keys(zip.files);
+			const files = Object.keys(zip.files).filter(
+				(file) => file !== "plugin.json",
+			);
 			const limit = 2;
 
 			async function processFile(file) {
@@ -253,7 +253,9 @@ async function installPackage(
 				// Allow UI thread to breathe
 				await new Promise((r) => setTimeout(r, 0));
 			}
-			if (!isDependency) install.setMessage(strings["loading..."]);
+			// Until then the app treats an interrupted install as not done.
+			await processFile("plugin.json");
+			install.setMessage(strings["loading..."]);
 			// Emit a non-blocking warning if any unsafe entries were skipped
 			if (!isDependency && ignoredUnsafeEntries.size) {
 				const sample = Array.from(ignoredUnsafeEntries).slice(0, 3).join(", ");
@@ -268,17 +270,7 @@ async function installPackage(
 				);
 			}
 
-			if (isDependency) {
-				install.depsLoaders.push(async () => {
-					await loadPluginWithTimeout(id, true);
-				});
-			} else {
-				for (const loader of install.depsLoaders) {
-					await loader();
-				}
-				await loadPluginWithTimeout(id, true);
-			}
-
+			await loadPluginWithTimeout(id, true);
 			await state.save();
 			await deleteRedundantFiles(pluginDir, state).catch(console.error);
 		}
@@ -427,9 +419,8 @@ async function resolveDepsManifest(deps) {
 		if (!remoteDependency)
 			throw new Error(`Unknown plugin dependency: ${dependency}`);
 
-		const version = await getInstalledPluginVersion(remoteDependency.id);
-		if (version && !isVersionGreater(remoteDependency?.version, version))
-			continue;
+		await waitForPluginDirectory(remoteDependency.id);
+		if (await isUpToDate(remoteDependency)) continue;
 
 		if (remoteDependency.dependencies) {
 			const manifests = await resolveDepsManifest(
@@ -441,21 +432,19 @@ async function resolveDepsManifest(deps) {
 		resolved.push(remoteDependency);
 	}
 
-	/**
-	 *
-	 * @param {string} id
-	 * @returns {Promise<string>} plugin version
-	 */
-	async function getInstalledPluginVersion(id) {
-		if (await fsOperation(PLUGIN_DIR, id).exists()) {
-			const plugin = await fsOperation(PLUGIN_DIR, id, "plugin.json").readFile(
-				"json",
-			);
-			return plugin.version;
-		}
-	}
-
 	return resolved;
+}
+
+/**
+ * @param {{ id: string, version: string }} manifest latest manifest of a dependency
+ * @returns {Promise<boolean>} whether the installed version is not older
+ */
+async function isUpToDate({ id, version }) {
+	if (!(await isPluginInstalled(id))) return false;
+	const installed = await fsOperation(PLUGIN_DIR, id, "plugin.json").readFile(
+		"json",
+	);
+	return !!installed.version && !isVersionGreater(version, installed.version);
 }
 
 /** Resolve dependency
@@ -519,13 +508,25 @@ async function resolveDep(manifest, install) {
 		}
 	}
 
-	await installPackage(
-		manifest.id,
-		manifest.name,
-		purchaseToken,
-		install,
-		true,
-	);
+	install.setMessage(strings.installing);
+	const unlockDirectory = await lockPluginDirectory(manifest.id);
+	try {
+		install.throwIfCancelled();
+		// Another install may have needed the same dependency.
+		if (await isUpToDate(manifest)) return false;
+		install.startDependency(manifest);
+		await installPackage(
+			manifest.id,
+			manifest.name,
+			purchaseToken,
+			install,
+			true,
+		);
+		install.allowCancel();
+		install.finishDependency();
+	} finally {
+		unlockDirectory();
+	}
 
 	async function getPurchase(sku) {
 		const purchases = await helpers.promisify(iap.getPurchases);

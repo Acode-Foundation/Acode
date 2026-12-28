@@ -1,7 +1,11 @@
 import "./style.scss";
 import fsOperation from "fileSystem";
 import collapsableList from "components/collapsableList";
-import InstallProgress, { trackInstalls } from "components/installProgress";
+import {
+	InstallRing,
+	InstallStatus,
+	trackInstalls,
+} from "components/installProgress";
 import Sidebar from "components/sidebar";
 import alert from "dialogs/alert";
 import prompt from "dialogs/prompt";
@@ -9,11 +13,11 @@ import select from "dialogs/select";
 import purchaseListener from "handlers/purchase";
 import auth from "lib/auth";
 import config from "lib/config";
-import InstallState from "lib/installState";
 import { enablePlugin } from "lib/loadPlugins";
-import { onInstallChange } from "lib/pluginInstall";
+import { onPluginInstalled } from "lib/pluginInstall";
 import settings from "lib/settings";
 import { loadInterstitial } from "lib/startAd";
+import uninstallPlugin, { confirmUninstall } from "lib/uninstallPlugin";
 import FileBrowser from "pages/fileBrowser";
 import plugin from "pages/plugin";
 import helpers from "utils/helpers";
@@ -123,7 +127,7 @@ function initApp(el) {
 	}
 
 	trackInstalls(container);
-	onInstallChange(showInstalled);
+	onPluginInstalled(showInstalled);
 	Sidebar.on("show", onSelected);
 	document.head.append($style);
 }
@@ -758,16 +762,9 @@ function getLocalRes(id, name) {
 	return Url.join(PLUGIN_DIR, id, name);
 }
 
-function ListItem({
-	icon,
-	name,
-	id,
-	version,
-	downloads,
-	installed,
-	source,
-	price,
-}) {
+function ListItem(props) {
+	const { icon, name, id, version, downloads, source, price } = props;
+	let { installed } = props;
 	if (installed === undefined) {
 		installed = !!installedPlugins.find(({ id: _id }) => _id === id);
 	}
@@ -781,13 +778,14 @@ function ListItem({
 			style={enabled === false ? { opacity: 0.6 } : {}}
 		>
 			<span className="icon" style={{ backgroundImage: `url(${icon})` }} />
-			<span
-				className="text sub-text"
-				data-subtext={`v${version} • ${installed ? `${strings.installed}` : helpers.formatDownloadCount(downloads)}`}
-			>
-				{name}
+			<span className="text">
+				<span className="plugin-name">{name}</span>
+				<InstallStatus id={id} />
+				<span className="plugin-details">
+					{`v${version} • ${installed ? strings.installed : helpers.formatDownloadCount(downloads)}`}
+				</span>
 			</span>
-			<InstallProgress id={id} />
+			<InstallRing id={id} />
 			{installed ? (
 				<>
 					{source && (
@@ -809,8 +807,8 @@ function ListItem({
 		</div>
 	);
 
-	$el.showInstalled = () => {
-		$el.replaceWith(ListItem({ icon, name, id, version, installed: true }));
+	$el.setInstalled = (value) => {
+		$el.replaceWith(ListItem({ ...props, installed: value }));
 	};
 
 	$el.onclick = async (event) => {
@@ -839,14 +837,7 @@ function ListItem({
 			return;
 		}
 
-		plugin({ id }, null, () => {
-			if (!$explore.collapsed) {
-				$explore.ontoggle();
-			}
-			if (!$installed.collapsed) {
-				$installed.ontoggle();
-			}
-		});
+		plugin({ id }, null, showUninstalled);
 	};
 
 	return $el;
@@ -856,10 +847,14 @@ async function install(id, name) {
 	try {
 		const { default: installPlugin } = await import("lib/installPlugin");
 		await Promise.all([loadAd(), installPlugin(id, name)]);
-		if (isListVisible()) await helpers.showInterstitialIfReady();
+		await showAdInList();
 	} catch (error) {
 		if (!helpers.isCancelled(error)) console.error(error);
 	}
+}
+
+async function showAdInList() {
+	if (isListVisible()) await helpers.showInterstitialIfReady();
 }
 
 /**
@@ -872,15 +867,29 @@ function isListVisible() {
 
 /**
  * Updates the affected rows only, so searches and scroll positions survive.
- * @param {import("lib/pluginInstall").default} pluginInstall
+ * @param {string} id plugin id
  */
-function showInstalled({ id, status }) {
-	if (status !== "installed") return;
-	const selector = `:scope>[data-plugin-id="${CSS.escape(id)}"]`;
-	for (const $list of [$explore.$ul, $searchResult]) {
-		$list.get(selector)?.showInstalled();
+function showInstalled(id) {
+	for (const $row of getRows(id, $explore.$ul, $searchResult)) {
+		$row.setInstalled(true);
 	}
 	if (!$installed.collapsed) $installed.ontoggle();
+}
+
+/**
+ * @param {string} id plugin id
+ */
+function showUninstalled(id) {
+	for (const $row of getRows(id, $explore.$ul, $searchResult)) {
+		$row.setInstalled(false);
+	}
+	for (const $row of getRows(id, $installed.$ul)) $row.remove();
+	if (!$installed.$ul.childElementCount) $installed.collapse();
+}
+
+function getRows(id, ...$lists) {
+	const selector = `:scope>[data-plugin-id="${CSS.escape(id)}"]`;
+	return $lists.map(($list) => $list.get(selector)).filter(Boolean);
 }
 
 async function loadAd() {
@@ -892,39 +901,22 @@ async function loadAd() {
 	}
 }
 
-async function uninstall(id) {
+async function uninstall(id, name) {
+	if (!(await confirmUninstall(name))) return;
+
+	const $rows = getRows(id, $explore.$ul, $searchResult, $installed.$ul);
+	for (const $row of $rows) $row.classList.add("busy");
+	const adLoad = loadAd();
 	try {
-		const pluginDir = Url.join(PLUGIN_DIR, id);
-		const state = await InstallState.new(id);
-		await Promise.all([
-			loadAd(),
-			fsOperation(pluginDir).delete(),
-			state.delete(state.storeUrl),
-		]);
-		const pluginMainScript = document.getElementById(`${id}-mainScript`);
-		if (pluginMainScript) document.head.removeChild(pluginMainScript);
-		acode.unmountPlugin(id);
-
-		const searchInput = container.querySelector('input[name="search-ext"]');
-		if (searchInput) {
-			searchInput.value = "";
-			$searchResult.content = "";
-			// Reset filter state when clearing search results
-			currentFilter = null;
-			filterHasMore = true;
-			isFilterLoading = false;
-			$searchResult.onscroll = null;
-			updateHeight($searchResult);
-			if ($installed.collapsed) {
-				$installed.expand();
-			}
-		}
-
-		// Show Ad If Its Free Version, interstitial Ad(iad) is loaded.
-		await helpers.showInterstitialIfReady();
-	} catch (err) {
-		helpers.error(err);
+		await uninstallPlugin(id);
+		showUninstalled(id);
+	} catch (error) {
+		for (const $row of $rows) $row.classList.remove("busy");
+		helpers.error(error);
+		return;
 	}
+	await adLoad;
+	await showAdInList();
 }
 
 async function more_plugin_action(id, pluginName) {
@@ -942,7 +934,7 @@ async function more_plugin_action(id, pluginName) {
 	);
 
 	actions.push(strings.uninstall);
-	const action = await select("Action", actions);
+	const action = await select(pluginName, actions);
 	if (!action) return;
 	switch (action) {
 		case strings.settings:
@@ -950,13 +942,7 @@ async function more_plugin_action(id, pluginName) {
 			pluginSettings.show();
 			break;
 		case strings.uninstall:
-			await uninstall(id);
-			if (!$explore.collapsed) {
-				$explore.ontoggle();
-			}
-			if (!$installed.collapsed) {
-				$installed.ontoggle();
-			}
+			await uninstall(id, pluginName);
 			break;
 		case strings.disable || "Disable":
 		// fallthrough

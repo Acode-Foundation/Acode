@@ -63,6 +63,7 @@ import files from "lib/fileList";
 import fileTypeHandler from "lib/fileTypeHandler";
 import fonts from "lib/fonts";
 import fullscreen from "lib/fullscreen";
+import isPluginInstalled from "lib/isPluginInstalled";
 import {
 	BROKEN_PLUGINS,
 	LOADED_PLUGINS,
@@ -598,8 +599,7 @@ class Acode {
 	 */
 	installPlugin(pluginId, installerPluginName) {
 		return new Promise((resolve, reject) => {
-			fsOperation(Url.join(PLUGIN_DIR, pluginId))
-				.exists()
+			isPluginInstalled(pluginId)
 				.then((isPluginExists) => {
 					if (isPluginExists) {
 						reject(new Error("Plugin already installed"));

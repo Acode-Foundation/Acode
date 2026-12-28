@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import tag from "html-tag-js";
-import Ref from "html-tag-js/ref";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
@@ -15,14 +14,17 @@ it("shows the running install and hides once it is over", async () => {
 	const { install, finish } = startInstall(installs, "a.plugin");
 	expect($progress.hidden).toBe(false);
 	install.showDownloadProgress(1, 4);
-	const $bar = $progress.querySelector('[role="progressbar"]');
-	expect($progress.textContent).toContain("downloading... 25%");
-	expect($bar.getAttribute("aria-valuenow")).toBe("25");
-	expect($bar.style.getPropertyValue("--install-percent")).toBe("25%");
+	expect(readStatus($progress)).toEqual(["downloading...", "25%"]);
+	const $status = $progress.querySelector('[role="progressbar"]');
+	expect($status.getAttribute("aria-valuenow")).toBe("25");
+	expect($status.getAttribute("aria-valuetext")).toBe("downloading... 25%");
+	expect($status.querySelector("button")).toBeNull();
+	expect($progress.style.getPropertyValue("--install-percent")).toBe("25%");
 
 	install.setMessage("loading...");
-	expect($bar.classList.contains("indeterminate")).toBe(true);
-	expect($bar.hasAttribute("aria-valuenow")).toBe(false);
+	expect($progress.classList.contains("indeterminate")).toBe(true);
+	expect($status.hasAttribute("aria-valuenow")).toBe(false);
+	expect(readStatus($progress)).toEqual(["loading...", ""]);
 
 	finish();
 	await install.finished;
@@ -36,17 +38,66 @@ it("joins an install that is already running and follows only its plugin", () =>
 	const $other = InstallProgress({ id: "other" });
 	document.body.append($running, $other);
 	install.showWriteProgress(1, 2);
-	expect($running.textContent).toContain("installing 50%");
+	expect(readStatus($running)).toEqual(["installing", "50%"]);
 	expect($other.hidden).toBe(true);
 });
 
-it("cancels without opening the row and hides cancel once files are written", async () => {
+it("shows a dependency's install in its own row while it runs", () => {
 	const { InstallProgress, installs } = setup();
+	const $dependency = InstallProgress({ id: "dependency" });
+	document.body.append($dependency);
+	const { install } = startInstall(installs, "parent");
+	expect($dependency.hidden).toBe(true);
+	install.startDependency({ id: "dependency", name: "Dependency" });
+	install.showDownloadProgress(1, 2);
+	expect($dependency.hidden).toBe(false);
+	expect(readStatus($dependency)).toEqual([
+		"Dependency: downloading...",
+		"50%",
+	]);
+	install.finishDependency();
+	expect($dependency.hidden).toBe(true);
+});
+
+it("hides the bar of a dependency's row that was added in the last step", () => {
+	const { InstallProgress, installs } = setup();
+	const { install } = startInstall(installs, "parent");
+	install.startDependency({ id: "dependency", name: "Dependency" });
+	install.setMessage("loading...");
+	const $dependency = InstallProgress({ id: "dependency" });
+	document.body.append($dependency);
+	expect($dependency.hidden).toBe(false);
+
+	const installed = vi.fn();
+	installs.onPluginInstalled(installed);
+	install.finishDependency();
+	expect($dependency.hidden).toBe(true);
+	expect(installed.mock.calls).toEqual([["dependency"]]);
+});
+
+it("keeps the copies that a search shows working, and the rows it removed", () => {
+	const { InstallProgress, installs } = setup();
+	const $progress = InstallProgress({ id: "plugin" });
+	document.body.append($progress);
+	const { install } = startInstall(installs, "plugin");
+	const $copy = $progress.cloneNode(true);
+	document.body.replaceChildren($copy);
+	install.showDownloadProgress(1, 2);
+	expect(readStatus($copy)).toEqual(["downloading...", "50%"]);
+
+	$copy.querySelector("button").click();
+	expect(install.status).toBe("cancelled");
+	expect($copy.hidden).toBe(true);
+	expect($progress.hidden).toBe(true);
+});
+
+it("cancels without opening the row and hides cancel once files are written", async () => {
+	const { InstallRing, installs } = setup();
 	const { install } = startInstall(installs, "plugin");
 	const onclick = vi.fn();
 	const $row = tag("div", {
 		onclick,
-		child: InstallProgress({ id: "plugin" }),
+		child: InstallRing({ id: "plugin" }),
 	});
 	document.body.append($row);
 	const $cancel = $row.querySelector("button");
@@ -69,7 +120,8 @@ it("replaces the progress notification with the result", async () => {
 	install.showDownloadProgress(1, 2);
 	expect(progress.loading()).toBe(true);
 	expect(progress.progress()).toBe(50);
-	expect(progress.message()).toBe("downloading... 50%");
+	expect(progress.message()).toBe("downloading...");
+	expect(progress.progressText()).toBe("50%");
 	finish();
 	await shown;
 	expect(fixture.close).toHaveBeenCalledWith("notification");
@@ -77,6 +129,25 @@ it("replaces the progress notification with the result", async () => {
 		type: "success",
 		message: "installed",
 	});
+});
+
+it("pops up only while the page does not show the progress", () => {
+	const fixture = setupNotification();
+	const { install } = startInstall(fixture.installs, "plugin");
+	fixture.showInstallNotification(install);
+	expect(fixture.push.mock.calls[0][0].toast).toBe(true);
+
+	const $row = fixture.InstallRing({ id: "plugin" });
+	document.body.append($row);
+	$row.getBoundingClientRect = () => ({
+		width: 34,
+		left: 10,
+		right: 44,
+		top: 10,
+		bottom: 44,
+	});
+	fixture.showInstallNotification(install);
+	expect(fixture.push.mock.calls[1][0].toast).toBe(false);
 });
 
 it("reports a failure but stays quiet about a cancelled install", async () => {
@@ -98,6 +169,12 @@ it("reports a failure but stays quiet about a cancelled install", async () => {
 	expect(fixture.push).toHaveBeenCalledTimes(3);
 });
 
+function readStatus($progress) {
+	return [".install-message", ".install-progress-text"].map(
+		(selector) => $progress.querySelector(selector).textContent,
+	);
+}
+
 function startInstall(installs, id) {
 	let finish;
 	const install = new installs.default(id);
@@ -112,15 +189,13 @@ function setup() {
 	const environment = {
 		strings: new Proxy({}, { get: (target, key) => key }),
 		AbortController,
-		CSS: { escape: (text) => text },
 		document,
 		tag,
 	};
 	const installs = loadSourceModule(
 		"src/lib/pluginInstall.js",
 		{
-			"./downloadProgress": (done, total, label) =>
-				`${label} ${(done / total) * 100}%`,
+			"./downloadProgress": (done, total) => `${(done / total) * 100}%`,
 		},
 		environment,
 	);
@@ -129,17 +204,21 @@ function setup() {
 		{
 			"./style.scss": {},
 			"html-tag-js": tag,
-			"html-tag-js/ref": Ref,
 			"lib/pluginInstall": installs,
 		},
 		environment,
 	);
 	component.trackInstalls(document.body);
-	return { InstallProgress: component.default, installs, environment };
+	return {
+		InstallProgress: component.default,
+		InstallRing: component.InstallRing,
+		installs,
+		environment,
+	};
 }
 
 function setupNotification() {
-	const { installs, environment } = setup();
+	const { InstallRing, installs, environment } = setup();
 	const push = vi.fn(() => "notification");
 	const close = vi.fn();
 	const showInstallNotification = loadSourceModule(
@@ -154,7 +233,7 @@ function setupNotification() {
 				closeNotification: close,
 			},
 		},
-		environment,
+		{ ...environment, CSS, innerWidth: 400, innerHeight: 800 },
 	).default;
-	return { installs, push, close, showInstallNotification };
+	return { InstallRing, installs, push, close, showInstallNotification };
 }

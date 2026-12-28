@@ -7,9 +7,7 @@ import loadPluginInstaller, {
 it("installs a dependency that has its own dependency", async () => {
 	const fixture = await setup();
 	await fixture.install("file:///parent.zip");
-	expect(fixture.confirm.mock.calls[0][1]).toMatch(
-		/<br \/><br \/>Nested, Direct$/,
-	);
+	expect(fixture.confirm.mock.calls[0][1]).toBe("Needs Nested, Direct");
 	expect(fixture.downloads).toEqual(["nested", "direct"]);
 	expect(fixture.loaded.mock.calls).toEqual([
 		["nested", true],
@@ -18,15 +16,144 @@ it("installs a dependency that has its own dependency", async () => {
 	]);
 });
 
+it("reports each installed plugin, also when the parent fails", async () => {
+	const fixture = await setup();
+	const installed = [];
+	fixture.onPluginInstalled((id) => installed.push(id));
+	fixture.loaded.mockImplementation(async (id) => {
+		if (id === "parent") throw new Error("broken");
+	});
+	await expect(fixture.install("file:///parent.zip")).rejects.toThrow("broken");
+	expect(installed).toEqual(["nested", "direct"]);
+
+	await fixture.install("file:///other.zip");
+	expect(installed).toEqual(["nested", "direct", "other"]);
+});
+
 it("installs a dependency whose own dependency is already up to date", async () => {
 	const fixture = await setup({ installedNestedVersion: "1.0.0" });
 	await fixture.install("file:///parent.zip");
-	expect(fixture.confirm.mock.calls[0][1]).toMatch(/<br \/><br \/>Direct$/);
+	expect(fixture.confirm.mock.calls[0][1]).toBe("Needs Direct");
 	expect(fixture.downloads).toEqual(["direct"]);
 	expect(fixture.loaded.mock.calls).toEqual([
 		["direct", true],
 		["parent", true],
 	]);
+});
+
+it("installs and loads a dependency once for two parents", async () => {
+	const fixture = await setup();
+	const events = [];
+	let finishLoading;
+	fixture.loaded.mockImplementation(async (id) => {
+		events.push(`load ${id}`);
+		if (id === "nested") {
+			await new Promise((resolve) => {
+				finishLoading = resolve;
+			});
+		}
+		events.push(`loaded ${id}`);
+	});
+	const installs = [
+		fixture.install("file:///parent.zip"),
+		fixture.install("file:///other.zip"),
+	];
+	await vi.waitFor(() => expect(finishLoading).toBeDefined());
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(events).toEqual(["load nested"]);
+	finishLoading();
+	await Promise.all(installs);
+	expect(fixture.downloads).toEqual(["nested", "direct"]);
+	expect(events.filter((event) => event === "loaded direct")).toHaveLength(1);
+	for (const parent of ["parent", "other"]) {
+		expect(events.indexOf(`load ${parent}`)).toBeGreaterThan(
+			events.indexOf("loaded direct"),
+		);
+	}
+});
+
+it("shows a shared dependency under the install that downloads it", async () => {
+	const fixture = await setup();
+	const sources = ["file:///parent.zip", "file:///other.zip"];
+	const answers = [];
+	fixture.confirm.mockImplementation(
+		() => new Promise((resolve) => answers.push(resolve)),
+	);
+	let owners;
+	fixture.loaded.mockImplementationOnce(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		owners = sources.filter((source) =>
+			fixture.getActiveInstall(source).isInstalling("nested"),
+		);
+	});
+	const installs = sources.map((source) => fixture.install(source));
+	await vi.waitFor(() => expect(answers).toHaveLength(2));
+	for (const answer of answers) answer(true);
+	await Promise.all(installs);
+	expect(owners).toHaveLength(1);
+});
+
+it("installs an unfinished dependency again", async () => {
+	const fixture = await setup();
+	fixture.files.set("file:///plugins/nested", null);
+	fixture.files.set("file:///plugins/nested/main.js", "half");
+	await fixture.install("file:///parent.zip");
+	expect(fixture.downloads).toEqual(["nested", "direct"]);
+	expect(fixture.files.get("file:///plugins/nested/main.js")).not.toBe("half");
+});
+
+it("installs a shared dependency itself when the first parent failed to", async () => {
+	const fixture = await setup();
+	fixture.loaded.mockImplementationOnce(async () => {
+		throw new Error("broken");
+	});
+	const results = await Promise.allSettled([
+		fixture.install("file:///parent.zip"),
+		fixture.install("file:///other.zip"),
+	]);
+	expect(results.map(({ status }) => status).sort()).toEqual([
+		"fulfilled",
+		"rejected",
+	]);
+	expect(fixture.downloads).toEqual(["nested", "nested", "direct"]);
+});
+
+it("cannot be cancelled while a dependency is written or loaded", async () => {
+	const fixture = await setup();
+	const cancellable = [];
+	fixture.loaded.mockImplementation(async (id) => {
+		const install = fixture.getActiveInstall("file:///parent.zip");
+		cancellable.push([id, install.canCancel]);
+		install.cancel();
+	});
+	fixture.onDownload((id) => {
+		const install = fixture.getActiveInstall("file:///parent.zip");
+		cancellable.push([`download ${id}`, install.canCancel]);
+	});
+	await fixture.install("file:///parent.zip");
+	expect(cancellable).toEqual([
+		["download nested", true],
+		["nested", false],
+		["download direct", true],
+		["direct", false],
+		["parent", false],
+	]);
+});
+
+it("keeps a finished dependency when the next download is cancelled", async () => {
+	const fixture = await setup();
+	fixture.onDownload((id) => {
+		if (id === "direct") {
+			fixture.getActiveInstall("file:///parent.zip").cancel();
+		}
+	});
+	await expect(fixture.install("file:///parent.zip")).rejects.toMatchObject({
+		code: 0,
+	});
+	expect(fixture.loaded.mock.calls).toEqual([["nested", true]]);
+	expect(fixture.files.has("file:///plugins/nested/plugin.json")).toBe(true);
+	expect(fixture.files.has("file:///plugins/direct")).toBe(false);
+	expect(fixture.files.has("file:///plugins/parent")).toBe(false);
 });
 
 async function setup({ installedNestedVersion } = {}) {
@@ -53,17 +180,13 @@ async function setup({ installedNestedVersion } = {}) {
 		zip.file("main.js", "");
 		return zip.generateAsync({ type: "uint8array" });
 	};
-	const files = new Map([
-		["file:///plugins", null],
-		[
-			"file:///parent.zip",
-			await pluginZip({
-				id: "parent",
-				main: "main.js",
-				dependencies: ["direct"],
-			}),
-		],
-	]);
+	const files = new Map([["file:///plugins", null]]);
+	for (const id of ["parent", "other"]) {
+		files.set(
+			`file:///${id}.zip`,
+			await pluginZip({ id, main: "main.js", dependencies: ["direct"] }),
+		);
+	}
 	if (installedNestedVersion) {
 		files.set("file:///plugins/nested", null);
 		files.set(
@@ -72,6 +195,7 @@ async function setup({ installedNestedVersion } = {}) {
 		);
 	}
 	const downloads = [];
+	let notifyDownload = () => {};
 	const fsOperation = (...parts) => {
 		const url = join(...parts);
 		return {
@@ -81,6 +205,7 @@ async function setup({ installedNestedVersion } = {}) {
 				if (url.startsWith(`${api}download/`)) {
 					const id = url.slice(`${api}download/`.length).split("?")[0];
 					downloads.push(id);
+					notifyDownload(id);
 					if (!manifests[id]) throw new Error(`404 ${url}`);
 					return pluginZip(manifests[id]);
 				}
@@ -92,17 +217,36 @@ async function setup({ installedNestedVersion } = {}) {
 			createDirectory: async (name) => files.set(join(url, name), null),
 			createFile: async (name) => files.set(join(url, name), ""),
 			writeFile: async (data) => files.set(url, data),
-			delete: async () => files.delete(url),
+			delete: async () => {
+				for (const path of files.keys())
+					if (path.startsWith(url)) files.delete(path);
+			},
 			lsDir: async () => [],
 		};
 	};
 	const confirm = vi.fn(async () => true);
 	const loaded = vi.fn();
-	const { installPlugin: install } = loadPluginInstaller({
+	const {
+		installPlugin: install,
+		getActiveInstall,
+		onPluginInstalled,
+	} = loadPluginInstaller({
 		fileSystem: fsOperation,
 		confirm,
 		loadPlugin: loaded,
 		isVersionGreater: (a, b) => a > b,
 	});
-	return { install, confirm, downloads, loaded };
+	const onDownload = (listener) => {
+		notifyDownload = listener;
+	};
+	return {
+		install,
+		confirm,
+		downloads,
+		files,
+		getActiveInstall,
+		loaded,
+		onDownload,
+		onPluginInstalled,
+	};
 }

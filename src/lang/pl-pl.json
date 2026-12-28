@@ -1035,6 +1035,8 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
+	"uninstall plugin confirmation": "Odinstalować „{name}”? Jego pliki zostaną usunięte.",
+	"plugin needs dependencies": "Ta wtyczka wymaga także: {plugins}. Zainstalować wszystko?",
 	"purchase pending info": "Twoja płatność jest nadal przetwarzana. Może to potrwać kilka minut lub dłużej. Nie musisz płacić ponownie: zakup będzie dostępny, gdy tylko płatność zostanie zakończona.",
 	"payment failed": "Płatność nie powiodła się",
 	"payment failed info": "Płatność za {name} nie powiodła się. Możesz ponowić zakup w dowolnej chwili.",

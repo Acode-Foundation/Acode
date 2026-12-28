@@ -59,8 +59,6 @@ dayjs.updateLocale("en", {
 	},
 });
 
-export const cleanups = [];
-
 export default (props) => {
 	const {
 		id,

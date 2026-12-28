@@ -102,7 +102,6 @@ async function open(purchases = []) {
 				views.push(props);
 				return document.createElement("div");
 			},
-			cleanups: [],
 		},
 		"components/installProgress": { trackInstalls: () => () => {} },
 		"components/page": { default: () => page },
@@ -121,7 +120,11 @@ async function open(purchases = []) {
 		"lib/auth": { default: {}, loginEvents: { on: vi.fn(), off: vi.fn() } },
 		"lib/config": { default: { API_BASE: "https://example.test/api" } },
 		"lib/installPlugin": { default: installPlugin },
-		"lib/pluginInstall": { getActiveInstall: () => undefined },
+		"lib/isPluginInstalled": { default: async () => false },
+		"lib/pluginInstall": {
+			getInstallUsing: () => undefined,
+			onPluginInstalled: () => () => {},
+		},
 		"lib/purchaseWatch": purchaseWatch,
 		"lib/platform": { default: { pluginPurchases: true } },
 		"lib/settings": { default: { uiSettings: {} } },
