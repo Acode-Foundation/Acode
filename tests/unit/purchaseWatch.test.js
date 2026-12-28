@@ -161,11 +161,14 @@ describe("a completed purchase", () => {
 		]);
 	});
 
-	it("isn't reported if it belongs to another Google account", async () => {
+	it("stays watched if it belongs to another Google account", async () => {
 		serverStatus = 200;
 		await vi.advanceTimersByTimeAsync(MINUTE);
 		await store.default();
 		expect(changes).toEqual([]);
+		serverStatus = 403;
+		await store.default();
+		expect(changes).toEqual([["My plugin", "refunded"]]);
 	});
 
 	it("is checked again later if the server can't tell", async () => {

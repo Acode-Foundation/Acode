@@ -78,7 +78,7 @@ async function compare(item, purchase) {
 		return;
 	}
 	const isGone = item.pending || !item.pluginId || (await isTakenBack(item));
-	if (!forget(item) || !isGone) return;
+	if (!isGone || !forget(item)) return;
 	announce(item, item.pending ? "failed" : "refunded");
 }
 
