@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "V případě selhání zkuste znovu ftp/sftp",
 	"more": "Více",
 	"thank you :)": "Děkuji :)",
-	"purchase pending": "nákup čeká na vyřízení",
+	"purchase pending": "Nákup čeká na vyřízení",
 	"cancelled": "zrušeno",
 	"local": "Lokální",
 	"remote": "Vzdálený",
@@ -1035,5 +1035,9 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
-	"purchase pending info": "Your payment is still being processed. This can take a few minutes or longer. You don’t need to pay again: your purchase will be available as soon as the payment is complete."
+	"purchase pending info": "Vaše platba se stále zpracovává. Může to trvat několik minut i déle. Nemusíte platit znovu: nákup bude k dispozici, jakmile bude platba dokončena.",
+	"payment failed": "Platba se nezdařila",
+	"payment failed info": "Platba za {name} neproběhla. Nákup můžete kdykoli zopakovat.",
+	"purchase ended": "Nákup již není aktivní",
+	"purchase ended info": "{name} už není mezi vašimi nákupy na Google Play, například kvůli vrácení peněz, a proto dojde k vypnutí. Pokud používáte více účtů Google, přepněte na ten, kterým jste nakoupili."
 }

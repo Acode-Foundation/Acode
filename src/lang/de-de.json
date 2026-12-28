@@ -1035,5 +1035,9 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
-	"purchase pending info": "Your payment is still being processed. This can take a few minutes or longer. You don’t need to pay again: your purchase will be available as soon as the payment is complete."
+	"purchase pending info": "Ihre Zahlung wird noch verarbeitet. Das kann einige Minuten oder länger dauern. Sie müssen nicht noch einmal bezahlen: Ihr Kauf ist verfügbar, sobald die Zahlung abgeschlossen ist.",
+	"payment failed": "Zahlung fehlgeschlagen",
+	"payment failed info": "Ihre Zahlung für {name} ist fehlgeschlagen. Sie können den Kauf jederzeit wiederholen.",
+	"purchase ended": "Kauf nicht mehr aktiv",
+	"purchase ended info": "{name} wird bei Google Play nicht mehr als Ihr Kauf aufgeführt, zum Beispiel wegen einer Erstattung, und wird deshalb deaktiviert. Wenn Sie mehrere Google-Konten verwenden, wechseln Sie zu dem Konto, mit dem Sie gekauft haben."
 }

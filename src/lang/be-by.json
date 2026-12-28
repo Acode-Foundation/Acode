@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "Пры няўдачы паўтараць спробу падлучэння да ftp/sftp",
 	"more": "Яшчэ",
 	"thank you :)": "Дзякуй :)",
-	"purchase pending": "чаканне куплі",
+	"purchase pending": "Аплата апрацоўваецца",
 	"cancelled": "скасавана",
 	"local": "Лакальны",
 	"remote": "Адлеглы",
@@ -1035,5 +1035,9 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
-	"purchase pending info": "Your payment is still being processed. This can take a few minutes or longer. You don’t need to pay again: your purchase will be available as soon as the payment is complete."
+	"purchase pending info": "Ваш плацёж яшчэ апрацоўваецца. Гэта можа заняць некалькі хвілін або больш. Плаціць яшчэ раз не трэба: пакупка стане даступнай, як толькі аплата завершыцца.",
+	"payment failed": "Аплата не прайшла",
+	"payment failed info": "Плацёж за {name} не прайшоў. Вы можаце паўтарыць пакупку ў любы час.",
+	"purchase ended": "Пакупка больш не дзейнічае",
+	"purchase ended info": "{name} больш няма сярод вашых пакупак у Google Play, напрыклад, з-за вяртання грошай, таму будзе адключана. Калі ў вас некалькі ўліковых запісаў Google, пераключыцеся на той, з якога была зроблена пакупка."
 }

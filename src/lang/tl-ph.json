@@ -1035,5 +1035,9 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
-	"purchase pending info": "Your payment is still being processed. This can take a few minutes or longer. You don’t need to pay again: your purchase will be available as soon as the payment is complete."
+	"purchase pending info": "Pinoproseso pa ang iyong bayad. Maaari itong tumagal nang ilang minuto o higit pa. Hindi mo kailangang magbayad ulit: magagamit mo ang iyong binili sa sandaling makumpleto ang bayad.",
+	"payment failed": "Nabigo ang pagbabayad",
+	"payment failed info": "Hindi natuloy ang iyong bayad para sa {name}. Maaari mo itong bilhin ulit kahit kailan mo gusto.",
+	"purchase ended": "Hindi na aktibo ang pagbili",
+	"purchase ended info": "Wala na ang {name} sa iyong mga binili sa Google Play, halimbawa dahil na-refund ito, kaya io-off ito. Kung marami kang Google account, lumipat sa ginamit mo sa pagbili nito."
 }

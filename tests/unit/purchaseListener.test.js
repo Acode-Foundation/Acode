@@ -1,10 +1,17 @@
 import alert from "dialogs/alert";
 import purchaseListener from "handlers/purchase";
+import { watchPurchase } from "lib/purchaseWatch";
 import helpers from "utils/helpers";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("dialogs/alert", () => ({ default: vi.fn() }));
-vi.mock("utils/helpers", () => ({ default: { error: vi.fn() } }));
+vi.mock("lib/purchaseWatch", () => ({ watchPurchase: vi.fn() }));
+vi.mock("utils/helpers", () => ({
+	default: {
+		error: vi.fn(),
+		promisify: (fn) => new Promise((resolve, reject) => fn(resolve, reject)),
+	},
+}));
 
 const purchase = {
 	productIds: ["plugin"],
@@ -15,11 +22,14 @@ let onpurchase;
 let onerror;
 let receive;
 let fail;
+let resume;
+let owned;
 
 beforeEach(() => {
+	vi.clearAllMocks();
+	owned = [];
 	vi.stubGlobal("strings", {
 		failed: "failed",
-		canceled: "canceled",
 		"purchase pending": "Purchase pending",
 		"purchase pending info": "Still being processed.",
 	});
@@ -28,11 +38,15 @@ beforeEach(() => {
 		PURCHASE_STATE_PURCHASED: 1,
 		PURCHASE_STATE_PENDING: 2,
 		ITEM_ALREADY_OWNED: 7,
+		USER_CANCELED: 1,
+		getPurchases: vi.fn((success) => success(owned)),
 		acknowledgePurchase: vi.fn((_token, success) => success()),
 	});
 	onpurchase = vi.fn();
 	onerror = vi.fn();
-	[receive, fail] = purchaseListener(onpurchase, onerror, "plugin");
+	[receive, fail, resume] = purchaseListener(onpurchase, onerror, "plugin", {
+		name: "My plugin",
+	});
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -48,9 +62,35 @@ test.each([
 	expect(iap.acknowledgePurchase).toHaveBeenCalledTimes(isAcknowledged ? 0 : 1);
 });
 
-test("has no purchase to hand on if it is owned already", () => {
-	fail(iap.ITEM_ALREADY_OWNED);
+test.each([
+	["isn't listed", (success) => success([])],
+	["can't be looked up", (_success, reject) => reject(-1)],
+])("trusts the store that it is owned already if it %s", async (_name, getPurchases) => {
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	iap.getPurchases.mockImplementation(getPurchases);
+	await fail(iap.ITEM_ALREADY_OWNED);
 	expect(onpurchase).toHaveBeenCalledExactlyOnceWith(undefined);
+});
+
+test("hands on the purchase that is owned already", async () => {
+	owned = [{ ...purchase, productIds: ["other"] }, purchase];
+	await fail(iap.ITEM_ALREADY_OWNED);
+	expect(onpurchase).toHaveBeenCalledExactlyOnceWith(purchase);
+});
+
+test("doesn't take a pending payment for an owned product", async () => {
+	owned = [{ ...purchase, purchaseState: 2 }];
+	await fail(iap.ITEM_ALREADY_OWNED);
+	expect(onpurchase).not.toHaveBeenCalled();
+	expect(onerror).toHaveBeenCalledExactlyOnceWith("Purchase pending");
+});
+
+test("says whether there was a purchase to go on with", async () => {
+	expect(await resume()).toBe(false);
+	expect(onpurchase).not.toHaveBeenCalled();
+	owned = [purchase];
+	expect(await resume()).toBe(true);
+	expect(onpurchase).toHaveBeenCalledExactlyOnceWith(purchase);
 });
 
 test("reports a purchase that can't be completed", async () => {
@@ -68,8 +108,21 @@ test("asks to wait for a pending payment, and completes it once it clears", () =
 		"Purchase pending",
 		"Still being processed.",
 	);
+	expect(watchPurchase).toHaveBeenCalledExactlyOnceWith({
+		name: "My plugin",
+		productId: "plugin",
+		purchaseToken: "token",
+		pending: true,
+	});
 	expect(helpers.error).not.toHaveBeenCalled();
 	expect(onerror).toHaveBeenCalledExactlyOnceWith("Purchase pending");
 	receive([purchase]);
 	expect(onpurchase).toHaveBeenCalledOnce();
+});
+
+test("passes on the store's error code, which says what went wrong", () => {
+	fail(12);
+	expect(onerror).toHaveBeenCalledExactlyOnceWith(12);
+	fail(1);
+	expect(onerror).toHaveBeenLastCalledWith(iap.USER_CANCELED);
 });

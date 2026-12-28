@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "Thử lại ftp/sftp khi thất bại",
 	"more": "Thêm",
 	"thank you :)": "Cảm ơn :)",
-	"purchase pending": "đang xử lý giao dịch",
+	"purchase pending": "Đang xử lý giao dịch",
 	"cancelled": "đã hủy",
 	"local": "Nội bộ",
 	"remote": "Từ xa",
@@ -1035,5 +1035,9 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
-	"purchase pending info": "Your payment is still being processed. This can take a few minutes or longer. You don’t need to pay again: your purchase will be available as soon as the payment is complete."
+	"purchase pending info": "Khoản thanh toán của bạn vẫn đang được xử lý. Việc này có thể mất vài phút hoặc lâu hơn. Bạn không cần thanh toán lại: giao dịch mua sẽ có hiệu lực ngay khi thanh toán hoàn tất.",
+	"payment failed": "Thanh toán không thành công",
+	"payment failed info": "Khoản thanh toán cho {name} không thành công. Bạn có thể mua lại bất cứ lúc nào.",
+	"purchase ended": "Giao dịch mua không còn hiệu lực",
+	"purchase ended info": "{name} không còn trong danh sách mua của bạn trên Google Play, chẳng hạn do đã được hoàn tiền, nên sẽ bị tắt. Nếu bạn dùng nhiều tài khoản Google, hãy chuyển sang tài khoản đã dùng để mua."
 }

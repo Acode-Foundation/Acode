@@ -1035,5 +1035,9 @@
 	"theme-editor:borderColor": "Elválasztók",
 	"theme-editor:scrollbarColor": "Görgetősáv",
 	"theme-editor:boxShadowColor": "Árnyékok",
-	"purchase pending info": "Your payment is still being processed. This can take a few minutes or longer. You don’t need to pay again: your purchase will be available as soon as the payment is complete."
+	"purchase pending info": "A fizetés feldolgozása még folyamatban van. Ez néhány percig vagy tovább is tarthat. Nem kell újra fizetnie: a vásárlás a fizetés befejeződése után azonnal elérhető lesz.",
+	"payment failed": "Sikertelen fizetés",
+	"payment failed info": "A(z) {name} kifizetése nem sikerült. Bármikor újra megvásárolhatja.",
+	"purchase ended": "A vásárlás már nem aktív",
+	"purchase ended info": "A(z) {name} már nem szerepel a Google Play-vásárlásai között, például visszatérítés miatt, ezért ki lesz kapcsolva. Ha több Google-fiókot használ, váltson arra, amelyikkel vásárolt."
 }

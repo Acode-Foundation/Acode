@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "പരാജയപ്പെടുമ്പോൾ ftp/sftp വീണ്ടും ശ്രമിക്കുക",
 	"more": "മോർ",
 	"thank you :)": "നന്ദി :)",
-	"purchase pending": "Purchase പെന്റിങ്",
+	"purchase pending": "പേയ്‌മെന്റ് പ്രോസസ്സ് ചെയ്യുന്നു",
 	"cancelled": "ക്യാൻസൽ ചെയ്തു",
 	"local": "ലോക്കൽ",
 	"remote": "റിമോട്ട്",
@@ -1035,5 +1035,9 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
-	"purchase pending info": "Your payment is still being processed. This can take a few minutes or longer. You don’t need to pay again: your purchase will be available as soon as the payment is complete."
+	"purchase pending info": "നിങ്ങളുടെ പേയ്‌മെന്റ് ഇപ്പോഴും പ്രോസസ്സ് ചെയ്യുകയാണ്. ഇതിന് കുറച്ച് മിനിറ്റോ അതിൽ കൂടുതലോ എടുത്തേക്കാം. വീണ്ടും പണമടയ്ക്കേണ്ടതില്ല: പേയ്‌മെന്റ് പൂർത്തിയായാലുടൻ നിങ്ങൾ വാങ്ങിയത് ലഭ്യമാകും.",
+	"payment failed": "പേയ്‌മെന്റ് പരാജയപ്പെട്ടു",
+	"payment failed info": "{name} എന്നതിനുള്ള നിങ്ങളുടെ പേയ്‌മെന്റ് പൂർത്തിയായില്ല. നിങ്ങൾക്ക് എപ്പോൾ വേണമെങ്കിലും ഇത് വീണ്ടും വാങ്ങാം.",
+	"purchase ended": "വാങ്ങൽ ഇപ്പോൾ സജീവമല്ല",
+	"purchase ended info": "റീഫണ്ട് പോലുള്ള കാരണങ്ങളാൽ {name} ഇപ്പോൾ Google Play-യിലെ നിങ്ങളുടെ വാങ്ങലുകളിൽ ഇല്ല, അതിനാൽ ഇത് ഓഫാക്കും. നിങ്ങൾ ഒന്നിലധികം Google അക്കൗണ്ടുകൾ ഉപയോഗിക്കുന്നുണ്ടെങ്കിൽ, ഇത് വാങ്ങിയ അക്കൗണ്ടിലേക്ക് മാറുക."
 }

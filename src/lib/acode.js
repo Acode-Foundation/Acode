@@ -657,6 +657,10 @@ class Acode {
 																onpurchase,
 																onerror,
 																product.productId,
+																{
+																	name: remotePlugin.name,
+																	pluginId: remotePlugin.id,
+																},
 															),
 														);
 														return helpers.promisify(

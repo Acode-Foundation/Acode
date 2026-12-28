@@ -74,6 +74,7 @@ import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
 import getPromotionsURL from "lib/promotions";
+import startPurchaseNotices from "lib/purchaseNotices";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
 import { enablePro } from "lib/removeAds";
 import requestStoragePermissions from "lib/requestStoragePermissions";
@@ -474,6 +475,7 @@ async function onAppRendered(proPurchaseCheck) {
 			.then(() => import("pages/sponsor/recovery"))
 			.then(({ default: startSponsorRecovery }) => startSponsorRecovery())
 			.catch(console.error);
+		void proPurchaseCheck.then(startPurchaseNotices).catch(console.error);
 	}
 	if (settings.value.developerMode) setTimeout(startDevTools);
 

@@ -5,9 +5,14 @@ import actionStack from "lib/actionStack";
 import { APP_ICONS } from "lib/appIcons";
 import config from "lib/config";
 import platform from "lib/platform";
-import { onProEnabled, requestProPurchase } from "lib/removeAds";
+import { onPurchaseChange, watchPurchase } from "lib/purchaseWatch";
+import {
+	onProEnabled,
+	PRO_PRODUCT_ID,
+	requestProPurchase,
+} from "lib/removeAds";
 import restoreProPurchase from "lib/restoreProPurchase";
-import billingError from "pages/sponsor/billingError";
+import showPurchaseError from "lib/showPurchaseError";
 import themes from "theme/list";
 import helpers from "utils/helpers";
 import Carousel from "./carousel";
@@ -34,6 +39,8 @@ export default function ProPage({ theme } = {}) {
 			{strings["loading..."]}
 		</p>
 	);
+	const $terms = <p className="pro-terms">{strings["pro one time"]}</p>;
+	let pending = false;
 	const $buy = (
 		<button type="button" className="pro-buy" onclick={purchase}>
 			{strings["pro get"]}
@@ -85,7 +92,7 @@ export default function ProPage({ theme } = {}) {
 				/>
 				<div className="pro-checkout">
 					{$price}
-					<p className="pro-terms">{strings["pro one time"]}</p>
+					{$terms}
 					{$buy}
 				</div>
 				{usesStore && (
@@ -100,12 +107,16 @@ export default function ProPage({ theme } = {}) {
 
 	return new Promise((resolve) => {
 		const unsubscribe = onProEnabled($page.hide);
+		const unsubscribePurchase = onPurchaseChange(({ productId }) => {
+			if (productId === PRO_PRODUCT_ID) setPending(false);
+		});
 		// The page can open by itself while the user is typing.
 		const restoreFocus = dismissKeyboard();
 		actionStack.push({ id: ACTION_ID, action: $page.hide });
 		$page.onhide = () => {
 			controller.abort();
 			unsubscribe();
+			unsubscribePurchase();
 			actionStack.remove(ACTION_ID);
 			resolve(config.HAS_PRO);
 		};
@@ -115,6 +126,7 @@ export default function ProPage({ theme } = {}) {
 		};
 		app.append($page);
 		void showPrice();
+		if (usesStore) void checkPendingPurchase();
 	});
 
 	async function showPrice() {
@@ -127,6 +139,35 @@ export default function ProPage({ theme } = {}) {
 		}
 	}
 
+	async function checkPendingPurchase() {
+		try {
+			const purchases = await helpers.promisify(iap.getPurchases);
+			const isPending = purchases.some(
+				({ productIds, purchaseState }) =>
+					productIds.includes(PRO_PRODUCT_ID) &&
+					purchaseState === iap.PURCHASE_STATE_PENDING,
+			);
+			if (!isPending) return;
+			watchPurchase({
+				productId: PRO_PRODUCT_ID,
+				name: "Acode Pro",
+				pending: true,
+			});
+			setPending(true);
+		} catch (error) {
+			console.warn("Unable to check for a pending Pro purchase", error);
+		}
+	}
+
+	/** Blocks the button while a payment is pending, so that nobody pays twice. */
+	function setPending(value) {
+		pending = value;
+		$buy.disabled = value;
+		$buy.textContent = strings[value ? "purchase pending" : "pro get"];
+		$terms.textContent =
+			strings[value ? "purchase pending info" : "pro one time"];
+	}
+
 	async function purchase() {
 		await runExclusively(async () => {
 			try {
@@ -134,8 +175,9 @@ export default function ProPage({ theme } = {}) {
 			} catch (error) {
 				if (error === globalThis.iap?.ITEM_ALREADY_OWNED) {
 					await restoreProPurchase();
-				} else if (error !== strings["purchase pending"]) {
-					// The purchase listener has already explained a pending payment.
+				} else if (error === strings["purchase pending"]) {
+					setPending(true);
+				} else {
 					showPurchaseError(error);
 				}
 			}
@@ -151,7 +193,8 @@ export default function ProPage({ theme } = {}) {
 		try {
 			await action();
 		} finally {
-			$buy.disabled = $restore.disabled = false;
+			$restore.disabled = false;
+			$buy.disabled = pending;
 		}
 		// Pro can be turned on while this page is still loading.
 		if (config.HAS_PRO && !controller.signal.aborted) $page.hide();
@@ -194,12 +237,4 @@ function getSyncNote() {
 	return strings[
 		platform.isIOS ? "iap-pro-purchase-warning-ios" : "iap-pro-purchase-warning"
 	];
-}
-
-function showPurchaseError(error) {
-	helpers.error(
-		error === globalThis.iap?.ITEM_UNAVAILABLE
-			? strings["no-product-info"]
-			: billingError(error),
-	);
 }

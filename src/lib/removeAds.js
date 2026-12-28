@@ -35,7 +35,7 @@ export function onProEnabled(listener) {
 
 /** Purchase Pro through native billing. Resolves only after purchase confirmation. */
 export default function removeAds({ signal } = {}) {
-	if (signal?.aborted) return Promise.reject(strings.canceled);
+	if (signal?.aborted) return Promise.reject(iap.USER_CANCELED);
 	if (activePurchase) return activePurchase;
 	loader.create(strings["remove ads"], strings["loading..."]);
 	activePurchase = new Promise((resolve, reject) => {
@@ -44,7 +44,7 @@ export default function removeAds({ signal } = {}) {
 		let purchased = false;
 		let alreadyOwned = false;
 		function cancel() {
-			if (!launched) fail(strings.canceled);
+			if (!launched) fail(iap.USER_CANCELED);
 		}
 		function fail(error) {
 			if (settled) return;
@@ -75,22 +75,26 @@ export default function removeAds({ signal } = {}) {
 		try {
 			iap.getProducts(
 				[PRO_PRODUCT_ID],
-				(products) => {
+				async (products) => {
 					if (settled) return;
 					try {
 						const product = products?.find(
 							({ productId }) => productId === PRO_PRODUCT_ID,
 						);
 						if (!product) return fail(strings["no-product-info"]);
-						const [onupdate, onerror] = purchaseListener(
+						const [onupdate, onerror, resume] = purchaseListener(
 							onpurchase,
 							fail,
 							product.productId,
+							{ name: "Acode Pro" },
 						);
 						iap.setPurchaseUpdatedListener(onupdate, (error) => {
 							alreadyOwned = error === iap.ITEM_ALREADY_OWNED;
 							onerror(error);
 						});
+						alreadyOwned = true;
+						if ((await resume()) || settled) return;
+						alreadyOwned = false;
 						launched = true;
 						iap.purchase(product.productId, () => {}, fail);
 					} catch (error) {
@@ -121,11 +125,7 @@ export function requestProPurchase({ signal } = {}) {
 				await removeAds({ signal });
 				return config.HAS_PRO;
 			} catch (error) {
-				if (
-					error === strings.canceled ||
-					error === globalThis.iap?.USER_CANCELED
-				)
-					return false;
+				if (error === iap.USER_CANCELED) return false;
 				throw error;
 			}
 		}

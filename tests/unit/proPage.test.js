@@ -259,7 +259,7 @@ describe("Pro page", () => {
 		expect(page.isConnected).toBe(false);
 	});
 
-	it("does not repeat the pending payment message", async () => {
+	it("blocks the button while a payment is pending, without repeating the message", async () => {
 		const h = setup();
 		h.removeAds.requestProPurchase.mockRejectedValue(
 			strings["purchase pending"],
@@ -267,9 +267,32 @@ describe("Pro page", () => {
 		const { page } = h.open();
 		const buy = page.querySelector(".pro-buy");
 		buy.click();
-		await vi.waitFor(() => expect(buy.disabled).toBe(false));
+		await vi.waitFor(() =>
+			expect(buy.textContent).toBe(strings["purchase pending"]),
+		);
+		await vi.waitFor(() =>
+			expect(page.querySelector(".pro-restore").disabled).toBe(false),
+		);
+		expect(buy.disabled).toBe(true);
 		expect(h.helpers.error).not.toHaveBeenCalled();
 		expect(page.isConnected).toBe(true);
+	});
+
+	it("shows a payment that was pending before, and offers Pro again if it fails", async () => {
+		const h = setup();
+		h.iap.getPurchases.mockImplementation((success) =>
+			success([{ productIds: ["acode_pro_new"], purchaseState: 2 }]),
+		);
+		const { page } = h.open();
+		const buy = page.querySelector(".pro-buy");
+		await vi.waitFor(() => expect(buy.disabled).toBe(true));
+		expect(page.textContent).toContain(strings["purchase pending info"]);
+		h.changePurchase({ productId: "plugin" });
+		expect(buy.disabled).toBe(true);
+		h.changePurchase({ productId: "acode_pro_new" });
+		expect(buy.disabled).toBe(false);
+		expect(buy.textContent).toBe(strings["pro get"]);
+		expect(page.textContent).toContain(strings["pro one time"]);
 	});
 
 	it("restores instead of failing when the store says Pro is already owned", async () => {

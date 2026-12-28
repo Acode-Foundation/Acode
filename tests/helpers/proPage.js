@@ -19,6 +19,8 @@ export default function setup({ external = false, isIOS = false } = {}) {
 	const iap = {
 		ITEM_UNAVAILABLE: 4,
 		ITEM_ALREADY_OWNED: 7,
+		PURCHASE_STATE_PENDING: 2,
+		getPurchases: vi.fn((success) => success([])),
 		getProducts: vi.fn((ids, success) =>
 			success([{ productId: ids[0], price: "$8.00" }]),
 		),
@@ -45,6 +47,14 @@ export default function setup({ external = false, isIOS = false } = {}) {
 		},
 	};
 	const restoreProPurchase = vi.fn(async () => {});
+	let changePurchase;
+	const purchaseWatch = {
+		watchPurchase: vi.fn(),
+		onPurchaseChange: (listener) => {
+			changePurchase = listener;
+			return vi.fn();
+		},
+	};
 	const playFeedback = vi.fn();
 	const frames = [];
 	const sweeps = [];
@@ -89,6 +99,7 @@ export default function setup({ external = false, isIOS = false } = {}) {
 				"lib/actionStack": actionStack,
 				"lib/appIcons": { APP_ICONS },
 				"lib/config": config,
+				"lib/purchaseWatch": purchaseWatch,
 				"lib/platform": { isIOS },
 				"lib/removeAds": removeAds,
 				"lib/restoreProPurchase": restoreProPurchase,
@@ -108,7 +119,9 @@ export default function setup({ external = false, isIOS = false } = {}) {
 		"./carousel": Carousel,
 		"./price": load("pro/price"),
 		"./themePreview": load("pro/themePreview", { "./carousel": Carousel }),
-		"pages/sponsor/billingError": load("sponsor/billingError"),
+		"lib/showPurchaseError": load("../lib/showPurchaseError", {
+			"pages/sponsor/billingError": load("sponsor/billingError"),
+		}),
 	});
 
 	return {
@@ -153,6 +166,7 @@ export default function setup({ external = false, isIOS = false } = {}) {
 			const closed = ProPage(options);
 			return { closed, page: document.querySelector("section") };
 		},
+		changePurchase: (purchase) => changePurchase(purchase),
 		enablePro() {
 			config.HAS_PRO = true;
 			notifyPro();

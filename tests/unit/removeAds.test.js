@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 	loader: { create: vi.fn(), show: vi.fn(), destroy: vi.fn() },
 	external: false,
 }));
+vi.mock("lib/purchaseWatch", () => ({ watchPurchase: vi.fn() }));
 vi.mock("dialogs/alert", () => ({ default: mocks.alert }));
 vi.mock("dialogs/confirm", () => ({ default: mocks.confirm }));
 vi.mock("dialogs/loader", () => ({ default: mocks.loader }));
@@ -17,6 +18,8 @@ vi.mock("utils/helpers", () => ({
 	default: {
 		error: vi.fn(),
 		shouldAllowExternalPurchase: () => mocks.external,
+		promisify: (fn, ...args) =>
+			new Promise((resolve, reject) => fn(...args, resolve, reject)),
 	},
 }));
 vi.mock("lib/auth", () => ({ default: mocks.auth }));
@@ -61,7 +64,6 @@ beforeEach(() => {
 		"purchase pending info": "Please wait",
 		failed: "Failed",
 		success: "Success",
-		canceled: "Cancelled",
 		"thank you :)": "Thanks",
 		"confirm-login": "Login?",
 	});
@@ -76,6 +78,7 @@ beforeEach(() => {
 			purchaseUpdated = ok;
 			purchaseError = fail;
 		}),
+		getPurchases: vi.fn((ok) => ok([])),
 		purchase: vi.fn(),
 		acknowledgePurchase: vi.fn((token, ok) => ok()),
 	});
@@ -268,6 +271,7 @@ describe("shared Pro purchase flow", () => {
 				purchaseToken: "test",
 			},
 		];
+		await vi.waitFor(() => expect(iap.purchase).toHaveBeenCalled());
 		purchaseUpdated(value);
 		await first;
 		purchaseUpdated(value);
@@ -276,6 +280,38 @@ describe("shared Pro purchase flow", () => {
 		expect(mocks.config.HAS_PRO).toBe(true);
 		expect(mocks.alert).toHaveBeenCalledExactlyOnceWith("Success", "Thanks");
 		expect(mocks.suppress).toHaveBeenCalledWith("pro", true);
+	});
+	it("doesn't open the store again while a payment is pending", async () => {
+		iap.getPurchases.mockImplementation((ok) =>
+			ok([{ productIds: ["acode_pro_new"], purchaseState: 2 }]),
+		);
+		await expect(removeAds()).rejects.toBe("Pending");
+		expect(iap.purchase).not.toHaveBeenCalled();
+		expect(mocks.config.HAS_PRO).toBe(false);
+	});
+	it("doesn't unlock Pro if the store calls a pending payment owned", async () => {
+		const result = removeAds();
+		const assertion = expect(result).rejects.toBe("Pending");
+		await vi.waitFor(() => expect(iap.purchase).toHaveBeenCalledOnce());
+		iap.getPurchases.mockImplementation((ok) =>
+			ok([{ productIds: ["acode_pro_new"], purchaseState: 2 }]),
+		);
+		purchaseError(iap.ITEM_ALREADY_OWNED);
+		await assertion;
+		expect(mocks.config.HAS_PRO).toBe(false);
+	});
+	it("doesn't open the store if the page closed during the lookup", async () => {
+		let answer;
+		iap.getPurchases.mockImplementation((ok) => {
+			answer = ok;
+		});
+		const controller = new AbortController();
+		const result = removeAds({ signal: controller.signal });
+		const assertion = expect(result).rejects.toBe(iap.USER_CANCELED);
+		controller.abort();
+		answer([]);
+		await assertion;
+		expect(iap.purchase).not.toHaveBeenCalled();
 	});
 	it("treats cancelled billing as a cancelled request", async () => {
 		const result = requestProPurchase();

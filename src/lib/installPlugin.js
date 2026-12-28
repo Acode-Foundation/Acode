@@ -469,7 +469,10 @@ async function resolveDep(manifest) {
 		}
 
 		iap.setPurchaseUpdatedListener(
-			...purchaseListener(onpurchase, onerror, product.productId),
+			...purchaseListener(onpurchase, onerror, product.productId, {
+				name: manifest.name,
+				pluginId: manifest.id,
+			}),
 		);
 		loaderDialog.setMessage(strings["loading..."]);
 		await helpers.promisify(iap.purchase, product.productId);

@@ -348,6 +348,7 @@ async function Buttons(props) {
 		install,
 		uninstall,
 		purchased,
+		pending,
 		price,
 		buy,
 		minVersionCode,
@@ -404,6 +405,21 @@ async function Buttons(props) {
 			>
 				<i className="icon delete_outline"></i>
 				{strings.uninstall}
+			</button>
+		);
+	}
+
+	if (pending) {
+		return (
+			<button
+				data-type="pending"
+				className="btn btn-secondary"
+				onclick={() =>
+					alert(strings["purchase pending"], strings["purchase pending info"])
+				}
+			>
+				<i className="icon info"></i>
+				{strings["purchase pending"]}
 			</button>
 		);
 	}

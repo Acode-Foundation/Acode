@@ -281,7 +281,7 @@
 	"retry ftp/sftp when fail": "এফটিপি/এসএফটিপি ব্যর্থ হলে, পুনরায় চেষ্টা করুন",
 	"more": "আরো",
 	"thank you :)": "ধন্যবাদ :)",
-	"purchase pending": "ক্রয় অপেক্ষারত",
+	"purchase pending": "ক্রয় প্রক্রিয়াধীন",
 	"cancelled": "বাতিল",
 	"local": "স্থানীয়",
 	"remote": "দূরবর্তী",
@@ -1035,5 +1035,9 @@
 	"theme-editor:borderColor": "Dividers",
 	"theme-editor:scrollbarColor": "Scrollbar",
 	"theme-editor:boxShadowColor": "Shadows",
-	"purchase pending info": "Your payment is still being processed. This can take a few minutes or longer. You don’t need to pay again: your purchase will be available as soon as the payment is complete."
+	"purchase pending info": "আপনার পেমেন্ট এখনও প্রক্রিয়াধীন। এতে কয়েক মিনিট বা তার বেশি সময় লাগতে পারে। আবার পেমেন্ট করার দরকার নেই: পেমেন্ট সম্পন্ন হলেই আপনার ক্রয়টি ব্যবহার করা যাবে।",
+	"payment failed": "পেমেন্ট ব্যর্থ হয়েছে",
+	"payment failed info": "{name}-এর জন্য আপনার পেমেন্ট সম্পন্ন হয়নি। আপনি যেকোনো সময় এটি আবার কিনতে পারেন।",
+	"purchase ended": "ক্রয়টি আর সক্রিয় নেই",
+	"purchase ended info": "Google Play-তে {name} আর আপনার ক্রয়ের তালিকায় নেই, যেমন রিফান্ডের কারণে, তাই এটি বন্ধ করা হবে। আপনি একাধিক Google অ্যাকাউন্ট ব্যবহার করলে, যেটি দিয়ে এটি কিনেছিলেন সেটিতে যান।"
 }
