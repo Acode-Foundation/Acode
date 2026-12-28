@@ -94,7 +94,11 @@ public class Ftp extends Service {
               ftp = ftpProfiles.get(ftpId);
               if (ftp != null) {
                 reply = ftp.getReplyCode();
-                if (ftp.isConnected() && FTPReply.isPositiveCompletion(reply)) {
+                if (
+                  secure == (ftp instanceof FTPSClient) &&
+                  ftp.isConnected() &&
+                  FTPReply.isPositiveCompletion(reply)
+                ) {
                   ftp.setControlEncoding("UTF-8");
                   ftp.setAutodetectUTF8(true);
                   System.setProperty("ftp.client.encoding", "UTF-8");
@@ -1044,8 +1048,13 @@ public class Ftp extends Service {
     boolean active,
     boolean secure
   ) {
-    return (secure ? "ftps://" : "") + username + "@" + host + ":" + port +
-      (active ? "?mode=active" : "");
+    return new JSONArray()
+      .put(secure ? "ftps" : "ftp")
+      .put(username)
+      .put(host)
+      .put(port)
+      .put(active)
+      .toString();
   }
 
   private String errMessage(Exception e) {
