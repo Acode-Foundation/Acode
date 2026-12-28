@@ -14,6 +14,7 @@ import java.lang.reflect.Method;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.HashMap;
+import javax.net.ssl.SSLContext;
 
 import org.apache.commons.net.ftp.*;
 import org.apache.commons.net.ftp.parser.ParserInitializationException;
@@ -84,17 +85,14 @@ public class Ftp extends Service {
             String host = args.optString(0);
             String username = args.optString(2);
             String password = args.optString(3);
-            String defaultPath = args.optString(4);
-            String securityType = args.optString(5);
-            String connectionMode = args.optString(6);
-            String encryption = args.optString(7);
-            String encoding = args.optString(8);
-            String ftpId = getFtpId(host, port, username);
+            boolean active = "active".equals(args.optString(4));
+            boolean secure = "ftps".equals(args.optString(5));
+            String ftpId = getFtpId(host, port, username, active, secure);
             FTPClient ftp = null;
 
             try {
-              if (ftpProfiles.containsKey(ftpId)) {
-                ftp = ftpProfiles.get(ftpId);
+              ftp = ftpProfiles.get(ftpId);
+              if (ftp != null) {
                 reply = ftp.getReplyCode();
                 if (ftp.isConnected() && FTPReply.isPositiveCompletion(reply)) {
                   ftp.setControlEncoding("UTF-8");
@@ -108,17 +106,21 @@ public class Ftp extends Service {
                 }
                 Log.d("FTP", "FTPClient (" + ftpId + ") is not connected");
                 ftp.disconnect();
+                ftpProfiles.remove(ftpId, ftp);
                 Log.d("FTP", "FTPClient (" + ftpId + ") disconnecting...");
-              } else {
-                Log.d("FTP", "Creating new FTPClient (" + ftpId + ")");
-                ftp = new FTPClient();
-                ftpProfiles.put(ftpId, ftp);
               }
 
+              if (secure) {
+                FTPSClient ftps = new FTPSClient(false, SSLContext.getDefault());
+                ftps.setEndpointCheckingEnabled(true);
+                ftp = ftps;
+              } else {
+                ftp = new FTPClient();
+              }
               Log.d("FTP", "FTPClient (" + ftpId + ") connecting...");
               ftp.connect(host, port);
               ftp.setControlKeepAliveTimeout(300);
-              if (connectionMode.equals("active")) {
+              if (active) {
                 Log.d("FTP", "Entering Local Active mode");
                 ftp.enterLocalActiveMode();
               } else {
@@ -140,27 +142,25 @@ public class Ftp extends Service {
                 return;
               }
 
+              if (ftp instanceof FTPSClient ftps) {
+                ftps.execPBSZ(0);
+                ftps.execPROT("P");
+              }
+
               ftp.setListHiddenFiles(true);
               ftpProfiles.put(ftpId, ftp);
               Log.d("FTP", "FTPClient (" + ftpId + ") connected");
               callback.success(ftpId);
-            } catch (IOException e) {
-              Log.e("FTP", "FTPClient (" + ftpId + ")", e);
-              if (ftp != null) {
-                ftpProfiles.remove(ftpId);
-              }
-
-              if (!isRetry) {
-                connect(args, callback, true);
-                return;
-              }
-
-              callback.error(e.getMessage());
             } catch (Exception e) {
               Log.e("FTP", "FTPClient (" + ftpId + ")", e);
 
               if (ftp != null) {
-                ftpProfiles.remove(ftpId);
+                ftpProfiles.remove(ftpId, ftp);
+                try {
+                  ftp.disconnect();
+                } catch (IOException disconnectError) {
+                  Log.e("FTP", "FTPClient (" + ftpId + ")", disconnectError);
+                }
               }
 
               if (!isRetry) {
@@ -1037,8 +1037,15 @@ public class Ftp extends Service {
       );
   }
 
-  private String getFtpId(String host, int port, String username) {
-    return username + "@" + host + ":" + port;
+  private String getFtpId(
+    String host,
+    int port,
+    String username,
+    boolean active,
+    boolean secure
+  ) {
+    return (secure ? "ftps://" : "") + username + "@" + host + ":" + port +
+      (active ? "?mode=active" : "");
   }
 
   private String errMessage(Exception e) {
