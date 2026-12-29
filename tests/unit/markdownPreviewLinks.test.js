@@ -1,0 +1,92 @@
+// @vitest-environment happy-dom
+import { createRequire } from "node:module";
+import DOMPurify from "dompurify";
+import tag from "html-tag-js";
+import * as renderer from "pages/markdownPreview/renderer";
+import { afterEach, expect, it, vi } from "vitest";
+import { loadSourceModule } from "../helpers/loadSourceModule";
+
+createRequire(import.meta.url)("html-tag-js/polyfill");
+
+const DIRECTORY = "file:///storage/emulated/0/book/";
+
+afterEach(() => {
+	document.body.replaceChildren();
+});
+
+it.each([
+	["a Markdown file", "notes.md", "notes.md"],
+	["a Markdown file with a hash", "notes.md#top", "notes.md"],
+	["a Markdown file with # in its name", "a%23b.md#top", "a#b.md"],
+])("keeps the preview open for %s", async (_name, href, path) => {
+	const { page, openFile } = await clickLink(href);
+
+	expect(openFile).toHaveBeenCalledWith(DIRECTORY + path, { render: true });
+	expect(page.isConnected).toBe(true);
+});
+
+it.each([
+	["a text file", "notes.txt", "notes.txt"],
+	[
+		"a text file with .md# in its name",
+		"notes.md%23backup.txt",
+		"notes.md#backup.txt",
+	],
+	[
+		"a text file with .md? in its name",
+		"notes.md%3Fbackup.txt",
+		"notes.md?backup.txt",
+	],
+])("leaves the preview for %s", async (_name, href, path) => {
+	const { page, openFile } = await clickLink(href);
+
+	expect(openFile).toHaveBeenCalledWith(DIRECTORY + path, { render: true });
+	expect(page.isConnected).toBe(false);
+});
+
+async function clickLink(href) {
+	const page = createPage();
+	const openFile = vi.fn();
+	const { default: openMarkdownPreview } = loadSourceModule(
+		"src/pages/markdownPreview/index.js",
+		{
+			"./style.scss": {},
+			"./localImages": async () => [],
+			"./renderer": renderer,
+			"cm/editorUtils": { getDocText: (text) => text },
+			"components/page": () => page,
+			dompurify: DOMPurify,
+			"lib/actionStack": { push: vi.fn(), remove: vi.fn() },
+			"lib/openFile": openFile,
+			"utils/codeHighlight": { initHighlighting: vi.fn() },
+		},
+		{
+			tag,
+			app: document.body,
+			editorManager: { on: vi.fn(), off: vi.fn(), getFile: vi.fn() },
+		},
+	);
+
+	await openMarkdownPreview({
+		filename: "test.md",
+		uri: `${DIRECTORY}test.md`,
+		session: { doc: `[link](${href})` },
+	});
+	page.querySelector("a").click();
+	await vi.waitFor(() => expect(openFile).toHaveBeenCalled());
+
+	return { page, openFile };
+}
+
+function createPage() {
+	const page = document.createElement("section");
+	Object.defineProperty(page, "body", {
+		set: (body) => page.replaceChildren(body),
+	});
+	page.settitle = vi.fn();
+	page.hide = () => {
+		page.onhide();
+		page.remove();
+	};
+	return page;
+}

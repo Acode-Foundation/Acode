@@ -183,7 +183,8 @@ function createMarkdownPreview(file) {
 			return;
 		}
 
-		// A resolved path may itself contain "#", so the hash comes from the href.
+		// A resolved path may contain a decoded "#" or "?", so only the href can
+		// tell where the path ends.
 		const { hash } = splitLinkTarget(originalHref);
 		const targetPath = resolvedHref.slice(0, resolvedHref.length - hash.length);
 		const targetHash = hash.slice(1);
@@ -193,7 +194,7 @@ function createMarkdownPreview(file) {
 			return;
 		}
 
-		if (isMarkdownPath(resolvedHref)) {
+		if (isMarkdownPath(originalHref)) {
 			await openFile(targetPath, { render: true });
 			const nextFile =
 				editorManager.getFile(targetPath, "uri") || editorManager.activeFile;
