@@ -24,6 +24,13 @@ import { animate } from "motion";
 let instance = null;
 let notificationCounter = 0;
 
+const COLLAPSED_PROPERTIES = [
+	"height",
+	"paddingTop",
+	"paddingBottom",
+	"borderBottomWidth",
+];
+
 const notificationToastContainer = (
 	<div className="notification-item-container"></div>
 );
@@ -60,13 +67,10 @@ class NotificationManager {
 	}
 
 	updateNotificationTimes() {
-		const container = sidebarApps
-			.get("notification")
-			?.querySelector(".notifications-container");
+		const $list = this.#getList();
+		if (!$list) return;
 
-		if (!container) return;
-
-		container.querySelectorAll(".notification-time").forEach((timeElement) => {
+		$list.querySelectorAll(".notification-time").forEach((timeElement) => {
 			const notificationItem = timeElement.closest(".notification-item");
 			const id = notificationItem?.id;
 			if (!id) return;
@@ -79,20 +83,19 @@ class NotificationManager {
 	}
 
 	renderNotifications() {
-		const container = sidebarApps
-			.get("notification")
-			?.querySelector(".notifications-container");
-		if (!container) return;
+		const $list = this.#getList();
+		if (!$list) return;
 
-		if (this.notifications.length === 0) {
-			container.innerHTML = `<div class='empty-state'>${strings["no_unread_notifications"]}</div>`;
-			return;
-		}
-
-		container.innerHTML = "";
-		this.notifications.forEach((notification) => {
-			container.appendChild(this.createNotificationElement(notification));
-		});
+		$list.replaceChildren(
+			...this.notifications.map((notification) =>
+				this.createNotificationElement(notification),
+			),
+			<div className="empty-state">
+				<span className="icon notifications_none" />
+				<span>{strings["no_unread_notifications"]}</span>
+			</div>,
+		);
+		this.#updateEmptyClass();
 	}
 
 	/**
@@ -154,6 +157,9 @@ class NotificationManager {
 		const safeTitle = this.#sanitizeText(notification.title);
 		const safeMessage = this.#sanitizeText(notification.message);
 		const elementRef = Ref();
+		const isToast = type === "toast";
+		const hasActions =
+			Array.isArray(notification.actions) && notification.actions.length > 0;
 
 		if (typeof notification.loading === "function" && notification.loading()) {
 			elementRef.onref = (el) => {
@@ -183,45 +189,51 @@ class NotificationManager {
 			<div
 				id={notification.id}
 				ref={elementRef}
-				className={`notification-item ${notification.type}`}
+				className={`notification-item ${notification.type ?? ""} ${notification.action ? "clickable" : ""}`}
 				onclick={
 					notification.action ? () => notification.action(notification) : null
 				}
 			>
 				<div className="notification-header">
 					<div className="notification-icon">{safeIcon}</div>
-					<div className="notification-title">
-						{safeTitle}
-						{type === "notification" && (
+					<div className="notification-title">{safeTitle}</div>
+					<button
+						type="button"
+						className="icon clearclose notification-close"
+						title={strings[isToast ? "close" : "remove"]}
+						aria-label={strings[isToast ? "close" : "remove"]}
+						onclick={onDismiss}
+					/>
+				</div>
+				{safeMessage && (
+					<div className="notification-message">{safeMessage}</div>
+				)}
+				{(!isToast || hasActions) && (
+					<div className="notification-footer">
+						{!isToast && (
 							<small className="notification-time">
 								{this.#formatTime(notification.time)}
 							</small>
 						)}
+						{hasActions && (
+							<div className="notification-actions">
+								{notification.actions.map((action) => (
+									<button
+										type="button"
+										className="notification-action"
+										onclick={(event) => {
+											event.stopPropagation();
+											action.action?.(notification);
+										}}
+									>
+										{action.icon && <span className={`icon ${action.icon}`} />}
+										<span>{this.#sanitizeText(action.text)}</span>
+									</button>
+								))}
+							</div>
+						)}
 					</div>
-					<button
-						className={`icon ${type === "toast" ? "clearclose" : "delete"} notification-close`}
-						onclick={onDismiss}
-					/>
-				</div>
-				<div className="notification-message">{safeMessage}</div>
-				{Array.isArray(notification.actions) &&
-					notification.actions.length > 0 && (
-						<div className="notification-actions">
-							{notification.actions.map((action) => (
-								<button
-									type="button"
-									className="notification-action"
-									onclick={(event) => {
-										event.stopPropagation();
-										action.action?.(notification);
-									}}
-								>
-									{action.icon && <span className={`icon ${action.icon}`} />}
-									<span>{this.#sanitizeText(action.text)}</span>
-								</button>
-							))}
-						</div>
-					)}
+				)}
 			</div>
 		);
 	}
@@ -255,18 +267,70 @@ class NotificationManager {
 	}
 
 	#clearNotification(id) {
-		const container = sidebarApps
+		const index = this.notifications.findIndex((n) => n.id === id);
+		if (index < 0) return;
+
+		this.notifications.splice(index, 1);
+		if (!this.notifications.length) this.#setUnread(false);
+		this.#updateEmptyClass();
+
+		const $item = this.#getItem(id);
+		if (!$item) return;
+		$item.classList.add("removing");
+		this.#animateSize($item, "collapse").then(() => $item.remove());
+	}
+
+	#addToList(notification) {
+		const $list = this.#getList();
+		if (!$list) return;
+
+		const $item = this.createNotificationElement(notification);
+		$list.prepend($item);
+		this.#updateEmptyClass();
+		this.#animateSize($item, "expand").then(() => {
+			if (!$item.classList.contains("removing")) $item.removeAttribute("style");
+		});
+	}
+
+	/**
+	 * Opens or closes the space an item takes, so the items after it slide along
+	 * @param {HTMLElement} $item
+	 * @param {"expand"|"collapse"} direction
+	 */
+	async #animateSize($item, direction) {
+		if (
+			!this.#isPanelVisible() ||
+			document.body.classList.contains("no-animation")
+		) {
+			return;
+		}
+
+		const computedStyle = getComputedStyle($item);
+		const keyframes = { opacity: [Number(computedStyle.opacity), 0] };
+		for (const property of COLLAPSED_PROPERTIES) {
+			keyframes[property] = [computedStyle[property], "0px"];
+		}
+		if (direction === "expand") {
+			for (const frames of Object.values(keyframes)) frames.reverse();
+		}
+
+		await animate($item, keyframes, { duration: 0.2, ease: "easeOut" });
+	}
+
+	#getList() {
+		return sidebarApps
 			.get("notification")
 			?.querySelector(".notifications-container");
+	}
 
-		if (!container) return;
+	#getItem(id) {
+		return this.#getList()?.querySelector(`#${id}`);
+	}
 
-		const index = this.notifications.findIndex((n) => n.id === id);
-		if (index > -1) {
-			this.notifications.splice(index, 1);
-			if (!this.notifications.length) this.#setUnread(false);
-			this.renderNotifications();
-		}
+	#updateEmptyClass() {
+		sidebarApps
+			.get("notification")
+			?.classList.toggle("empty", !this.notifications.length);
 	}
 
 	/**
@@ -288,14 +352,14 @@ class NotificationManager {
 
 		// Remove oldest if exceeding limit
 		if (this.notifications.length > this.MAX_NOTIFICATIONS) {
-			this.notifications.pop();
+			this.#getItem(this.notifications.pop().id)?.remove();
 		}
 
 		if (!this.timeUpdateInterval) {
 			this.startTimeUpdates();
 		}
 
-		this.renderNotifications();
+		this.#addToList(notification);
 		if (!this.#isPanelVisible()) this.#setUnread(true);
 
 		// show toast notification
