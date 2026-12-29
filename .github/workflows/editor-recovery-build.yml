@@ -1,0 +1,77 @@
+name: Editor Recovery Build
+
+on:
+  pull_request:
+    branches:
+      - "**"
+    paths:
+      - "src/lib/editorFile.js"
+      - "src/lib/editorManager.js"
+      - "tests/**"
+      - ".github/workflows/editor-recovery-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editor-recovery-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-build:
+    name: Verify and build Android debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: "26"
+          cache: gradle
+          cache-dependency-path: |
+            platforms/android/**/*.gradle*
+            platforms/android/**/gradle*.properties
+            platforms/android/gradle/libs.versions.toml
+
+      - name: Install Android SDK packages
+        run: |
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' && exit 0
+            sleep 10
+          done
+          exit 1
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run formatting and lint checks
+        run: npx biome ci .
+
+      - name: Run unit tests
+        run: npm run test
+
+      - name: Run TypeScript checks
+        run: npm run typecheck
+
+      - name: Build Android debug APK
+        run: npm run build -- android dev apk
+
+      - name: Upload unsigned debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: acode-editor-recovery-debug-apk
+          path: platforms/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
