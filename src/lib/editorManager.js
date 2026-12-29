@@ -3994,6 +3994,10 @@ async function EditorManager($header, $body) {
 
 			file.markEdited();
 
+			// Start the recovery snapshot debounce with the document change. Do not
+			// make crash protection wait for the secondary UI update debounce.
+			file.scheduleCacheWrite();
+
 			// Debounced change handling (unsaved flag, cache, autosave)
 			const timers = getDocSyncTimers(file);
 			if (timers.checkTimeout) clearTimeout(timers.checkTimeout);
@@ -4002,16 +4006,6 @@ async function EditorManager($header, $body) {
 			timers.checkTimeout = setTimeout(async () => {
 				timers.checkTimeout = null;
 				file.refreshUnsavedState?.();
-				try {
-					file.scheduleCacheWrite();
-				} catch (error) {
-					warnRecoverable(
-						`Failed to write cache for ${file.filename || file.uri}`,
-						error,
-						`cache-write-${file.id}`,
-					);
-				}
-
 				events.emit("file-content-changed", file);
 				manager.onupdate("file-changed");
 				manager.emit("update", "file-changed");
