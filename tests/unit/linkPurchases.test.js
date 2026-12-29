@@ -25,6 +25,7 @@ const YESTERDAY = Date.UTC(2026, 0, 1);
 const pro = buy("acode_pro_new", "pro-token");
 const plugin = buy("plugin_1", "plugin-token");
 let link;
+let finish;
 let start;
 let purchases;
 let statuses;
@@ -339,6 +340,43 @@ describe("after a failure", () => {
 	});
 });
 
+describe("waiting for it, as settings sync does,", () => {
+	it("lasts until the run under way has ended", async () => {
+		let respond;
+		fetch.mockReturnValue(
+			new Promise((resolve) => {
+				respond = resolve;
+			}),
+		);
+		link();
+		const onfinish = vi.fn();
+		const waiting = finish().then(onfinish);
+		await settle();
+		expect(onfinish).not.toHaveBeenCalled();
+		respond(await reply(200, { results: [{ status: "linked" }] }));
+		await waiting;
+		expect(fetch).toHaveBeenCalledOnce();
+	});
+
+	it("starts one if none has run yet", async () => {
+		await finish();
+		expect(tokens()).toEqual([["pro-token"]]);
+	});
+
+	it.each([
+		["linked", 1],
+		["unavailable", 2],
+	])("asks about %s purchases again only after 15 minutes, if at all", async (status, requests) => {
+		statuses["pro-token"] = status;
+		await link();
+		for (let time = 0; time < 5; time++) await finish();
+		expect(fetch).toHaveBeenCalledOnce();
+		vi.setSystemTime(Date.now() + 15 * MINUTE);
+		await finish();
+		expect(fetch).toHaveBeenCalledTimes(requests);
+	});
+});
+
 describe("it links", () => {
 	it("after a login, and asks again about purchases of another account", async () => {
 		statuses["pro-token"] = "taken";
@@ -407,9 +445,11 @@ describe("it links", () => {
 
 async function launch() {
 	vi.resetModules();
-	({ default: link, startPurchaseLinking: start } = await import(
-		"lib/linkPurchases"
-	));
+	({
+		default: link,
+		finishLinking: finish,
+		startPurchaseLinking: start,
+	} = await import("lib/linkPurchases"));
 }
 
 async function begin() {

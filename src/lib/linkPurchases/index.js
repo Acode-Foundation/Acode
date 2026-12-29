@@ -30,6 +30,15 @@ export default function linkPurchases(purchase) {
 	return running;
 }
 
+/**
+ * Waits for a run that is under way or due, without repeating a recent one.
+ * @returns {Promise<void>}
+ */
+export async function finishLinking() {
+	retry();
+	await running;
+}
+
 /** Links now, after every login, and when a payment goes through later. */
 export function startPurchaseLinking() {
 	if (typeof iap === "undefined") return;

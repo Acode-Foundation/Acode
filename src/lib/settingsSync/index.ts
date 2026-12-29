@@ -1,6 +1,5 @@
 import toast from "components/toast";
 import auth, { loginEvents } from "lib/auth";
-import linkPurchases from "lib/linkPurchases";
 import appSettings from "lib/settings";
 import {
 	getErrorMessage,
@@ -90,8 +89,6 @@ class SettingsSync {
 	 */
 	enable(choose: Choose): Promise<boolean> {
 		return this.#enqueue(async () => {
-			// Pro from a store may not have reached the account yet, for example right after the login.
-			if (!(await getUser()).acode_pro) await linkPurchases();
 			const user = await getProUser(true);
 			const copy = await api.read(user.id);
 			let preference: Preference | undefined = "device";
