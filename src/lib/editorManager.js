@@ -99,6 +99,7 @@ import {
 } from "cm/editorUtils";
 import { indentedLineWrapping } from "cm/indentedLineWrapping";
 import indentGuides from "cm/indentGuides";
+import keyboardSuggestions from "cm/keyboardSuggestions";
 import { lineBreakMarker } from "cm/lineBreakMarker";
 import quickToolsModifierInput from "cm/quickToolsModifierInput";
 import rainbowBrackets, { getRainbowBracketColors } from "cm/rainbowBrackets";
@@ -1001,6 +1002,8 @@ async function EditorManager($header, $body) {
 	const readOnlyCompartment = new Compartment();
 	// Compartment for scrolling past the end of the file
 	const scrollPastEndCompartment = new Compartment();
+	// Compartment for the software keyboard's suggestions
+	const keyboardSuggestionsCompartment = new Compartment();
 	// Compartment for language mode (allows async loading/reconfigure)
 	const languageCompartment = new Compartment();
 	// Compartment for LSP extensions so we can swap per file
@@ -1379,6 +1382,15 @@ async function EditorManager($header, $body) {
 				};
 				const factor = factorMap[value] ?? 1.0;
 				return scrollPastEndCustom(factor);
+			},
+		},
+		{
+			keys: ["keyboardMode"],
+			compartments: [keyboardSuggestionsCompartment],
+			build() {
+				return keyboardSuggestions(
+					appSettings.value.keyboardMode === appSettings.KEYBOARD_MODE_NORMAL,
+				);
 			},
 		},
 	];
@@ -3862,6 +3874,10 @@ async function EditorManager($header, $body) {
 
 	appSettings.on("update:scrollPastEnd", function () {
 		applyOptions(["scrollPastEnd"]);
+	});
+
+	appSettings.on("update:keyboardMode", function () {
+		applyOptions(["keyboardMode"]);
 	});
 
 	appSettings.on("update:autoCloseTags", function () {

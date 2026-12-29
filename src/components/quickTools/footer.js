@@ -85,6 +85,7 @@ export const $toggler = (
 export const $input = (
 	<textarea
 		autocapitalize="none"
+		attr-autocorrect="off"
 		style={{
 			opacity: 0,
 			height: 0,
