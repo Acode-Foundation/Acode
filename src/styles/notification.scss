@@ -14,6 +14,11 @@
 
   &.loading {
     @include mixins.bar-loader(30%, 2px);
+
+    &.determinate::after {
+      width: var(--progress);
+      animation: none;
+    }
   }
 
   &.clickable {
@@ -79,11 +84,23 @@
     }
   }
 
-  .notification-message {
+  .notification-content {
+    display: flex;
+    gap: 8px;
     width: 100%;
     font-size: 12px;
     color: var(--secondary-text-color);
     line-height: 1.4;
+  }
+
+  .notification-progress-text {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .notification-message {
+    flex: 1;
+    min-width: 0;
     overflow-wrap: break-word;
     overflow-wrap: anywhere;
   }
@@ -107,6 +124,10 @@
     flex-wrap: wrap;
     gap: 6px;
     min-width: 0;
+  }
+
+  .notification-action[hidden] {
+    display: none;
   }
 
   .notification-action {

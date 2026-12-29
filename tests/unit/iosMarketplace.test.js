@@ -108,6 +108,7 @@ function setup(platformId) {
 		"src/pages/plugin/plugin.view.js",
 		{
 			fileSystem: {},
+			"components/installProgress": () => "",
 			"components/tabView": () => document.createElement("div"),
 			"components/toast": vi.fn(),
 			"dayjs/esm": dayjs,

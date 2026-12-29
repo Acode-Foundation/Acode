@@ -1,46 +1,73 @@
 import fsOperation from "fileSystem";
 import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
-import loader from "dialogs/loader";
 import purchaseListener from "handlers/purchase";
 import JSZip from "jszip";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import { isVersionGreater } from "utils/version";
 import config from "./config";
-import formatDownloadProgress from "./downloadProgress";
+import downloadPlugin from "./downloadPlugin";
+import showInstallNotification from "./installNotification";
 import InstallState from "./installState";
+import isPluginInstalled from "./isPluginInstalled";
 import { loadPluginWithTimeout } from "./loadPlugins";
 import platform from "./platform";
-
-/** @type {import("dialogs/loader").Loader} */
-let loaderDialog;
-/** @type {Array<() => Promise<void>>} */
-let depsLoaders;
+import {
+	lockPluginDirectory,
+	waitForPluginDirectory,
+} from "./pluginDirectoryLock";
+import PluginInstall, {
+	createCancelledError,
+	getActiveInstall,
+} from "./pluginInstall";
 
 /**
- * Installs a plugin.
- * @param {string} id
- * @param {string} name
- * @param {string} purchaseToken
- * @param {boolean} isDependency
+ * Installs a plugin in the background. Views follow it through `pluginInstall`.
+ * @param {string} id plugin id, or the URL of its archive
+ * @param {string} [name]
+ * @param {string} [purchaseToken]
+ * @param {object} [options]
+ * @param {boolean} [options.notify] show progress and the result as a notification
+ * @param {string} [options.pluginId] known plugin id when installing from a URL
+ * @returns {Promise<void>} rejects when the install fails or is cancelled
  */
-export default async function installPlugin(
+export default function installPlugin(
 	id,
 	name,
 	purchaseToken,
-	isDependency,
+	{ notify = true, pluginId = id } = {},
 ) {
-	if (!isDependency) {
-		loaderDialog = loader.create(name || "Plugin", strings.installing, {
-			timeout: 6000,
-		});
-		depsLoaders = [];
-	}
+	const active = getActiveInstall(id) ?? getActiveInstall(pluginId);
+	if (active) return active.finished;
 
+	const install = new PluginInstall(id, name, pluginId);
+	const finished = install.start(() =>
+		installPackage(id, name, purchaseToken, install),
+	);
+	if (notify) showInstallNotification(install);
+	return finished;
+}
+
+/**
+ * @param {string} id
+ * @param {string} name
+ * @param {string} purchaseToken
+ * @param {PluginInstall} install
+ * @param {boolean} [isDependency] the caller holds the lock of a dependency's directory
+ */
+async function installPackage(
+	id,
+	name,
+	purchaseToken,
+	install,
+	isDependency = false,
+) {
 	let pluginDir;
 	let pluginUrl;
 	let state;
+	let isExtracting = false;
+	let unlockDirectory;
 
 	try {
 		if (!(await fsOperation(PLUGIN_DIR).exists())) {
@@ -65,43 +92,20 @@ export default async function installPlugin(
 	}
 
 	try {
-		if (!isDependency) loaderDialog.show();
-
-		let plugin;
-		if (
-			pluginUrl.includes(config.API_BASE) ||
-			pluginUrl.startsWith("file:") ||
-			pluginUrl.startsWith("content:")
-		) {
-			// Use fsOperation for Acode registry URL
-			plugin = await fsOperation(pluginUrl).readFile(
-				undefined,
-				(loaded, total) => {
-					loaderDialog.setMessage(formatDownloadProgress(loaded, total));
-				},
-				purchaseToken ? { "X-Purchase-Token": purchaseToken } : undefined,
-			);
-		} else {
-			// Bridge http plugin for others
-			plugin = await new Promise((resolve, reject) => {
-				Bridge.http.sendRequest(
-					pluginUrl,
-					{
-						method: "GET",
-						responseType: "arraybuffer",
-					},
-					(response) => {
-						resolve(response.data);
-						loaderDialog.setMessage(`${strings.loading} 100%`);
-					},
-					(error) => {
-						reject(error);
-					},
-				);
-			});
+		if (/^https?:/.test(pluginUrl)) {
+			install.setMessage(strings["downloading..."]);
 		}
 
+		const plugin = await downloadPlugin(
+			pluginUrl,
+			(loaded, total) => install.showDownloadProgress(loaded, total),
+			install.signal,
+			purchaseToken ? { "X-Purchase-Token": purchaseToken } : undefined,
+		);
+		install.throwIfCancelled();
+
 		if (plugin) {
+			install.setMessage(strings.installing);
 			const zip = new JSZip();
 			await zip.loadAsync(plugin);
 
@@ -113,6 +117,13 @@ export default async function installPlugin(
 			const pluginJson = JSON.parse(
 				await zip.files["plugin.json"].async("text"),
 			);
+
+			if (!isDependency) {
+				install.identify({
+					id: pluginJson.id,
+					name: name || pluginJson.name || pluginJson.id,
+				});
+			}
 
 			/** patch main in manifest */
 			if (!zip.files[pluginJson.main]) {
@@ -133,32 +144,32 @@ export default async function installPlugin(
 				throw new Error(strings["invalid plugin"]);
 			}
 
-			if (!isDependency && pluginJson.dependencies) {
-				const manifests = await resolveDepsManifest(pluginJson.dependencies);
+			const manifests =
+				!isDependency && pluginJson.dependencies
+					? await resolveDepsManifest(pluginJson.dependencies, install)
+					: [];
+			install.throwIfCancelled();
 
-				let titleText;
-				if (manifests.length > 1) {
-					titleText = "Acode wants to install the following dependencies:";
-				} else {
-					titleText = "Acode wants to install the following dependency:";
-				}
-
+			if (manifests.length) {
+				const dependencies = manifests.map((value) => value.name).join(", ");
 				const shouldInstall = await confirm(
-					"Installer Notice",
-					titleText +
-						"<br /><br />" +
-						manifests.map((value) => value.name).join(", "),
-					true,
+					install.name,
+					strings["plugin needs dependencies"].replace(
+						"{plugins}",
+						() => dependencies,
+					),
+					false,
+					{ confirmText: strings.install },
 				);
 
-				if (shouldInstall) {
-					for (const manifest of manifests) {
-						const hasError = await resolveDep(manifest);
-						if (hasError) throw new Error(strings.failed);
-					}
-				} else {
-					return;
+				if (!shouldInstall) throw createCancelledError();
+
+				for (const manifest of manifests) {
+					install.throwIfCancelled();
+					const hasError = await resolveDep(manifest, install);
+					if (hasError) throw new Error(strings.failed);
 				}
+				install.throwIfCancelled();
 			}
 
 			if (!pluginDir) {
@@ -167,6 +178,10 @@ export default async function installPlugin(
 				pluginDir = Url.join(PLUGIN_DIR, id);
 			}
 
+			if (!isDependency) unlockDirectory = await lockPluginDirectory(id);
+			install.throwIfCancelled();
+			install.preventCancel();
+			isExtracting = true;
 			state = await InstallState.new(id);
 
 			if (!(await fsOperation(pluginDir).exists())) {
@@ -176,7 +191,9 @@ export default async function installPlugin(
 			// Track unsafe absolute entries to skip
 			const ignoredUnsafeEntries = new Set();
 
-			const files = Object.keys(zip.files);
+			const files = Object.keys(zip.files).filter(
+				(file) => file !== "plugin.json",
+			);
 			const limit = 2;
 
 			async function processFile(file) {
@@ -231,14 +248,18 @@ export default async function installPlugin(
 			for (let i = 0; i < files.length; i += limit) {
 				const batch = files.slice(i, i + limit);
 				await Promise.allSettled(batch.map(processFile));
+				install.showWriteProgress(i + batch.length, files.length);
 
 				// Allow UI thread to breathe
 				await new Promise((r) => setTimeout(r, 0));
 			}
+			// Until then the app treats an interrupted install as not done.
+			await processFile("plugin.json");
+			install.setMessage(strings["loading..."]);
 			// Emit a non-blocking warning if any unsafe entries were skipped
 			if (!isDependency && ignoredUnsafeEntries.size) {
 				const sample = Array.from(ignoredUnsafeEntries).slice(0, 3).join(", ");
-				loaderDialog.setMessage(
+				install.setMessage(
 					`Skipped ${ignoredUnsafeEntries.size} unsafe archive entr${
 						ignoredUnsafeEntries.size === 1 ? "y" : "ies"
 					} (e.g., ${sample})`,
@@ -249,38 +270,29 @@ export default async function installPlugin(
 				);
 			}
 
-			if (isDependency) {
-				depsLoaders.push(async () => {
-					await loadPluginWithTimeout(id, true);
-				});
-			} else {
-				for (const loader of depsLoaders) {
-					await loader();
-				}
-				await loadPluginWithTimeout(id, true);
-			}
-
+			await loadPluginWithTimeout(id, true);
 			await state.save();
-			deleteRedundantFiles(pluginDir, state);
+			await deleteRedundantFiles(pluginDir, state).catch(console.error);
 		}
 	} catch (err) {
+		// Until extraction starts, the directory still holds the installed version.
+		if (isExtracting) await removeFailedInstall(pluginDir, state);
+		install.throwIfCancelled();
 		console.error("plugin install error", err);
-		try {
-			// Clear the install state if installation fails
-			if (state) await state.clear();
-
-			// Delete the plugin directory if it was created
-			if (pluginDir && (await fsOperation(pluginDir).exists())) {
-				await fsOperation(pluginDir).delete();
-			}
-		} catch (cleanupError) {
-			console.error("Cleanup failed:", cleanupError);
-		}
 		throw err;
 	} finally {
-		if (!isDependency) {
-			loaderDialog.destroy();
+		unlockDirectory?.();
+	}
+}
+
+async function removeFailedInstall(pluginDir, state) {
+	try {
+		if (state) await state.clear();
+		if (await fsOperation(pluginDir).exists()) {
+			await fsOperation(pluginDir).delete();
 		}
+	} catch (error) {
+		console.error("Cleanup failed:", error);
 	}
 }
 
@@ -393,8 +405,9 @@ function isUnsafeAbsolutePath(p) {
 /**
  * Resolves Dependencies Manifest with given ids.
  * @param {string[]} deps dependencies
+ * @param {PluginInstall} install
  */
-async function resolveDepsManifest(deps) {
+async function resolveDepsManifest(deps, install) {
 	const resolved = [];
 	for (const dependency of deps) {
 		const remoteDependency = await fsOperation(
@@ -407,13 +420,14 @@ async function resolveDepsManifest(deps) {
 		if (!remoteDependency)
 			throw new Error(`Unknown plugin dependency: ${dependency}`);
 
-		const version = await getInstalledPluginVersion(remoteDependency.id);
-		if (version && !isVersionGreater(remoteDependency?.version, version))
-			continue;
+		install.keepDependency(remoteDependency.id);
+		await waitForPluginDirectory(remoteDependency.id);
+		if (await isUpToDate(remoteDependency)) continue;
 
 		if (remoteDependency.dependencies) {
 			const manifests = await resolveDepsManifest(
 				remoteDependency.dependencies,
+				install,
 			);
 			resolved.push(...manifests);
 		}
@@ -421,28 +435,27 @@ async function resolveDepsManifest(deps) {
 		resolved.push(remoteDependency);
 	}
 
-	/**
-	 *
-	 * @param {string} id
-	 * @returns {Promise<string>} plugin version
-	 */
-	async function getInstalledPluginVersion(id) {
-		if (await fsOperation(PLUGIN_DIR, id).exists()) {
-			const plugin = await fsOperation(PLUGIN_DIR, id, "plugin.json").readFile(
-				"json",
-			);
-			return plugin.version;
-		}
-	}
-
 	return resolved;
+}
+
+/**
+ * @param {{ id: string, version: string }} manifest latest manifest of a dependency
+ * @returns {Promise<boolean>} whether the installed version is not older
+ */
+async function isUpToDate({ id, version }) {
+	if (!(await isPluginInstalled(id))) return false;
+	const installed = await fsOperation(PLUGIN_DIR, id, "plugin.json").readFile(
+		"json",
+	);
+	return !!installed.version && !isVersionGreater(version, installed.version);
 }
 
 /** Resolve dependency
  * @param {object} manifest
+ * @param {PluginInstall} install
  * @returns {Promise<boolean>} has error
  */
-async function resolveDep(manifest) {
+async function resolveDep(manifest, install) {
 	let purchaseToken;
 	let product;
 	let isPaid = false;
@@ -474,7 +487,7 @@ async function resolveDep(manifest) {
 				pluginId: manifest.id,
 			}),
 		);
-		loaderDialog.setMessage(strings["loading..."]);
+		install.setMessage(strings["loading..."]);
 		await helpers.promisify(iap.purchase, product.productId);
 
 		async function onpurchase(received) {
@@ -498,10 +511,25 @@ async function resolveDep(manifest) {
 		}
 	}
 
-	loaderDialog.setMessage(
-		`${strings.installing.replace("...", "")} ${manifest.name}...`,
-	);
-	await installPlugin(manifest.id, undefined, purchaseToken, true);
+	install.setMessage(strings.installing);
+	const unlockDirectory = await lockPluginDirectory(manifest.id);
+	try {
+		install.throwIfCancelled();
+		// Another install may have needed the same dependency.
+		if (await isUpToDate(manifest)) return false;
+		install.startDependency(manifest);
+		await installPackage(
+			manifest.id,
+			manifest.name,
+			purchaseToken,
+			install,
+			true,
+		);
+		install.allowCancel();
+		install.finishDependency();
+	} finally {
+		unlockDirectory();
+	}
 
 	async function getPurchase(sku) {
 		const purchases = await helpers.promisify(iap.getPurchases);
@@ -537,7 +565,7 @@ async function deleteRedundantFiles(pluginDir, state) {
 
 	for (const file of files) {
 		if (!state.exists(file.replace(`${pluginDir}/`, ""))) {
-			fsOperation(file).delete();
+			await fsOperation(file).delete();
 		}
 	}
 }

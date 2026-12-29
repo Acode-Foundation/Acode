@@ -8,14 +8,7 @@ final class SchemeRequestTests: XCTestCase {
         let fixture = try HTTPFixture()
         try await fixture.start()
         defer { fixture.stop() }
-        let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(FixtureSchemeHandler(origin: URL(string: fixture.origin)!), forURLScheme: "acode")
-        let webView = WKWebView(frame: .zero, configuration: config)
-        webView.load(URLRequest(url: URL(string: "acode://localhost/")!))
-        for _ in 0..<100 {
-            if !webView.isLoading, webView.url != nil { break }
-            try await Task.sleep(for: .milliseconds(100))
-        }
+        let webView = try await fixtureWebView(origin: fixture.origin)
         let result = try await webView.callAsyncJavaScript("""
             const api = 'acode://localhost/__api__/';
             const text = 'body ✓ # %';
@@ -64,6 +57,25 @@ final class SchemeRequestTests: XCTestCase {
         }
     }
 
+    func testAPIDownloadsReportTheirSizeUnlessEncoded() async throws {
+        let fixture = try HTTPFixture()
+        try await fixture.start()
+        defer { fixture.stop() }
+        let webView = try await fixtureWebView(origin: fixture.origin)
+        let result = try await webView.callAsyncJavaScript("""
+            const download = path => new Promise((resolve,reject)=>{
+                const totals = new Set();
+                const xhr = new XMLHttpRequest();
+                xhr.open('GET', 'acode://localhost/__api__/'+path); xhr.responseType='arraybuffer';
+                xhr.onprogress=event=>totals.add(event.total);
+                xhr.onload=()=>resolve([xhr.response.byteLength, [...totals]]); xhr.onerror=()=>reject(Error('XHR failed'));
+                xhr.send();
+            });
+            return JSON.stringify([await download('stream'), await download('encoded')]);
+            """, arguments: [:], in: nil, contentWorld: .page) as? String
+        XCTAssertEqual(result, "[[524288,[524288]],[4096,[0]]]")
+    }
+
     func testRedirectHookForwardsResponseCookieAndPreservesAccountToken() async throws {
         let fixture = try HTTPFixture()
         try await fixture.start()
@@ -98,6 +110,18 @@ final class SchemeRequestTests: XCTestCase {
         let header = try XCTUnwrap(headers.first { $0.lowercased().hasPrefix("cookie:") })
         let cookies = Set(header.dropFirst("Cookie:".count).components(separatedBy: ";").map { $0.trimmingCharacters(in: .whitespaces) })
         XCTAssertEqual(cookies, ["session=redirect-fixture", "token=account-fixture"])
+    }
+
+    private func fixtureWebView(origin: String) async throws -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(FixtureSchemeHandler(origin: URL(string: origin)!), forURLScheme: "acode")
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.load(URLRequest(url: URL(string: "acode://localhost/")!))
+        for _ in 0..<100 {
+            if !webView.isLoading, webView.url != nil { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return webView
     }
 }
 

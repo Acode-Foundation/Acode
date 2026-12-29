@@ -2,6 +2,7 @@ import "./plugins.scss";
 
 import fsOperation from "fileSystem";
 import Contextmenu from "components/contextmenu";
+import { trackInstalls } from "components/installProgress";
 import Page from "components/page";
 import searchBar from "components/searchbar";
 import TabView from "components/tabView";
@@ -12,6 +13,7 @@ import auth from "lib/auth";
 import config from "lib/config";
 import installPlugin from "lib/installPlugin";
 import { enablePlugin } from "lib/loadPlugins";
+import { onPluginInstalled } from "lib/pluginInstall";
 import settings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
 import Plugin from "pages/plugin";
@@ -53,6 +55,7 @@ export default function PluginsInclude(updates) {
 	let hasMore = true;
 	let isSearching = false;
 	let currentFilter = null;
+	let remoteResults = [];
 	const LIMIT = 50;
 
 	function withSupportedEditor(url) {
@@ -231,8 +234,13 @@ export default function PluginsInclude(updates) {
 		action: $page.hide,
 	});
 
+	const stopTrackingInstalls = trackInstalls(...Object.values($list));
+	const stopWatchingInstalled = onPluginInstalled(showInstalled);
+
 	$page.onhide = function () {
 		actionStack.remove("plugins");
+		stopTrackingInstalls();
+		stopWatchingInstalled();
 	};
 
 	$page.onconnect = () => {
@@ -246,6 +254,9 @@ export default function PluginsInclude(updates) {
 	$page.ondisconnect = () => hideSearchBar();
 
 	$page.onclick = handleClick;
+
+	$list.all.addEventListener("search-restore", refreshStoreRows);
+	$list.installed.addEventListener("search-restore", renderInstalledRows);
 
 	$list.all.addEventListener("scroll", async (e) => {
 		if (isLoading || !hasMore || isSearching) return;
@@ -304,16 +315,21 @@ export default function PluginsInclude(updates) {
 				);
 				return;
 			} else {
-				isSearching = true;
-				searchBar($currList, (hide) => {
-					hideSearchBar = hide;
-					isSearching = false;
-				});
+				isSearching = currSection === "installed";
+				searchBar(
+					$currList,
+					(hide) => {
+						hideSearchBar = hide;
+					},
+					() => {
+						isSearching = false;
+					},
+				);
 				return;
 			}
 		}
 		if (action === "open") {
-			Plugin($target.dataset, onInstall, onUninstall);
+			Plugin($target.dataset, null, onUninstall);
 			return;
 		}
 	}
@@ -370,9 +386,11 @@ export default function PluginsInclude(updates) {
 			const response = await fetch(
 				withSupportedEditor(`${config.API_BASE}/plugins?name=${query}`),
 			);
-			const plugins = await response.json();
+			const results = await response.json();
 			// Map the plugins to Item elements and return
-			return plugins.map((plugin) => <Item {...plugin} />);
+			const $items = results.map((plugin) => <Item {...plugin} />);
+			remoteResults = results;
+			return $items;
 		} catch (error) {
 			$list.all.setAttribute("empty-msg", strings["error"]);
 			window.log("error", "Failed to search remotely:");
@@ -648,25 +666,46 @@ export default function PluginsInclude(updates) {
 	async function getInstalledPlugins(updates) {
 		$list.installed.setAttribute("empty-msg", strings["loading..."]);
 		plugins.installed = [];
-		const disabledMap = settings.value.pluginsDisabled || {};
 		const installed = await fsOperation(PLUGIN_DIR).lsDir();
 		await Promise.all(
 			installed.map(async (item) => {
 				const id = Url.basename(item.url);
 				if (!((updates && updates.includes(id)) || !updates)) return;
-				const url = Url.join(item.url, "plugin.json");
-				const plugin = await fsOperation(url).readFile("json");
-				const iconUrl = getLocalRes(id, plugin.icon);
-				plugin.icon = await helpers.toInternalUri(iconUrl);
-				plugin.installed = true;
-				plugin.enabled = disabledMap[id] !== true; // default to true
-				plugin.onToggleEnabled = onToggleEnabled;
+				const plugin = await readInstalledPlugin(id);
+				// An install may have ended and listed it meanwhile.
+				if (!plugin || plugins.installed.some((p) => p.id === plugin.id))
+					return;
 				plugins.installed.push(plugin);
-				if ($list.installed.get(`[data-id=\"${id}\"]`)) return;
-				$list.installed.append(<Item {...plugin} updates={updates} />);
+				if (!isSearching) {
+					$list.installed.append(<Item {...plugin} updates={updates} />);
+				}
 			}),
 		);
 		$list.installed.setAttribute("empty-msg", strings["no plugins found"]);
+	}
+
+	/**
+	 * @param {string} id
+	 * @returns {Promise<object | null>} null while its files are being written
+	 */
+	async function readInstalledPlugin(id) {
+		try {
+			const plugin = await fsOperation(getLocalRes(id, "plugin.json")).readFile(
+				"json",
+			);
+			plugin.icon = await helpers.toInternalUri(getLocalRes(id, plugin.icon));
+			return markInstalled(plugin);
+		} catch (error) {
+			console.warn(`Skipping unreadable installed plugin "${id}".`, error);
+			return null;
+		}
+	}
+
+	function markInstalled(plugin) {
+		plugin.installed = true;
+		plugin.enabled = settings.value.pluginsDisabled?.[plugin.id] !== true;
+		plugin.onToggleEnabled = onToggleEnabled;
+		return plugin;
 	}
 
 	async function getOwned() {
@@ -724,46 +763,46 @@ export default function PluginsInclude(updates) {
 		$list.owned.setAttribute("empty-msg", strings["no plugins found"]);
 	}
 
-	function onInstall(plugin) {
+	/** @param {string} id plugin that was installed or updated, from any view */
+	async function showInstalled(id) {
 		if (updates) return;
 
-		if (!plugin || !plugin.id) {
-			console.error("Invalid plugin object passed to onInstall");
-			return;
-		}
-		plugin.installed = true;
+		const storePlugin = findStorePlugin(id);
+		if (storePlugin) updateStoreRow(markInstalled(storePlugin));
 
-		const existingIndex = plugins.installed.findIndex(
-			(p) => p.id === plugin.id,
+		const plugin = await readInstalledPlugin(id);
+		if (!plugin) return;
+
+		const index = plugins.installed.findIndex((p) => p.id === id);
+		if (index === -1) plugins.installed.push(plugin);
+		else plugins.installed[index] = plugin;
+		if (isSearching) return;
+
+		const $item = <Item {...plugin} updates={updates} />;
+		const $oldItem = $list.installed.get(`[data-id="${id}"]`);
+		if ($oldItem) $oldItem.replaceWith($item);
+		else $list.installed.append($item);
+	}
+
+	function renderInstalledRows() {
+		$list.installed.replaceChildren(
+			...plugins.installed.map((plugin) => (
+				<Item {...plugin} updates={updates} />
+			)),
 		);
-		if (existingIndex === -1) {
-			plugins.installed.push(plugin);
-		} else {
-			// Update existing plugin
-			plugins.installed[existingIndex] = plugin;
-		}
-
-		const allPluginIndex = plugins.all.findIndex((p) => p.id === plugin.id);
-		if (allPluginIndex !== -1) {
-			plugins.all[allPluginIndex] = plugin;
-		}
-
-		const existingItem = $list.installed.get(`[data-id="${plugin.id}"]`);
-		if (!existingItem) {
-			$list.installed.append(<Item {...plugin} updates={updates} />);
-		}
 	}
 
 	function onUninstall(pluginId) {
-		if (!updates) {
-			plugins.installed = plugins.installed.filter(
-				(plugin) => plugin.id !== pluginId,
-			);
+		plugins.installed = plugins.installed.filter(
+			(plugin) => plugin.id !== pluginId,
+		);
 
-			const plugin = plugins.all.find((plugin) => plugin.id === pluginId);
+		if (!updates) {
+			const plugin = findStorePlugin(pluginId);
 			if (plugin) {
 				plugin.installed = false;
 				plugin.localPlugin = null;
+				updateStoreRow(plugin);
 			}
 		}
 
@@ -771,6 +810,34 @@ export default function PluginsInclude(updates) {
 		const existingItem = $list.installed.get(`[data-id="${pluginId}"]`);
 		if (existingItem) {
 			existingItem.remove();
+		}
+	}
+
+	function findStorePlugin(id) {
+		return [...plugins.all, ...remoteResults].find(
+			(plugin) => plugin.id === id,
+		);
+	}
+
+	function updateStoreRow(plugin) {
+		$list.all
+			.get(`[data-id="${plugin.id}"]`)
+			?.replaceWith(<Item {...plugin} updates={updates} />);
+	}
+
+	/** Replaces only the rows that changed, as the catalog can be long. */
+	function refreshStoreRows() {
+		for (const $row of $list.all.getAll(".list-item")) {
+			const { id, installed, pluginEnabled } = $row.dataset;
+			const plugin = plugins.all.find((p) => p.id === id);
+			if (!plugin) continue;
+			if (
+				installed !== String(!!plugin.installed) ||
+				pluginEnabled !== String(plugin.enabled !== false) ||
+				$row.get(".install-ring:not([hidden])")
+			) {
+				$row.replaceWith(<Item {...plugin} updates={updates} />);
+			}
 		}
 	}
 
@@ -790,11 +857,10 @@ export default function PluginsInclude(updates) {
 
 		try {
 			await installPlugin(source);
-			await getInstalledPlugins();
 		} catch (error) {
+			if (helpers.isCancelled(error)) return;
 			console.error(error);
-			window.toast(helpers.errorMessage(error));
-			addSource(sourceType, source);
+			if ($page.isConnected) addSource(sourceType, source);
 		}
 	}
 
@@ -816,9 +882,10 @@ export default function PluginsInclude(updates) {
 			installedPlugin.enabled = !enabled;
 		}
 
-		const allPlugin = plugins.all.find((p) => p.id === id);
-		if (allPlugin) {
-			allPlugin.enabled = !enabled;
+		const storePlugin = findStorePlugin(id);
+		if (storePlugin) {
+			storePlugin.enabled = !enabled;
+			updateStoreRow(storePlugin);
 		}
 
 		const ownedPlugin = plugins.owned.find((p) => p.id === id);
@@ -831,12 +898,6 @@ export default function PluginsInclude(updates) {
 		if ($installedItem && installedPlugin) {
 			const $newItem = <Item {...installedPlugin} updates={updates} />;
 			$installedItem.replaceWith($newItem);
-		}
-
-		const $allItem = $list.all.get(`[data-id="${id}"]`);
-		if ($allItem && allPlugin) {
-			const $newItem = <Item {...allPlugin} updates={updates} />;
-			$allItem.replaceWith($newItem);
 		}
 
 		const $ownedItem = $list.owned.get(`[data-id="${id}"]`);

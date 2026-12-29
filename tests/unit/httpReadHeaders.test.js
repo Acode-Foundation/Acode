@@ -23,3 +23,20 @@ it.each([
 	get.mock.lastCall[1].configure(xhr);
 	expect(xhr.setRequestHeader.mock.calls).toEqual(sent);
 });
+
+it("can cancel a download that has headers", async () => {
+	const { default: fsOperation } = await import("fileSystem");
+	const controller = new AbortController();
+	await fsOperation("https://example.test/file").readFile(
+		undefined,
+		undefined,
+		{ "X-Purchase-Token": "token" },
+		controller.signal,
+	);
+	const xhr = { setRequestHeader: vi.fn(), abort: vi.fn() };
+	get.mock.lastCall[1].configure(xhr);
+	expect(xhr.setRequestHeader).toHaveBeenCalledOnce();
+	expect(xhr.abort).not.toHaveBeenCalled();
+	controller.abort();
+	expect(xhr.abort).toHaveBeenCalledOnce();
+});

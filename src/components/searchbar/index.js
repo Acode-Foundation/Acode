@@ -74,7 +74,7 @@ function searchBar(
 		}
 
 		releaseSearchClones();
-		$list.content = children;
+		restoreList();
 		$container.classList.add("hide");
 		setTimeout(() => {
 			$container.remove();
@@ -94,7 +94,7 @@ function searchBar(
 		const val = $searchInput.value.toLowerCase();
 
 		if (!val) {
-			$list.content = children;
+			restoreList();
 			return;
 		}
 
@@ -119,6 +119,12 @@ function searchBar(
 		if (closed) return;
 		$list.textContent = "";
 		$list.append(...(cloneResults ? buildSearchContent(result, val) : result));
+	}
+
+	/** The items may have changed since the search began, so the page is told. */
+	function restoreList() {
+		$list.content = children;
+		$list.dispatchEvent(new Event("search-restore"));
 	}
 
 	/**

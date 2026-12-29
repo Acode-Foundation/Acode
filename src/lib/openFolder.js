@@ -617,8 +617,7 @@ function execOperation(type, action, url, $target, name) {
 				).readFile("utf8"),
 			);
 			const { default: installPlugin } = await import("lib/installPlugin");
-			await installPlugin(url, manifest.name);
-			toast(strings["success"], 3000);
+			installPlugin(url, manifest.name).catch(console.error);
 		} catch (error) {
 			helpers.error(error);
 			console.error(error);
