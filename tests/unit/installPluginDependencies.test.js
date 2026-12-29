@@ -196,20 +196,26 @@ it("lets go of its dependencies when it is cancelled", async () => {
 	expect(fixture.isNeededByInstall("nested")).toBe(false);
 });
 
-it("doesn't sell a dependency that is linked to the account", async () => {
+it.each([
+	100,
+	"9,666.68",
+])("doesn't sell a dependency for %s that is linked to the account", async (price) => {
 	const fixture = await setup({
 		platformId: "android",
-		nested: { price: 100, sku: "nested", owned: true },
+		nested: { price, sku: "nested", owned: true },
 	});
 	await fixture.install("file:///parent.zip");
 	expect(fixture.purchase).not.toHaveBeenCalled();
 	expect(fixture.downloads).toEqual(["nested", "direct"]);
 });
 
-it("sells a paid dependency that nobody bought yet", async () => {
+it.each([
+	100,
+	"9,666.68",
+])("sells a dependency for %s that nobody bought yet", async (price) => {
 	const fixture = await setup({
 		platformId: "android",
-		nested: { price: 100, sku: "nested", owned: false },
+		nested: { price, sku: "nested", owned: false },
 	});
 	await expect(fixture.install("file:///parent.zip")).rejects.toBe("cancelled");
 	expect(fixture.purchase).toHaveBeenCalledWith("nested");

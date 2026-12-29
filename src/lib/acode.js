@@ -626,9 +626,14 @@ class Acode {
 							})
 							.then((remotePlugin) => {
 								if (remotePlugin) {
-									const isPaid = remotePlugin.price > 0;
-									helpers
-										.promisify(iap.getProducts, [remotePlugin.sku])
+									const isPaid = Number.parseFloat(remotePlugin.price) > 0;
+									// What is linked to the account needs no purchase on this device.
+									const accountOwned = isPaid && remotePlugin.owned;
+									Promise.resolve(
+										accountOwned
+											? []
+											: helpers.promisify(iap.getProducts, [remotePlugin.sku]),
+									)
 										.then((products) => {
 											[product] = products;
 											if (product) {
@@ -639,7 +644,7 @@ class Acode {
 										.then((purchase) => {
 											purchaseToken = purchase?.purchaseToken;
 
-											if (isPaid && !purchaseToken) {
+											if (isPaid && !purchaseToken && !accountOwned) {
 												if (!product) throw new Error("Product not found");
 												return helpers
 													.checkAPIStatus()

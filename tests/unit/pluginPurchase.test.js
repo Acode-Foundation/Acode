@@ -11,7 +11,7 @@ const purchase = {
 	isAcknowledged: true,
 };
 
-async function open(purchases = []) {
+async function open(purchases = [], details = {}) {
 	const views = [];
 	const errors = [];
 	let changePurchase;
@@ -52,10 +52,12 @@ async function open(purchases = []) {
 		},
 	};
 	const fetch = vi.fn((...args) => fetchOrder(...args));
+	const system = { openInBrowser: vi.fn() };
 	const globals = {
 		strings,
 		iap,
 		fetch,
+		system,
 		document,
 		app: document.body,
 		window: { log: vi.fn() },
@@ -94,6 +96,7 @@ async function open(purchases = []) {
 		price: 80,
 		sku: "sku",
 		description: "",
+		...details,
 	};
 	const dependencies = {
 		"./plugin.scss": {},
@@ -143,6 +146,7 @@ async function open(purchases = []) {
 		errors,
 		button,
 		fetch,
+		system,
 		installPlugin,
 		watchPurchase,
 		view: () => views.at(-1),
@@ -153,6 +157,10 @@ async function open(purchases = []) {
 		changePurchase(item, nextPurchases) {
 			purchases = nextPurchases;
 			changePurchase(item);
+		},
+		refund: () => views.at(-1).refund({ target: button }),
+		answerRefund: (answer) => {
+			fetchOrder = async () => ({ ok: true, json: async () => answer });
 		},
 		breakOrder: () => {
 			fetchOrder = async () => {
@@ -184,6 +192,11 @@ it.each([
 	);
 });
 
+it.each(["49.00", "9,666.68"])("sells a plugin for %s", async (price) => {
+	const h = await open([], { price });
+	expect(h.view()).toMatchObject({ isPaid: true, purchased: false });
+});
+
 it("offers the plugin again after a refund", async () => {
 	const h = await open([purchase]);
 	expect(h.view()).toMatchObject({ pending: false, purchased: true });
@@ -191,6 +204,21 @@ it("offers the plugin again after a refund", async () => {
 	await vi.waitFor(() =>
 		expect(h.view()).toMatchObject({ pending: false, purchased: false }),
 	);
+});
+
+it.each([
+	["bought on this device", [purchase], {}],
+	["linked to the account", [], { owned: true }],
+])("opens the store's refund page for a plugin that is %s", async (_name, purchases, details) => {
+	const h = await open(purchases, details);
+	expect(h.view()).toMatchObject({ purchased: true });
+	h.answerRefund({ refer: "https://pay.example.test" });
+	await h.refund();
+	expect(h.errors).toEqual([]);
+	expect(h.system.openInBrowser).toHaveBeenCalledExactlyOnceWith(
+		"https://pay.example.test",
+	);
+	expect(h.button.textContent).toBe("$1");
 });
 
 it("installs once a pending payment clears, without an error in between", async () => {

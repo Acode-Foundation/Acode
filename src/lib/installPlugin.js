@@ -460,7 +460,8 @@ async function resolveDep(manifest, install) {
 	let product;
 	let isPaid = false;
 
-	isPaid = manifest.price > 0;
+	// The server groups the digits, as in "9,666.68".
+	isPaid = Number.parseFloat(manifest.price) > 0;
 	// Free plugins count as owned too. What is linked to the account needs no purchase on this device.
 	const accountOwned = isPaid && manifest.owned;
 	if (platform.pluginPurchases && !accountOwned) {

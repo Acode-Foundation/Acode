@@ -141,7 +141,7 @@ export default async function PluginInclude(
 
 					if (!Number.parseFloat(remotePlugin.price)) return;
 
-					isPaid = remotePlugin.price > 0;
+					isPaid = Number.parseFloat(remotePlugin.price) > 0;
 					purchased = remotePlugin.owned;
 					price = `${remotePlugin.currencySymbol ?? ""}${remotePlugin.price}`;
 
@@ -496,7 +496,6 @@ export default async function PluginInclude(
 		}
 
 		try {
-			if (!product) throw new Error("Product not found");
 			$button.textContent = strings["loading..."];
 			const res = await fetch(Url.join(config.API_BASE, "plugin/refund"), {
 				method: "POST",
