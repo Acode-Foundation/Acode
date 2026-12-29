@@ -426,7 +426,7 @@ it("replaces loader content and cancellation without breaking hide and show", as
 	await actionStack.pop();
 	await vi.advanceTimersByTimeAsync(180);
 	await h.closed;
-	expect(restoreTheme.mock.calls).toEqual([[true], [true], [], []]);
+	expect(restoreTheme.mock.calls).toEqual([[true], [true], [], [true], [], []]);
 });
 
 it("locks tiles before confirmation and shows the loader through reward and application", async () => {

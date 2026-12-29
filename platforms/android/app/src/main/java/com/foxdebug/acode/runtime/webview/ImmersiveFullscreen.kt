@@ -27,7 +27,6 @@ internal class ImmersiveFullscreen
     private var statusBarVisible = false
     private var navigationBarVisible = false
     private var previousBehavior = 0
-    private var previousCutoutMode = 0
     private var previousLegacyFlags = 0
     private var requestedOrientation: Int? = null
     private var previousOrientation = 0
@@ -59,16 +58,6 @@ internal class ImmersiveFullscreen
                 (flags and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION) == 0
         previousBehavior = controller.getSystemBarsBehavior()
         previousLegacyFlags = flags and LEGACY_FULLSCREEN_FLAGS
-        if (Build.VERSION.SDK_INT >= 28) {
-            val attributes = window.getAttributes()
-            previousCutoutMode = attributes.layoutInDisplayCutoutMode
-            attributes.layoutInDisplayCutoutMode =
-                if (Build.VERSION.SDK_INT >= 30)
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                else
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            window.setAttributes(attributes)
-        }
 
         fullscreenView = view
         // The wrapper fills Acode's root, with no status/navigation bar margins.
@@ -174,11 +163,6 @@ internal class ImmersiveFullscreen
                 (decor.getSystemUiVisibility() and LEGACY_FULLSCREEN_FLAGS.inv()) or
                         previousLegacyFlags
             )
-        }
-        if (Build.VERSION.SDK_INT >= 28) {
-            val attributes = window.getAttributes()
-            attributes.layoutInDisplayCutoutMode = previousCutoutMode
-            window.setAttributes(attributes)
         }
         ViewCompat.requestApplyInsets(decor)
     }

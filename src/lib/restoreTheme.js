@@ -1,6 +1,4 @@
 import themes from "theme/list";
-import Color from "utils/color";
-import appSettings from "./settings";
 
 let count = 0;
 
@@ -14,17 +12,5 @@ export default function restoreTheme(darken = false) {
 	if (!count && !darken) return;
 	count += darken ? 1 : -1;
 	if (darken !== !!count) return;
-	if (darken && document.body.classList.contains("loading")) return;
-
-	const theme = themes.resolve(appSettings.value.appTheme);
-
-	if (
-		!theme.darkenedPrimaryColor ||
-		theme.darkenedPrimaryColor === theme.primaryColor
-	) {
-		theme.darkenPrimaryColor();
-	}
-	const color = darken ? theme.darkenedPrimaryColor : theme.primaryColor;
-	const hexColor = Color(color).hex.toString();
-	system.setUiTheme(hexColor, theme.toJSON("hex"));
+	themes.dimSystemBars(darken);
 }

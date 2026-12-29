@@ -42,8 +42,7 @@ function create(titleText, message = "", options = {}) {
 
 	clearTimeout(destroyTimeout);
 	destroyTimeout = null;
-	const replacingActiveLoader =
-		$currentDialog && !$currentDialog.classList.contains("hide");
+	const replacingActiveLoader = isShown();
 	$currentDialog?.remove();
 	$currentMask?.remove();
 
@@ -133,7 +132,7 @@ function destroy() {
 	cancelButtonTimeout = null;
 	onCancelCallback = null;
 	if (!loaderDiv || loaderDiv.classList.contains("hide")) return;
-	restoreTheme();
+	if (isShown()) restoreTheme();
 
 	loaderDiv.classList.add("hide");
 	destroyTimeout = setTimeout(() => {
@@ -152,6 +151,7 @@ function destroy() {
  * Hides the loading dialog box temporarily and can be restored using show method
  */
 function hide() {
+	if (isShown()) restoreTheme();
 	$currentDialog?.remove();
 	$currentMask?.remove();
 	actionStack.unfreeze();
@@ -164,10 +164,17 @@ function show() {
 	if ($currentDialog && !$currentDialog.isConnected) {
 		app.append($currentDialog);
 		actionStack.freeze();
+		if (isShown()) restoreTheme(true);
 	}
 	if ($currentMask && !$currentMask.isConnected) {
 		app.append($currentMask);
 	}
+}
+
+function isShown() {
+	return (
+		!!$currentDialog?.isConnected && !$currentDialog.classList.contains("hide")
+	);
 }
 
 /**

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import Hex from "utils/color/hex";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import loadThemes, { readChannels } from "../helpers/loadThemes";
 
 const PASTELS = ["#9999ff", "#ff99bb", "#87cefa", "#98fb98", "#ffdab9"];
@@ -40,6 +40,53 @@ describe.each(Object.keys(MASK_STYLES))("system bars behind %s", (file) => {
 		}
 	});
 });
+
+describe("system bars behind a dialog", () => {
+	afterEach(() => document.body.classList.remove("loading"));
+
+	it("dim once the splash is gone, if the dialog opened during startup", () => {
+		document.body.classList.add("loading");
+		const { list, restoreTheme, setUiTheme, normal, dimmed } = openLight();
+		restoreTheme(true);
+		expect(setUiTheme.mock.lastCall[0]).toBe(normal);
+
+		document.body.classList.remove("loading");
+		list.dimSystemBarsAfterSplash();
+		expect(setUiTheme.mock.lastCall[0]).toBe(dimmed);
+
+		restoreTheme();
+		expect(setUiTheme.mock.lastCall[0]).toBe(normal);
+	});
+
+	it("are left alone after the splash when no dialog is open", () => {
+		const { list, setUiTheme } = openLight();
+		const callCount = setUiTheme.mock.calls.length;
+		list.dimSystemBarsAfterSplash();
+		expect(setUiTheme).toHaveBeenCalledTimes(callCount);
+	});
+
+	it("stay dimmed when the startup retry runs", () => {
+		const { restoreTheme, setTimeout, setUiTheme, dimmed } = openLight();
+		restoreTheme(true);
+		const callCount = setUiTheme.mock.calls.length;
+		const [retry] = setTimeout.mock.lastCall;
+		retry();
+
+		expect(setUiTheme).toHaveBeenCalledTimes(callCount + 1);
+		expect(setUiTheme.mock.lastCall[0]).toBe(dimmed);
+	});
+});
+
+function openLight() {
+	const app = loadThemes({ appTheme: "system", device: { isDark: false } });
+	app.list.init();
+	const { primaryColor, darkenedPrimaryColor } = app.list.get("system");
+	return {
+		...app,
+		normal: toHex(primaryColor),
+		dimmed: toHex(darkenedPrimaryColor),
+	};
+}
 
 /** What the screen shows where the stylesheet's black mask covers the header. */
 function getMaskedHeader(primaryColor, file) {
