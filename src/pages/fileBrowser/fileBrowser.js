@@ -292,7 +292,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 
 					let zipName = Url.basename(zipFile).replace(/\.zip$/, "");
 					const targetDir = currentDir.url;
-					let extractDir = Url.join(targetDir, zipName);
+					let extractDir = Url.joinName(targetDir, zipName);
 
 					try {
 						const zipContent = await fsOperation(zipFile).readFile();
@@ -301,7 +301,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 						const targetFs = fsOperation(targetDir);
 						if (await fsOperation(extractDir).exists()) {
 							zipName = `${zipName}_${helpers.uuid()}`;
-							extractDir = Url.join(targetDir, zipName);
+							extractDir = Url.joinName(targetDir, zipName);
 						}
 						await targetFs.createDirectory(zipName);
 
@@ -330,7 +330,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 							parts = parts.filter((d) => d);
 							const cd = parts.shift();
 							if (!cd) return;
-							const newParent = Url.join(parent, cd);
+							const newParent = Url.joinName(parent, cd);
 
 							const isLast = parts.length === 0;
 							const needDir = !isLast || wantDirEnd;
@@ -408,7 +408,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 							correctFile = sanitizeZipPath(correctFile, isDirEntry);
 							if (!correctFile) continue;
 
-							const fileUrl = Url.join(extractDir, correctFile);
+							const fileUrl = Url.joinName(extractDir, correctFile);
 
 							if (isDirEntry) {
 								await createFileRecursive(extractDir, correctFile, true);
@@ -626,10 +626,10 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 										}
 									}
 								};
-								await addDirToZip(url, zip.folder(Url.basename(url)));
+								await addDirToZip(url, zip.folder(Url.entryName(url)));
 							} else {
 								const content = await fs.readFile();
-								zip.file(Url.basename(url), content);
+								zip.file(Url.entryName(url), content);
 							}
 						}
 
@@ -666,7 +666,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 						selectedItems.size === 1
 							? strings["delete entry"].replace(
 									"{name}",
-									Array.from(selectedItems)[0].split("/").pop(),
+									Url.entryName(Array.from(selectedItems)[0]),
 								)
 							: strings["delete entries"].replace(
 									"{count}",
@@ -1039,7 +1039,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 				for (const url of copiedItems) {
 					const fs = fsOperation(url);
 					const stat = await fs.stat();
-					const name = stat.name || Url.basename(url);
+					const name = stat.name || Url.entryName(url);
 
 					const result = await copyEntry(url, targetDirUrl, {
 						name,
@@ -1057,7 +1057,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 								return false;
 							}
 
-							const possibleConflictUrl = Url.join(targetDirUrl, name);
+							const possibleConflictUrl = Url.joinName(targetDirUrl, name);
 							if (!(await fsOperation(possibleConflictUrl).exists())) {
 								return true;
 							}
@@ -1872,7 +1872,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 				const files = Object.keys(projectFiles); // All project files
 
 				newUrl = await fs.createDirectory(projectName);
-				projectLocation = Url.join(url, projectName, "/");
+				projectLocation = Url.join(Url.joinName(url, projectName), "/");
 				await createProject(files); // Creating project
 				loader.destroy();
 				return newUrl;
@@ -1925,7 +1925,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 		 */
 		function pushToNavbar(name, url, action) {
 			if (!url) return;
-			const displayName = name || Url.basename(url) || url;
+			const displayName = name || Url.entryName(url) || url;
 			$navigation.append(
 				<span
 					id={getNavId(url)}
@@ -1959,7 +1959,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 			const lastState = states.pop();
 			if (!lastState || !lastState.url) return;
 			const { url } = lastState;
-			const name = lastState.name || Url.basename(url) || url;
+			const name = lastState.name || Url.entryName(url) || url;
 			let { url: lastUrl, name: lastName } = currentDir;
 
 			while (states.length) {

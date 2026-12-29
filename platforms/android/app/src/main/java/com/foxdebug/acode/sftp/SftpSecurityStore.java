@@ -53,11 +53,7 @@ final class SftpSecurityStore {
     if (!isProfileID(profileID)) return;
     String endpoint = endpoint(profiles.getString(profileID, null));
     profiles.removeSync(profileID);
-    if (endpoint == null) return;
-    for (Object profile : profiles.getAll().values()) {
-      if (endpoint.equals(endpoint((String) profile))) return;
-    }
-    knownHosts.removeSync(endpoint);
+    if (endpoint != null && !isEndpointUsed(endpoint)) knownHosts.removeSync(endpoint);
   }
 
   synchronized JSONObject getKnownHost(String host) throws JSONException {
@@ -82,6 +78,18 @@ final class SftpSecurityStore {
 
   static String endpoint(String hostname, int port) {
     return hostname + ":" + port;
+  }
+
+  private boolean isEndpointUsed(String endpoint) {
+    try {
+      for (Object profile : profiles.getAll().values()) {
+        if (endpoint.equals(endpoint((String) profile))) return true;
+      }
+      return false;
+    } catch (SecurityException e) {
+      // A profile that can't be decrypted may still use it.
+      return true;
+    }
   }
 
   private static String endpoint(String storedProfile) {

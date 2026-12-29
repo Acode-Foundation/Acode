@@ -28,7 +28,6 @@ import com.sshtools.common.ssh.Channel;
 import com.sshtools.common.ssh.ChannelEventListener;
 import com.sshtools.common.ssh.RequestFuture;
 import com.sshtools.common.ssh.components.SshKeyPair;
-import com.sshtools.common.ssh.components.SshPublicKey;
 import com.sshtools.common.ssh.components.jce.JCEProvider;
 import com.sshtools.common.util.UnsignedInteger32;
 import java.io.ByteArrayInputStream;
@@ -47,13 +46,13 @@ import java.security.Security;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import com.foxdebug.acode.runtime.BridgeContext;
 import com.foxdebug.acode.runtime.Callback;
 import com.foxdebug.acode.runtime.Service;
@@ -84,6 +83,7 @@ public class Sftp extends Service {
   private Activity activity;
   private String connectionID;
   private SftpSecurityStore securityStore;
+  private volatile HostKeyPrompt hostKeyPrompt;
 
   private final class ConnectionAttempt {
 
@@ -126,129 +126,6 @@ public class Sftp extends Service {
 
     private void error(JSONObject error) {
       if (completed.compareAndSet(false, true)) callback.error(error);
-    }
-  }
-
-  private final class ConnectionSecurity {
-
-    private final String hostname;
-    private final int port;
-    private volatile JSONObject failure;
-
-    private ConnectionSecurity(String hostname, int port) {
-      this.hostname = hostname;
-      this.port = port;
-    }
-
-    private void configure(SshClientContext sshContext) {
-      configureClient(sshContext);
-      sshContext.setHostKeyVerification(
-        new HostKeyVerification() {
-          @Override
-          public boolean verifyHost(String host, SshPublicKey publicKey)
-            throws SshException {
-            try {
-              String fingerprint = publicKey.getFingerprint();
-              String algorithm = publicKey.getAlgorithm();
-              String encodedKey = Base64.encodeToString(
-                publicKey.getEncoded(),
-                Base64.NO_WRAP
-              );
-              String endpoint = SftpSecurityStore.endpoint(hostname, port);
-              JSONObject trusted = securityStore.getKnownHost(endpoint);
-              if (trusted == null) {
-                if (
-                  confirmHostKey(
-                    "Unknown SSH host",
-                    "This is the first connection to " +
-                    endpoint +
-                    ".\n\nKey type: " +
-                    algorithm +
-                    "\nFingerprint: " +
-                    fingerprint +
-                    "\n\nVerify this fingerprint before trusting the host.",
-                    "Trust and connect"
-                  )
-                ) {
-                  securityStore.trustHost(
-                    endpoint,
-                    algorithm,
-                    fingerprint,
-                    encodedKey
-                  );
-                  return true;
-                }
-                failure = hostKeyFailure(
-                  "HOST_KEY_REJECTED",
-                  endpoint,
-                  fingerprint,
-                  null
-                );
-                return false;
-              }
-
-              String expected = trusted.optString("fingerprint");
-              String expectedKey = trusted.optString("publicKey");
-              if (
-                (!expectedKey.isEmpty() && !encodedKey.equals(expectedKey)) ||
-                (expectedKey.isEmpty() && !fingerprint.equals(expected))
-              ) {
-                if (
-                  confirmHostKey(
-                    "SSH host key changed",
-                    "The identity of " +
-                    endpoint +
-                    " has changed. This is normal after a server reinstall, but it can also mean someone is intercepting the connection.\n\nSaved: " +
-                    expected +
-                    "\nReceived: " +
-                    fingerprint +
-                    "\n\nReplace the saved key only if the received fingerprint matches your server.",
-                    "Replace key and connect"
-                  )
-                ) {
-                  securityStore.trustHost(
-                    endpoint,
-                    algorithm,
-                    fingerprint,
-                    encodedKey
-                  );
-                  return true;
-                }
-                failure = hostKeyFailure(
-                  "HOST_KEY_CHANGED",
-                  endpoint,
-                  fingerprint,
-                  expected
-                );
-                return false;
-              }
-              return true;
-            } catch (JSONException | InterruptedException e) {
-              if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-              }
-              throw new SshException(
-                "Could not verify the SSH host key",
-                SshException.HOST_KEY_ERROR,
-                e
-              );
-            }
-          }
-        }
-      );
-    }
-
-    private boolean report(Callback callback) {
-      JSONObject error = takeFailure();
-      if (error == null) return false;
-      callback.error(error);
-      return true;
-    }
-
-    private JSONObject takeFailure() {
-      JSONObject error = failure;
-      failure = null;
-      return error;
     }
   }
 
@@ -349,6 +226,7 @@ public class Sftp extends Service {
     super.initialize(bridgeContext);
     context = host.getContext();
     activity = host.getActivity();
+    hostKeyPrompt = new HostKeyPrompt(activity);
     securityStore = new SftpSecurityStore(context);
     System.setProperty("maverick.log.nothread", "true");
     configureCryptoProvider();
@@ -363,7 +241,11 @@ public class Sftp extends Service {
     cryptoProviderConfigured = true;
   }
 
-  private static void configureClient(SshClientContext sshContext) {
+  private static void configureClient(
+    SshClientContext sshContext,
+    HostKeyVerification hostKeys
+  ) {
+    sshContext.setHostKeyVerification(hostKeys);
     FileSystemPolicy policy = sshContext.getPolicy(FileSystemPolicy.class);
     policy.setSftpMaxWindowSize(
       new UnsignedInteger32(SFTP_MAX_WINDOW_SIZE)
@@ -400,12 +282,11 @@ public class Sftp extends Service {
   private boolean establishConnection(
     SshClientBuilder builder,
     String newConnectionID,
-    ConnectionSecurity security,
     ConnectionAttempt attempt
   ) throws IOException, SshException, PermissionDeniedException {
     synchronized (connectionLock) {
       closeConnectionQuietly();
-      ssh = builder.onConfigure(security::configure).build();
+      ssh = builder.build();
       if (attempt.isCancelled()) {
         closeConnectionQuietly();
         return false;
@@ -447,23 +328,6 @@ public class Sftp extends Service {
     callback.sendPayload(result);
   }
 
-  private static JSONObject hostKeyFailure(
-    String code,
-    String host,
-    String fingerprint,
-    String expectedFingerprint
-  ) throws JSONException {
-    JSONObject error = new JSONObject();
-    error.put("code", code);
-    error.put("host", host);
-    error.put("fingerprint", fingerprint);
-    error.put("nonRetryable", true);
-    if (expectedFingerprint != null) {
-      error.put("expectedFingerprint", expectedFingerprint);
-    }
-    return error;
-  }
-
   private static JSONObject connectionCancelledError() {
     JSONObject error = new JSONObject();
     try {
@@ -475,35 +339,19 @@ public class Sftp extends Service {
     return error;
   }
 
-  private boolean confirmHostKey(
-    String title,
-    String message,
-    String acceptLabel
-  ) throws InterruptedException {
-    if (activity == null || activity.isFinishing()) return false;
-
-    CountDownLatch decision = new CountDownLatch(1);
-    AtomicBoolean trusted = new AtomicBoolean(false);
-    activity.runOnUiThread(
-      () -> {
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-          .setTitle(title)
-          .setMessage(message)
-          .setNegativeButton("Cancel", (ignored, which) -> decision.countDown())
-          .setPositiveButton(
-            acceptLabel,
-            (ignored, which) -> {
-              trusted.set(true);
-              decision.countDown();
-            }
-          )
-          .create();
-        dialog.setOnCancelListener(ignored -> decision.countDown());
-        dialog.show();
-      }
+  private HostKeyTrust hostKeyTrust(
+    JSONObject profile,
+    BooleanSupplier isCancelled
+  ) throws JSONException {
+    return new HostKeyTrust(
+      SftpSecurityStore.endpoint(
+        profile.getString("hostname"),
+        profile.optInt("port", 22)
+      ),
+      securityStore,
+      hostKeyPrompt,
+      isCancelled
     );
-    decision.await();
-    return trusted.get();
   }
 
   private void closeRemoteShells() {
@@ -523,6 +371,8 @@ public class Sftp extends Service {
   @Override
   public void onReset() {
     cancelConnectionAttempts();
+    hostKeyPrompt.close();
+    hostKeyPrompt = new HostKeyPrompt(activity);
     closeRemoteShells();
     super.onReset();
   }
@@ -530,24 +380,29 @@ public class Sftp extends Service {
   @Override
   public void onDestroy() {
     cancelConnectionAttempts();
+    hostKeyPrompt.close();
     closeRemoteShells();
     super.onDestroy();
   }
 
-  private SshClientBuilder buildProfileBuilder(JSONObject profile)
-    throws IOException, InvalidPassphraseException, JSONException {
-    return buildProfileBuilder(profile, DEFAULT_CONNECT_TIMEOUT_MS);
+  private SshClientBuilder buildProfileBuilder(
+    JSONObject profile,
+    HostKeyVerification hostKeys
+  ) throws IOException, InvalidPassphraseException, JSONException {
+    return buildProfileBuilder(profile, hostKeys, DEFAULT_CONNECT_TIMEOUT_MS);
   }
 
   private SshClientBuilder buildProfileBuilder(
     JSONObject profile,
+    HostKeyVerification hostKeys,
     long connectTimeout
   ) throws IOException, InvalidPassphraseException, JSONException {
     SshClientBuilder builder = SshClientBuilder.create()
       .withHostname(profile.getString("hostname"))
       .withPort(profile.optInt("port", 22))
       .withConnectTimeout(connectTimeout)
-      .withUsername(profile.getString("username"));
+      .withUsername(profile.getString("username"))
+      .onConfigure(sshContext -> configureClient(sshContext, hostKeys));
 
     if ("key".equals(profile.optString("authType"))) {
       byte[] privateKey = Base64.decode(
@@ -667,21 +522,16 @@ public class Sftp extends Service {
       .execute(
         new Runnable() {
           public void run() {
-            ConnectionSecurity security = null;
+            HostKeyTrust hostKeys = null;
             try {
               String profileID = args.optString(0);
               int columns = Math.max(1, args.optInt(1, 80));
               int rows = Math.max(1, args.optInt(2, 24));
               JSONObject profile = securityStore.getProfile(profileID);
-              ConnectionSecurity profileSecurity = new ConnectionSecurity(
-                profile.getString("hostname"),
-                profile.optInt("port", 22)
-              );
-              security = profileSecurity;
+              hostKeys = hostKeyTrust(profile, () -> false);
+              SshClientBuilder builder = buildProfileBuilder(profile, hostKeys);
               openRemoteShell(
-                buildProfileBuilder(profile)
-                  .onConfigure(profileSecurity::configure)
-                  .build(),
+                hostKeys.connect(builder::build),
                 columns,
                 rows,
                 callback
@@ -689,7 +539,13 @@ public class Sftp extends Service {
             } catch (InvalidPassphraseException e) {
               callback.error("Invalid passphrase for stored key");
             } catch (Exception e) {
-              if (security != null && security.report(callback)) return;
+              JSONObject hostKeyError = hostKeys == null
+                ? null
+                : hostKeys.takeFailure();
+              if (hostKeyError != null) {
+                callback.error(hostKeyError);
+                return;
+              }
               callback.error("Failed to open SSH shell: " + errMessage(e));
               Log.e(TAG, "Failed to open SSH shell from profile", e);
             }
@@ -1027,60 +883,39 @@ public class Sftp extends Service {
 
     FutureTask<Void> task = new FutureTask<Void>(
       () -> {
-        ConnectionSecurity security = null;
+        HostKeyTrust hostKeys = null;
         String profileID = args.optString(0);
         try {
           JSONObject profile = securityStore.getProfile(profileID);
-          ConnectionSecurity profileSecurity = new ConnectionSecurity(
-            profile.getString("hostname"),
-            profile.optInt("port", 22)
-          );
-          security = profileSecurity;
+          hostKeys = hostKeyTrust(profile, attempt::isCancelled);
           SshClientBuilder builder = buildProfileBuilder(
             profile,
+            hostKeys,
             connectTimeout
           );
-          boolean connected;
-          String workingDirectory = null;
-          if (returnWorkingDirectory) {
+          String[] workingDirectory = { null };
+          boolean connected = hostKeys.connect(() -> {
             synchronized (connectionLock) {
-              connected = establishConnection(
-                builder,
-                profileID,
-                profileSecurity,
-                attempt
-              );
-              if (connected && !attempt.isCancelled()) {
-                SftpClient activeSftp = sftp;
-                if (activeSftp == null) {
-                  throw new IOException(
-                    "SFTP connection was closed before validation"
-                  );
-                }
-                workingDirectory = activeSftp.pwd();
+              if (!establishConnection(builder, profileID, attempt)) return false;
+              if (returnWorkingDirectory && !attempt.isCancelled()) {
+                workingDirectory[0] = sftp.pwd();
               }
+              return true;
             }
-          } else {
-            connected = establishConnection(
-              builder,
-              profileID,
-              profileSecurity,
-              attempt
-            );
-          }
+          });
           if (connected) {
             if (attempt.isCancelled()) return null;
             if (returnWorkingDirectory) {
-              attempt.success(workingDirectory);
+              attempt.success(workingDirectory[0]);
             } else {
               attempt.success();
             }
             return null;
           }
           if (attempt.isCancelled()) return null;
-          JSONObject securityError = security.takeFailure();
-          if (securityError != null) {
-            attempt.error(securityError);
+          JSONObject hostKeyError = hostKeys.takeFailure();
+          if (hostKeyError != null) {
+            attempt.error(hostKeyError);
             return null;
           }
           attempt.error("Failed to establish SSH connection");
@@ -1090,11 +925,11 @@ public class Sftp extends Service {
           }
         } catch (Exception e) {
           if (attempt.isCancelled()) return null;
-          JSONObject securityError = security == null
+          JSONObject hostKeyError = hostKeys == null
             ? null
-            : security.takeFailure();
-          if (securityError != null) {
-            attempt.error(securityError);
+            : hostKeys.takeFailure();
+          if (hostKeyError != null) {
+            attempt.error(hostKeyError);
             return null;
           }
           attempt.error("Failed to connect SFTP profile: " + errMessage(e));

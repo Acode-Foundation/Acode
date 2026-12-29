@@ -298,7 +298,9 @@ export default {
 			}
 		}
 
-		return match ? match.name + url.slice(match.url.length) : url;
+		return match
+			? match.name + Url.unescapeName(url, url.slice(match.url.length))
+			: url;
 	},
 	/**
 	 * Updates uri of all active which matches the oldUrl as location
@@ -315,7 +317,11 @@ export default {
 			const fileUrl = Url.parse(file.uri).url;
 			if (new RegExp("^" + escapeStringRegexp(url)).test(fileUrl)) {
 				if (newUrl) {
-					file.uri = Url.join(newUrl, file.filename);
+					const path = Url.unescapeName(url, fileUrl.slice(url.length));
+					file.uri = Url.joinName(
+						newUrl,
+						path.startsWith("/") ? path : file.filename,
+					);
 				} else {
 					file.uri = null;
 				}
@@ -445,7 +451,7 @@ export default {
 			if (
 				!(isExternalStorageUri || isTermuxUri || isAcodeTerminalPublicSafUri)
 			) {
-				return Url.join(baseUri, name);
+				return Url.joinName(baseUri, name);
 			}
 
 			let fullUri = baseUri;

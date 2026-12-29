@@ -67,7 +67,7 @@ class SftpClient {
 							res.forEach((file) => {
 								file.url = this.#getUrl(file.url);
 								file.type = mimeType.lookup(filename);
-								if (file.isLink) {
+								if (file.linkTarget) {
 									file.linkTarget = this.#getUrl(file.linkTarget);
 								}
 							});
@@ -85,9 +85,16 @@ class SftpClient {
 	/**
 	 *
 	 * @param {String} filename
-	 * @param {String} content
+	 * @param {String|ArrayBuffer} content
 	 */
-	createFile(filename, content) {
+	async createFile(filename, content) {
+		// The native call only takes text, so other content is uploaded instead.
+		if (content && typeof content !== "string") {
+			const url = await this.createFile(filename);
+			await this.writeFile(content, Path.join(this.#path, filename));
+			return url;
+		}
+
 		filename = Path.join(this.#path, filename);
 		return new Promise((resolve, reject) => {
 			sftp.isConnected((connectionID) => {
@@ -230,7 +237,7 @@ class SftpClient {
 							await this.#copyFile(src, dest);
 						}
 
-						const finalPath = Path.join(dest, Path.basename(src));
+						const finalPath = Path.join(dest, this.#getName(src));
 						resolve(this.#getUrl(finalPath));
 					} catch (error) {
 						reject(error);
@@ -241,7 +248,7 @@ class SftpClient {
 	}
 
 	async #copyFile(src, dest) {
-		const destPath = Path.join(dest, Path.basename(src));
+		const destPath = Path.join(dest, this.#getName(src));
 		const tempFile = this.#getLocalname(src);
 
 		// Download source file
@@ -264,7 +271,7 @@ class SftpClient {
 
 	async #copyDirectory(src, dest) {
 		// Create destination directory
-		const destDir = Path.join(dest, Path.basename(src));
+		const destDir = Path.join(dest, this.#getName(src));
 		await new Promise((resolve, reject) => {
 			sftp.mkdir(this.#safeName(destDir), resolve, reject);
 		});
@@ -283,13 +290,22 @@ class SftpClient {
 		}
 	}
 
-	moveTo(dest) {
-		return this.rename(dest, true);
+	async moveTo(dest) {
+		const path = Path.join(dest, this.#getName(this.#path));
+		const target = new SftpClient(null, 22, null, {
+			profileID: this.#profileID,
+		});
+		target.setPath(path);
+		// Android would move a folder into an existing one of the same name.
+		if (await target.exists()) {
+			throw new Error(strings["file already exists"]);
+		}
+		return this.rename(path, true);
 	}
 
 	/**
 	 * Renames file and directory, it can also be use to move directory or file
-	 * @param {String} newname
+	 * @param {String} newname New name, or the full new path to move to
 	 * @param {Boolean} move
 	 */
 	rename(newname, move) {
@@ -311,8 +327,7 @@ class SftpClient {
 						this.#safeName(src),
 						this.#safeName(newname),
 						async (_res) => {
-							const url = move ? Url.join(newname, Url.basename(src)) : newname;
-							resolve(this.#getUrl(url));
+							resolve(this.#getUrl(newname));
 						},
 						(err) => {
 							reject(err);
@@ -483,7 +498,7 @@ class SftpClient {
 						(res) => {
 							res.url = this.#getUrl(res.url);
 							res.type = mimeType.lookup(path);
-							if (res.isLink) {
+							if (res.linkTarget) {
 								res.linkTarget = this.#getUrl(res.linkTarget);
 							}
 							helpers.defineDeprecatedProperty(
@@ -591,12 +606,20 @@ class SftpClient {
 	}
 
 	/**
-	 * Paths are decoded when a URL is opened, so a literal % must be escaped.
 	 * @param {String} path
 	 * @returns {String}
 	 */
 	#getUrl(path) {
-		return Url.join(this.#base, path.replaceAll("%", "%25"));
+		return Url.joinName(this.#base, path);
+	}
+
+	/**
+	 * Paths are already decoded, which Path.basename would do again.
+	 * @param {String} path
+	 * @returns {String}
+	 */
+	#getName(path) {
+		return path.split("/").filter(Boolean).pop() || "";
 	}
 
 	async #setStat() {

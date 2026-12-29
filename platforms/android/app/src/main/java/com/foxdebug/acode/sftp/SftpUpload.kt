@@ -20,13 +20,27 @@ import java.util.UUID
  * Uploads next to the remote file and renames over it, so a dropped connection
  * cannot damage the original. When a rename could change who can access the
  * file, writes in place and keeps the upload next to it until that is done.
+ *
+ * A rename gives the path a new inode, so programs that hold on to the old one,
+ * such as a Docker bind mount of a single file, don't see the new content.
  */
 internal object SftpUpload {
-    // Fixed for this process, so the next save replaces what a dropped one left.
-    private val temporaryName = ".acode-${UUID.randomUUID()}.tmp"
+    private val processID = UUID.randomUUID()
     private const val PRIVATE_MODE = 384L // 0600
     private const val AUTOMATIC = -1
     private const val WRITE_BUFFER_SIZE = 1_024_000
+
+    // Special folders such as /proc report that a new file's path does not exist.
+    // OpenSSH reports a read-only folder, or a temporary file that is stuck, as a failure.
+    private val cannotCreateStatuses = setOf(
+        SftpStatusException.SSH_FX_FAILURE,
+        SftpStatusException.SSH_FX_FILE_ALREADY_EXISTS,
+        SftpStatusException.SSH_FX_PERMISSION_DENIED,
+        SftpStatusException.SSH_FX_NO_SUCH_FILE,
+        SftpStatusException.SSH_FX_NO_SUCH_PATH,
+        SftpStatusException.SSH_FX_OP_UNSUPPORTED,
+        SftpStatusException.SSH_FX_WRITE_PROTECT
+    )
 
     @JvmStatic
     @Synchronized
@@ -46,27 +60,28 @@ internal object SftpUpload {
             sftp.subsystemChannel.openFile(target, SftpChannel.OPEN_WRITE).close()
         }
 
-        val canReplace = original == null || RemoteListing.canReplace(ssh, target)
         File(local).inputStream().use {
-            sftp.putSafely(target, original, canReplace, it, local)
+            sftp.putSafely(ssh, target, original, it, local)
         }
     }
 
     private fun SftpClient.putSafely(
+        ssh: SshClient,
         target: String,
         original: SftpFileAttributes?,
-        canReplace: Boolean,
         content: InputStream,
         local: String
     ) {
-        val temporary = target.substringBeforeLast('/') + "/" + temporaryName
+        val temporary = target.substringBeforeLast('/') + "/" + temporaryName(target)
         val handle = createTemporary(temporary, isPrivate = original != null)
             ?: return put(local, target)
         val isReplaced = try {
             // Others may be able to swap the file at this path, so only use the handle.
             val isReady = handle.use {
                 it.write(content, local)
-                canReplace && it.copyAttributes(original, subsystemChannel)
+                original == null ||
+                    RemoteListing.canReplace(ssh, target, temporary) &&
+                    it.copyAttributes(original, subsystemChannel)
             }
             isReady && replace(target, temporary)
         } catch (error: SftpStatusException) {
@@ -75,9 +90,17 @@ internal object SftpUpload {
         }
         if (!isReplaced) {
             put(local, target)
-            rm(temporary)
+            removeIfPossible(temporary)
         }
     }
+
+    /**
+     * Stays the same for a file while the app runs, so its next save replaces what
+     * a dropped one left. Saving another file must not remove that, because it can
+     * be the only complete copy.
+     */
+    private fun temporaryName(target: String) =
+        ".acode-${UUID.nameUUIDFromBytes("$processID$target".toByteArray())}.tmp"
 
     /** Returns the file a link points to, or null when it cannot be resolved. */
     private fun SftpClient.resolveLink(remote: String): String? {
@@ -115,7 +138,7 @@ internal object SftpUpload {
         return try {
             subsystemChannel.openFile(path, flags, attributes.build())
         } catch (error: SftpStatusException) {
-            if (error.status != SftpStatusException.SSH_FX_PERMISSION_DENIED) throw error
+            if (error.status !in cannotCreateStatuses) throw error
             null
         }
     }
@@ -124,16 +147,24 @@ internal object SftpUpload {
         performOptimizedWrite(name, AUTOMATIC, AUTOMATIC, content, WRITE_BUFFER_SIZE, null, 0)
 
     private fun SftpHandle.copyAttributes(
-        original: SftpFileAttributes?,
+        original: SftpFileAttributes,
         channel: SftpChannel
     ): Boolean {
-        if (original == null) return true
+        // From version 4, SFTP reports owners by name instead of by number.
+        val hasOwnerNumbers = original.hasUid() && original.hasGid()
+        val hasOwnerNames = original.hasUsername() && original.hasGroup()
+        if (!hasOwnerNumbers && !hasOwnerNames) return false
         return try {
-            val wanted = channel.attributesBuilder().withPermissions(original.permissions())
+            // OpenSSH applies a new mode even when it refuses the new owner. That could let
+            // the wrong group read the file, so only copy the mode once the owner is right.
             if (!original.hasSameOwner(attributes)) {
-                wanted.withUid(original.uid()).withGid(original.gid())
+                if (!hasOwnerNumbers) return false
+                val owner = channel.attributesBuilder()
+                setAttributes(owner.withUid(original.uid()).withGid(original.gid()).build())
+                if (!original.hasSameOwner(attributes)) return false
             }
-            setAttributes(wanted.build())
+            val mode = channel.attributesBuilder().withPermissions(original.permissions())
+            setAttributes(mode.build())
             val copied = attributes
             original.hasSameOwner(copied) && original.permissions() == copied.permissions()
         } catch (_: SftpStatusException) {
@@ -142,7 +173,10 @@ internal object SftpUpload {
     }
 
     private fun SftpFileAttributes.hasSameOwner(other: SftpFileAttributes) =
-        uidOr() == other.uidOr() && gidOr() == other.gidOr()
+        uidOr() == other.uidOr() &&
+            gidOr() == other.gidOr() &&
+            usernameOr() == other.usernameOr() &&
+            groupOr() == other.groupOr()
 
     private fun SftpClient.replace(target: String, temporary: String): Boolean = try {
         rename(temporary, target, true)
@@ -155,7 +189,7 @@ internal object SftpUpload {
         try {
             rm(path)
         } catch (_: SftpStatusException) {
-            // Usually there is nothing to remove.
+            // There may be nothing to remove, or the folder may not allow it.
         }
     }
 

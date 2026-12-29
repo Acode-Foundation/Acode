@@ -378,6 +378,9 @@ export default {
 					onclick() {
 						sdcard.openDocumentFile((result) => {
 							this.value = result.uri;
+							// The saved passphrase belongs to the previous key.
+							this.prompt.$body.get("#passPhrase").placeholder =
+								`${strings.passphrase} (${strings.optional})`;
 						});
 					},
 				},

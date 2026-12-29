@@ -13,6 +13,28 @@ describe("Url.getProtocol", () => {
 	});
 });
 
+describe("Url.entryName / joinName", () => {
+	it.each([
+		"50%.txt",
+		"a%20b.txt",
+		"+page.svelte",
+		"a#b.txt",
+	])("round-trips %s through an SFTP url", (name) => {
+		const url = Url.joinName("sftp://profile-1/app", name);
+		expect(Url.entryName(url)).toBe(name);
+		expect(Url.decodeUrl(url).pathname).toBe(`/app/${name}`);
+	});
+
+	it("leaves other urls as they are", () => {
+		expect(Url.joinName("file:///app", "50%.txt")).toBe("file:///app/50%.txt");
+		expect(Url.entryName("file:///app/a%20b.txt")).toBe("a%20b.txt");
+	});
+
+	it("keeps the name of an SFTP url that was never escaped", () => {
+		expect(Url.entryName("sftp://profile-1/50%.txt")).toBe("50%.txt");
+	});
+});
+
 describe("Url.basename / extname", () => {
 	it("returns the last segment of a url", () => {
 		expect(Url.basename("ftp://localhost/foo/bar/index.html")).toBe(

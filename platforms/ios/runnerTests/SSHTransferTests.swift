@@ -49,6 +49,10 @@ final class SSHTransferTests: BridgeTestCase {
                     if(await fs(local).readFile('utf-8')!=='original') throw Error('Dropped upload to '+path+' damaged the remote file');
                 }
                 await call('getFile',['/target.txt',local]);
+                const other='/broken-sftp-upload/other.bin';
+                await call('putFile',[other,local]);
+                await call('rm',[other,false,false]);
+                if((await call('lsDir',['/broken-sftp-upload'])).length!==2) throw Error('Saving another file removed the dropped upload');
                 await call('putFile',[remote,local]);
                 await call('getFile',[remote,local]);
                 if(await fs(local).readFile('utf-8')!=='target') throw Error('Upload retry retained partial data');
@@ -93,7 +97,7 @@ final class SSHTransferTests: BridgeTestCase {
         defer { try? FileManager.default.removeItem(at: local) }
         try await Task.detached {
             let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
-            for (path, twin) in [("/upload-restricted", "/upload-restricted-twin"), ("/upload-tagged", "/upload-tagged-twin"), ("/upload-busybox", "/upload-busybox-twin"), ("/upload-unlisted", "/upload-unlisted-twin"), ("/upload-locked/file", "/file-twin")] {
+            for (path, twin) in [("/upload-restricted", "/upload-restricted-twin"), ("/upload-tagged", "/upload-tagged-twin"), ("/upload-busybox", "/upload-busybox-twin"), ("/upload-unlisted", "/upload-unlisted-twin"), ("/upload-refused", "/upload-refused-twin"), ("/upload-relabelled", "/upload-relabelled-twin"), ("/upload-slow", "/upload-slow-twin"), ("/upload-inherited", "/upload-inherited-twin"), ("/upload-attributes", "/upload-attributes-twin"), ("/upload-unchecked", "/upload-unchecked-twin"), ("/upload-fixed/fixed-file", "/fixed-file-twin"), ("/upload-readonly/readonly-file", "/readonly-file-twin"), ("/upload-locked/file", "/file-twin")] {
                 let connection = try SSHConnection(cancellation: SSHCancellation())
                 try connection.connect(profile, timeout: 10) { _, _ in }
                 let client = try SFTPClient(connection: connection, profileID: "profile-test")
@@ -102,6 +106,48 @@ final class SSHTransferTests: BridgeTestCase {
                 try client.download(twin, to: local.absoluteString)
                 XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), path)
                 XCTAssertFalse(try client.list("/").contains { ($0["name"] as! String).hasPrefix(".acode-") })
+            }
+        }.value
+    }
+
+    func testUploadsWorkInFoldersThatForbidDeleting() async throws {
+        let fixture = try await SSHTestFixture.configuration()
+        let port = fixture["port"] as! Int
+        let local = AppFiles.shared.cache.appendingPathComponent("append-sftp-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: local) }
+        try await Task.detached {
+            let connection = try SSHConnection(cancellation: SSHCancellation())
+            let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
+            try connection.connect(profile, timeout: 10) { _, _ in }
+            let client = try SFTPClient(connection: connection, profileID: "profile-test")
+            for content in ["first", "second"] {
+                try Data(content.utf8).write(to: local)
+                try client.upload(local.absoluteString, to: "/upload-append/owned-file")
+                try client.download("/owned-file-twin", to: local.absoluteString)
+                XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), content)
+            }
+            let left = try client.list("/upload-append").filter { ($0["name"] as! String).hasPrefix(".acode-") }
+            XCTAssertEqual(left.count, 1)
+            let mode = try client.attributes(XCTUnwrap(left.first?["url"] as? String)).permissions
+            XCTAssertEqual(mode & 0o7777, 0o600, "The copy was opened to a group that can't read the original")
+        }.value
+    }
+
+    func testUploadsReplaceFilesWithTheSameSecurityLabel() async throws {
+        let fixture = try await SSHTestFixture.configuration()
+        let port = fixture["port"] as! Int
+        let local = AppFiles.shared.cache.appendingPathComponent("labelled-sftp-" + UUID().uuidString)
+        try Data("replaced".utf8).write(to: local)
+        defer { try? FileManager.default.removeItem(at: local) }
+        try await Task.detached {
+            let connection = try SSHConnection(cancellation: SSHCancellation())
+            let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
+            try connection.connect(profile, timeout: 10) { _, _ in }
+            let client = try SFTPClient(connection: connection, profileID: "profile-test")
+            try client.upload(local.absoluteString, to: "/upload-labelled")
+            for (path, content) in [("/upload-labelled", "replaced"), ("/upload-labelled-twin", "original")] {
+                try client.download(path, to: local.absoluteString)
+                XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), content)
             }
         }.value
     }

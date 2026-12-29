@@ -6,6 +6,7 @@ final class SSHChannel {
     let handle: OpaquePointer
     private var decoder = SSHTextDecoder()
     private(set) var readCount = 0
+    private var closesWithSession = false
 
     init(connection: SSHConnection) throws {
         self.connection = connection
@@ -14,7 +15,9 @@ final class SSHChannel {
         try connection.check { libssh2_channel_handle_extended_data2(handle, LIBSSH2_CHANNEL_EXTENDED_DATA_MERGE) }
     }
 
-    deinit { connection.cleanup { libssh2_channel_free(handle) } }
+    deinit {
+        if !closesWithSession { connection.cleanup { libssh2_channel_free(handle) } }
+    }
 
     func execute(_ command: String) throws -> [String: Any] {
         try connection.check { libssh2_channel_process_startup(handle, "exec", 4, command, UInt32(command.utf8.count)) }
@@ -33,17 +36,26 @@ final class SSHChannel {
         return ["code": Int(libssh2_channel_get_exit_status(handle)), "result": result]
     }
 
-    /// Runs a command that needs no input and stops waiting for it after a while.
+    /// Runs a command that needs no input. Returns nothing when it takes too long.
     func output(of command: String, timeout: TimeInterval) throws -> String {
+        // Freeing a channel waits for the server to close it, and ends the connection if
+        // that takes too long. libssh2 frees channels that are still open with the session.
+        closesWithSession = true
         connection.begin()
         try connection.check { libssh2_channel_process_startup(handle, "exec", 4, command, UInt32(command.utf8.count)) }
         try connection.check { libssh2_channel_send_eof(handle) }
         let end = Date().addingTimeInterval(timeout)
         var result = ""
-        while !ended && Date() < end {
+        while !ended {
+            guard Date() < end else { return "" }
             result += try read()
             if readCount == 0 && !ended { try connection.wait() }
         }
+        while libssh2_channel_close(handle) == LIBSSH2_ERROR_EAGAIN {
+            guard Date() < end else { return result }
+            try connection.wait()
+        }
+        closesWithSession = false
         return result
     }
 

@@ -741,7 +741,7 @@ function execOperation(type, action, url, $target, name) {
 			newUrl = await fs.renameTo(newName);
 		}
 
-		newName = Url.basename(newUrl);
+		newName = Url.entryName(newUrl);
 		if (helpers.isFile(type)) {
 			let file = editorManager.getFile(url, "uri");
 			if (file) {
@@ -788,7 +788,7 @@ function execOperation(type, action, url, $target, name) {
 				return;
 			}
 
-			newName = Url.basename(newUrl.uri);
+			newName = Url.entryName(newUrl.uri);
 			appendEntryToOpenFolder(url, newUrl.uri, newUrl.type);
 
 			FileList.append(url, newUrl.uri);
@@ -1003,8 +1003,8 @@ async function pasteEntry({ url: srcUrl, type: srcType }, targetUrl, action) {
 	}
 
 	const fs = fsOperation(srcUrl);
-	const itemName = Url.basename(srcUrl);
-	const possibleConflictUrl = Url.join(targetUrl, itemName);
+	const itemName = Url.entryName(srcUrl);
+	const possibleConflictUrl = Url.joinName(targetUrl, itemName);
 	const doesExist = await fsOperation(possibleConflictUrl).exists();
 	if (doesExist) {
 		const confirmation = await confirm(
@@ -1163,7 +1163,7 @@ function getRelativePath(url, rootUrl) {
 
 	if (rootPath && targetPath) {
 		// Both pathnames extracted successfully
-		return Path.convertToRelative(rootPath, targetPath);
+		return Url.unescapeName(url, Path.convertToRelative(rootPath, targetPath));
 	}
 
 	// Fallback: Use simple string comparison for URIs where pathname extraction fails
@@ -1520,7 +1520,7 @@ function appendEntryToOpenFolder(parentUrl, entryUrl, type) {
 	const filesApp = sidebarApps.get("files");
 	const $els = filesApp.getAll(`[data-url="${parentUrl}"]`);
 	const isDirectory = type === "folder";
-	const name = Url.basename(entryUrl);
+	const name = Url.entryName(entryUrl);
 
 	Array.from($els).forEach(($el) => {
 		if (!(helpers.isDir($el.dataset.type) || $el.dataset.type === "root")) {
