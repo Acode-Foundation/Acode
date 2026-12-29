@@ -11,7 +11,6 @@ import Foundation
 extension SFTPClient {
     private static let processID = UUID().uuidString
     // Special folders such as /proc report that a new file's path does not exist.
-    // OpenSSH reports a read-only folder, or a temporary file that is stuck, as a failure.
     private static let cannotCreateCodes = [
         LIBSSH2_FX_FAILURE, LIBSSH2_FX_FILE_ALREADY_EXISTS, LIBSSH2_FX_PERMISSION_DENIED, LIBSSH2_FX_NO_SUCH_FILE, LIBSSH2_FX_NO_SUCH_PATH,
         LIBSSH2_FX_OP_UNSUPPORTED, LIBSSH2_FX_WRITE_PROTECT
@@ -137,7 +136,23 @@ extension SFTPClient {
         do { try unlink(path) } catch is SFTPFailure {}
         do {
             return try open(path, flags: LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL, mode: mode)
-        } catch let error as SFTPFailure where Self.cannotCreateCodes.contains(error.code) { return nil }
+        } catch let error as SFTPFailure where Self.cannotCreateCodes.contains(error.code) {
+            // OpenSSH also reports a full disk as a failure. Writing in place would then empty
+            // the original and fail, so first find out that something else is the reason.
+            if error.code == UInt(LIBSSH2_FX_FAILURE), try find(path) == nil, try !isReadOnly((path as NSString).deletingLastPathComponent) { throw error }
+            return nil
+        }
+    }
+
+    private func isReadOnly(_ folder: String) throws -> Bool {
+        connection.begin()
+        var status = LIBSSH2_SFTP_STATVFS()
+        do { try check { libssh2_sftp_statvfs(handle, folder, folder.utf8.count, &status) } }
+        catch {
+            guard connection.isConnected else { throw error }
+            return false
+        }
+        return status.f_flag & UInt64(LIBSSH2_SFTP_ST_RDONLY) != 0
     }
 
     private func copyAttributes(_ original: LIBSSH2_SFTP_ATTRIBUTES, to temporary: OpaquePointer) throws -> Bool {

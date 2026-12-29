@@ -133,6 +133,52 @@ final class SSHTransferTests: BridgeTestCase {
         }.value
     }
 
+    func testUploadsLeaveTheOriginalAloneWhenTheDiskIsFull() async throws {
+        let fixture = try await SSHTestFixture.configuration()
+        let port = fixture["port"] as! Int
+        let local = AppFiles.shared.cache.appendingPathComponent("full-sftp-" + UUID().uuidString)
+        try Data("replaced".utf8).write(to: local)
+        defer { try? FileManager.default.removeItem(at: local) }
+        try await Task.detached {
+            let connection = try SSHConnection(cancellation: SSHCancellation())
+            let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
+            try connection.connect(profile, timeout: 10) { _, _ in }
+            let client = try SFTPClient(connection: connection, profileID: "profile-test")
+            XCTAssertThrowsError(try client.upload(local.absoluteString, to: "/upload-full/full-file"))
+            try client.download("/upload-full/full-file", to: local.absoluteString)
+            XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), "original")
+        }.value
+    }
+
+    func testCommandsThatTakeTooLongDoNotKeepChannels() async throws {
+        let fixture = try await SSHTestFixture.configuration()
+        let port = fixture["port"] as! Int
+        try await Task.detached {
+            let connection = try SSHConnection(cancellation: SSHCancellation())
+            let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
+            try connection.connect(profile, timeout: 10) { _, _ in }
+            for _ in 0..<4 {
+                XCTAssertEqual(try SSHChannel(connection: connection).output(of: "ls -ldn -- '/upload-slow'", timeout: 0.5), "")
+            }
+            XCTAssertLessThan(connection.closingChannels.count, 2)
+            XCTAssertThrowsError(try SSHChannel(connection: connection).output(of: "ls -ldn -- '/upload-refused'", timeout: 5))
+            XCTAssertTrue(try SSHChannel(connection: connection).output(of: "ls -ldn -- '/upload-tagged'", timeout: 5).contains("@"))
+            XCTAssertTrue(connection.isConnected)
+        }.value
+    }
+
+    func testCommandsWaitForTheServerToCloseTheirChannel() async throws {
+        let fixture = try await SSHTestFixture.configuration()
+        let port = fixture["port"] as! Int
+        try await Task.detached {
+            let connection = try SSHConnection(cancellation: SSHCancellation())
+            let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
+            try connection.connect(profile, timeout: 10) { _, _ in }
+            XCTAssertTrue(try SSHChannel(connection: connection).output(of: "ls -ldn -- '/upload-lingering'", timeout: 5).contains("coreutils"))
+            XCTAssertTrue(connection.closingChannels.isEmpty)
+        }.value
+    }
+
     func testUploadsReplaceFilesWithTheSameSecurityLabel() async throws {
         let fixture = try await SSHTestFixture.configuration()
         let port = fixture["port"] as! Int

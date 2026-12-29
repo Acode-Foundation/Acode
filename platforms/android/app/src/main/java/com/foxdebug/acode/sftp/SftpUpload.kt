@@ -4,6 +4,7 @@ import com.sshtools.client.SshClient
 import com.sshtools.client.sftp.SftpChannel
 import com.sshtools.client.sftp.SftpClient
 import com.sshtools.client.sftp.SftpHandle
+import com.sshtools.client.sftp.StatVfs
 import com.sshtools.client.sftp.TransferCancelledException
 import com.sshtools.common.permissions.PermissionDeniedException
 import com.sshtools.common.sftp.PosixPermissions.PosixPermissionsBuilder
@@ -31,7 +32,6 @@ internal object SftpUpload {
     private const val WRITE_BUFFER_SIZE = 1_024_000
 
     // Special folders such as /proc report that a new file's path does not exist.
-    // OpenSSH reports a read-only folder, or a temporary file that is stuck, as a failure.
     private val cannotCreateStatuses = setOf(
         SftpStatusException.SSH_FX_FAILURE,
         SftpStatusException.SSH_FX_FILE_ALREADY_EXISTS,
@@ -139,8 +139,20 @@ internal object SftpUpload {
             subsystemChannel.openFile(path, flags, attributes.build())
         } catch (error: SftpStatusException) {
             if (error.status !in cannotCreateStatuses) throw error
+            // OpenSSH also reports a full disk as a failure. Writing in place would then empty
+            // the original and fail, so first find out that something else is the reason.
+            if (error.status == SftpStatusException.SSH_FX_FAILURE &&
+                findOrNull { statLink(path) } == null &&
+                !isReadOnly(path.substringBeforeLast('/') + "/")
+            ) throw error
             null
         }
+    }
+
+    private fun SftpClient.isReadOnly(folder: String): Boolean = try {
+        statVFS(folder).mountFlag and StatVfs.SSH_FXE_STATVFS_ST_RDONLY.toLong() != 0L
+    } catch (_: SftpStatusException) {
+        false
     }
 
     private fun SftpHandle.write(content: InputStream, name: String) =
