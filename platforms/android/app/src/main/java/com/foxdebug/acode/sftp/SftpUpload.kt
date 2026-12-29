@@ -13,6 +13,7 @@ import com.sshtools.common.sftp.SftpStatusException
 import com.sshtools.common.ssh.SshException
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 
 /**
@@ -46,21 +47,30 @@ internal object SftpUpload {
             if (RemoteListing.hasRulesOrLinks(ssh, target)) return sftp.put(local, target)
         }
 
+        File(local).inputStream().use { sftp.replaceSafely(target, original, it, local) }
+    }
+
+    private fun SftpClient.replaceSafely(
+        target: String,
+        original: SftpFileAttributes?,
+        content: InputStream,
+        local: String
+    ) {
         val temporary = target.substringBeforeLast('/') + "/" + temporaryName
-        val handle = sftp.createTemporary(temporary, isPrivate = original != null)
-            ?: return sftp.put(local, target)
+        val handle = createTemporary(temporary, isPrivate = original != null)
+            ?: return put(local, target)
         try {
             // Others may be able to swap the file at this path, so only use the handle.
             val isReady = handle.use {
-                it.write(local)
-                it.copyAttributes(original, sftp.subsystemChannel)
+                it.write(content, local)
+                it.copyAttributes(original, subsystemChannel)
             }
-            if (!isReady || !sftp.replace(target, temporary)) {
-                sftp.put(local, target)
-                sftp.rm(temporary)
+            if (!isReady || !replace(target, temporary)) {
+                put(local, target)
+                rm(temporary)
             }
         } catch (error: SftpStatusException) {
-            sftp.removeIfPossible(temporary)
+            removeIfPossible(temporary)
             throw error
         }
     }
@@ -106,11 +116,8 @@ internal object SftpUpload {
         }
     }
 
-    private fun SftpHandle.write(local: String) {
-        File(local).inputStream().use {
-            performOptimizedWrite(local, AUTOMATIC, AUTOMATIC, it, WRITE_BUFFER_SIZE, null, 0)
-        }
-    }
+    private fun SftpHandle.write(content: InputStream, name: String) =
+        performOptimizedWrite(name, AUTOMATIC, AUTOMATIC, content, WRITE_BUFFER_SIZE, null, 0)
 
     private fun SftpHandle.copyAttributes(
         original: SftpFileAttributes?,

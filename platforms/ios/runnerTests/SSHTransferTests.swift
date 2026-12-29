@@ -105,6 +105,28 @@ final class SSHTransferTests: BridgeTestCase {
         }.value
     }
 
+    func testUnreadableLocalFilesLeaveTheRemoteFileAlone() async throws {
+        let fixture = try await SSHTestFixture.configuration()
+        let port = fixture["port"] as! Int
+        let local = AppFiles.shared.cache.appendingPathComponent("unreadable-sftp-" + UUID().uuidString)
+        try Data("unreadable".utf8).write(to: local)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: local.path)
+        defer { try? FileManager.default.removeItem(at: local) }
+        try await Task.detached {
+            let connection = try SSHConnection(cancellation: SSHCancellation())
+            let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
+            try connection.connect(profile, timeout: 10) { _, _ in }
+            let client = try SFTPClient(connection: connection, profileID: "profile-test")
+            for path in ["/upload-restricted", "/upload-script.sh"] {
+                let size = try client.attributes(path).filesize
+                XCTAssertThrowsError(try client.upload(local.absoluteString, to: path))
+                XCTAssertGreaterThan(size, 0)
+                XCTAssertEqual(try client.attributes(path).filesize, size, path)
+            }
+            XCTAssertFalse(try client.list("/").contains { ($0["name"] as! String).hasPrefix(".acode-") })
+        }.value
+    }
+
     func testClosingDuringDownloadSettlesTheTransferAndAllowsReconnect() async throws {
         let fixture = try await SSHTestFixture.configuration()
         let store = SSHProfileStore()

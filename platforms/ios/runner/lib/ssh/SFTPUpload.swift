@@ -11,26 +11,29 @@ extension SFTPClient {
     func upload(_ local: String, to remote: String) throws {
         let url = try AppFiles.shared.resolve(local)
         try AppFiles.shared.coordinate(url) { url in
-            guard let target = try resolveLink(remote) else { return try overwrite(remote, with: url) }
+            // Writing in place empties the remote file first, so open the local one before that.
+            let input = try FileHandle(forReadingFrom: url)
+            defer { try? input.close() }
+            guard let target = try resolveLink(remote) else { return try overwrite(remote, with: input) }
             let original = try find(target, follow: true)
-            if let original, original.permissions & 0o170000 != 0o100000 { return try overwrite(target, with: url) }
+            if let original, original.permissions & 0o170000 != 0o100000 { return try overwrite(target, with: input) }
             // Renaming only needs folder access, so check that the file is writable.
             if original != nil {
                 try withFile(target, flags: LIBSSH2_FXF_WRITE) { _ in }
-                if try hasRulesOrLinks(target) { return try overwrite(target, with: url) }
+                if try hasRulesOrLinks(target) { return try overwrite(target, with: input) }
             }
 
             let temporary = ((target as NSString).deletingLastPathComponent as NSString).appendingPathComponent(Self.temporaryName)
-            guard let file = try createTemporary(temporary, mode: original == nil ? 0o644 : 0o600) else { return try overwrite(target, with: url) }
+            guard let file = try createTemporary(temporary, mode: original == nil ? 0o644 : 0o600) else { return try overwrite(target, with: input) }
             do {
                 // Others may be able to swap the file at this path, so only use the handle.
                 var isReady = false
                 try use(file) {
-                    try write(url, to: $0)
+                    try write(input, to: $0)
                     isReady = try copyAttributes(original, to: $0)
                 }
                 if try !isReady || !replace(target, with: temporary) {
-                    try overwrite(target, with: url)
+                    try overwrite(target, with: input)
                     try unlink(temporary)
                 }
             } catch let error as SFTPFailure {
@@ -40,13 +43,12 @@ extension SFTPClient {
         }
     }
 
-    private func overwrite(_ remote: String, with url: URL) throws {
-        try withFile(remote, flags: LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_TRUNC) { try write(url, to: $0) }
+    private func overwrite(_ remote: String, with input: FileHandle) throws {
+        try withFile(remote, flags: LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_TRUNC) { try write(input, to: $0) }
     }
 
-    private func write(_ url: URL, to file: OpaquePointer) throws {
-        let input = try FileHandle(forReadingFrom: url)
-        defer { try? input.close() }
+    private func write(_ input: FileHandle, to file: OpaquePointer) throws {
+        try input.seek(toOffset: 0)
         while let data = try input.read(upToCount: 32768), !data.isEmpty { try write(data, to: file) }
     }
 
