@@ -18,6 +18,8 @@ it.each([
 	["a Markdown file", "notes.md", "notes.md"],
 	["a Markdown file with a hash", "notes.md#top", "notes.md"],
 	["a Markdown file with # in its name", "a%23b.md#top", "a#b.md"],
+	["an encoded extension", "notes%2Emd#top", "notes.md"],
+	["a malformed encoding", "100%.md", "100%.md"],
 ])("keeps the preview open for %s", async (_name, href, path) => {
 	const { page, openFile } = await clickLink(href);
 
@@ -37,6 +39,7 @@ it.each([
 		"notes.md%3Fbackup.txt",
 		"notes.md?backup.txt",
 	],
+	["a text file with .md in its hash", "notes.txt#a.md", "notes.txt"],
 ])("leaves the preview for %s", async (_name, href, path) => {
 	const { page, openFile } = await clickLink(href);
 

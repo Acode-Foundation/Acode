@@ -55,7 +55,8 @@ export function isExternalLink(target = "") {
 }
 
 export function isMarkdownPath(target = "") {
-	return /\.md(?:[#?].*)?$/i.test(String(target).trim());
+	const [path] = String(target).trim().split(/[#?]/);
+	return /\.md$/i.test(decodePath(path));
 }
 
 export function getMarkdownBaseUri(file) {
