@@ -42,10 +42,12 @@ final class SSHTransferTests: BridgeTestCase {
                 if(await fs(local).readFile('utf-8')!=='target') throw Error('Download retry retained partial data');
                 const remote='/broken-sftp-upload/file.bin';
                 await call('createFile',[remote,'original']);
-                await interrupted(call('putFile',[remote,upload]));
-                await call('connectUsingProfile',[id]);
-                await call('getFile',[remote,local]);
-                if(await fs(local).readFile('utf-8')!=='original') throw Error('Dropped upload damaged the remote file');
+                for(const path of [remote,'/upload-dropped-link']){
+                    await interrupted(call('putFile',[path,upload]));
+                    await call('connectUsingProfile',[id]);
+                    await call('getFile',[remote,local]);
+                    if(await fs(local).readFile('utf-8')!=='original') throw Error('Dropped upload to '+path+' damaged the remote file');
+                }
                 await call('getFile',['/target.txt',local]);
                 await call('putFile',[remote,local]);
                 await call('getFile',[remote,local]);
@@ -79,6 +81,26 @@ final class SSHTransferTests: BridgeTestCase {
                 XCTAssertEqual(attributes.permissions & 0o7777, mode)
                 XCTAssertEqual(attributes.filesize, 8)
                 XCTAssertEqual(try client.stat(link)["isLink"] as? Bool, true)
+            }
+        }.value
+    }
+
+    /// Their hard-linked twins only change when the original file is written in place.
+    func testUploadsWriteInPlaceWhenReplacingWouldLoseAccessRules() async throws {
+        let fixture = try await SSHTestFixture.configuration()
+        let port = fixture["port"] as! Int
+        let local = AppFiles.shared.cache.appendingPathComponent("in-place-sftp-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: local) }
+        try await Task.detached {
+            let connection = try SSHConnection(cancellation: SSHCancellation())
+            let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
+            try connection.connect(profile, timeout: 10) { _, _ in }
+            let client = try SFTPClient(connection: connection, profileID: "profile-test")
+            for (path, twin) in [("/upload-restricted", "/upload-restricted-twin"), ("/upload-locked/file", "/file-twin")] {
+                try Data(path.utf8).write(to: local)
+                try client.upload(local.absoluteString, to: path)
+                try client.download(twin, to: local.absoluteString)
+                XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), path)
             }
         }.value
     }

@@ -2,8 +2,8 @@ import CSSH2
 import Foundation
 
 /// Uploads next to the remote file and renames over it, so a dropped connection
-/// cannot damage the original. Writes in place when a rename would change the
-/// file's owner, or when the server or folder does not allow it.
+/// cannot damage the original. Writes in place when a rename would change who
+/// can access the file, or when the server or folder does not allow it.
 extension SFTPClient {
     // Fixed for this process, so the next save replaces what a dropped one left.
     private static let temporaryName = ".acode-" + UUID().uuidString + ".tmp"
@@ -15,13 +15,21 @@ extension SFTPClient {
             let original = try find(target, follow: true)
             if let original, original.permissions & 0o170000 != 0o100000 { return try overwrite(target, with: url) }
             // Renaming only needs folder access, so check that the file is writable.
-            if original != nil { try withFile(target, flags: LIBSSH2_FXF_WRITE) { _ in } }
+            if original != nil {
+                try withFile(target, flags: LIBSSH2_FXF_WRITE) { _ in }
+                if try hasRulesOrLinks(target) { return try overwrite(target, with: url) }
+            }
 
             let temporary = ((target as NSString).deletingLastPathComponent as NSString).appendingPathComponent(Self.temporaryName)
-            guard try createTemporary(temporary, mode: original == nil ? 0o644 : 0o600) else { return try overwrite(target, with: url) }
+            guard let file = try createTemporary(temporary, mode: original == nil ? 0o644 : 0o600) else { return try overwrite(target, with: url) }
             do {
-                try overwrite(temporary, with: url)
-                if try !copyAttributes(original, to: temporary) || !replace(target, with: temporary) {
+                // Others may be able to swap the file at this path, so only use the handle.
+                var isReady = false
+                try use(file) {
+                    try write(url, to: $0)
+                    isReady = try copyAttributes(original, to: $0)
+                }
+                if try !isReady || !replace(target, with: temporary) {
                     try overwrite(target, with: url)
                     try unlink(temporary)
                 }
@@ -33,11 +41,28 @@ extension SFTPClient {
     }
 
     private func overwrite(_ remote: String, with url: URL) throws {
+        try withFile(remote, flags: LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_TRUNC) { try write(url, to: $0) }
+    }
+
+    private func write(_ url: URL, to file: OpaquePointer) throws {
         let input = try FileHandle(forReadingFrom: url)
         defer { try? input.close() }
-        try withFile(remote, flags: LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_TRUNC) { file in
-            while let data = try input.read(upToCount: 32768), !data.isEmpty { try write(data, to: file) }
+        while let data = try input.read(upToCount: 32768), !data.isEmpty { try write(data, to: file) }
+    }
+
+    /// Whether the file has an access control list or other hard links. SFTP
+    /// does not report them, so this runs `ls` where the account allows it.
+    private func hasRulesOrLinks(_ path: String) throws -> Bool {
+        guard canRunCommands else { return false }
+        let command = "ls -ldn -- '" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        var output = ""
+        do { output = try SSHChannel(connection: connection).output(of: command, timeout: 8) }
+        catch { guard connection.isConnected else { throw error } }
+        guard let match = output.firstMatch(of: #/(?m)^-[\w-]{9}([+.@]?) +(\d+) /#) else {
+            canRunCommands = false
+            return false
         }
+        return match.1 == "+" || match.2 != "1"
     }
 
     /// Returns the file a link points to, or nil when it cannot be resolved.
@@ -57,16 +82,15 @@ extension SFTPClient {
 
     private func isLink(_ attributes: LIBSSH2_SFTP_ATTRIBUTES) -> Bool { attributes.permissions & 0o170000 == 0o120000 }
 
-    /// Returns false when the folder does not allow new files.
-    private func createTemporary(_ path: String, mode: Int) throws -> Bool {
+    /// Returns nil when the folder does not allow new files.
+    private func createTemporary(_ path: String, mode: Int) throws -> OpaquePointer? {
         do { try unlink(path) } catch is SFTPFailure {}
         do {
-            try withFile(path, flags: LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL, mode: mode) { _ in }
-            return true
-        } catch let error as SFTPFailure where error.code == LIBSSH2_FX_PERMISSION_DENIED { return false }
+            return try open(path, flags: LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL, mode: mode)
+        } catch let error as SFTPFailure where error.code == LIBSSH2_FX_PERMISSION_DENIED { return nil }
     }
 
-    private func copyAttributes(_ original: LIBSSH2_SFTP_ATTRIBUTES?, to temporary: String) throws -> Bool {
+    private func copyAttributes(_ original: LIBSSH2_SFTP_ATTRIBUTES?, to temporary: OpaquePointer) throws -> Bool {
         guard let original else { return true }
         do {
             var wanted = LIBSSH2_SFTP_ATTRIBUTES()
@@ -95,9 +119,16 @@ extension SFTPClient {
         return false
     }
 
-    private func setAttributes(_ attributes: inout LIBSSH2_SFTP_ATTRIBUTES, of path: String) throws {
+    private func attributes(_ file: OpaquePointer) throws -> LIBSSH2_SFTP_ATTRIBUTES {
         connection.begin()
-        try check { libssh2_sftp_stat_ex(handle, path, UInt32(path.utf8.count), LIBSSH2_SFTP_SETSTAT, &attributes) }
+        var attributes = LIBSSH2_SFTP_ATTRIBUTES()
+        try check { libssh2_sftp_fstat_ex(file, &attributes, 0) }
+        return attributes
+    }
+
+    private func setAttributes(_ attributes: inout LIBSSH2_SFTP_ATTRIBUTES, of file: OpaquePointer) throws {
+        connection.begin()
+        try check { libssh2_sftp_fstat_ex(file, &attributes, 1) }
     }
 
     private func unlink(_ path: String) throws {

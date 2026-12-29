@@ -1,7 +1,9 @@
 package com.foxdebug.acode.sftp
 
+import com.sshtools.client.SshClient
 import com.sshtools.client.sftp.SftpChannel
 import com.sshtools.client.sftp.SftpClient
+import com.sshtools.client.sftp.SftpHandle
 import com.sshtools.client.sftp.TransferCancelledException
 import com.sshtools.common.permissions.PermissionDeniedException
 import com.sshtools.common.sftp.PosixPermissions.PosixPermissionsBuilder
@@ -9,18 +11,21 @@ import com.sshtools.common.sftp.SftpFileAttributes
 import com.sshtools.common.sftp.SftpFileAttributes.SftpFileAttributesBuilder
 import com.sshtools.common.sftp.SftpStatusException
 import com.sshtools.common.ssh.SshException
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 
 /**
  * Uploads next to the remote file and renames over it, so a dropped connection
- * cannot damage the original. Writes in place when a rename would change the
- * file's owner, or when the server or folder does not allow it.
+ * cannot damage the original. Writes in place when a rename would change who
+ * can access the file, or when the server or folder does not allow it.
  */
 internal object SftpUpload {
     // Fixed for this process, so the next save replaces what a dropped one left.
     private val temporaryName = ".acode-${UUID.randomUUID()}.tmp"
     private const val PRIVATE_MODE = 384L // 0600
+    private const val AUTOMATIC = -1
+    private const val WRITE_BUFFER_SIZE = 1_024_000
 
     @JvmStatic
     @Synchronized
@@ -31,24 +36,26 @@ internal object SftpUpload {
         TransferCancelledException::class,
         PermissionDeniedException::class
     )
-    fun put(sftp: SftpClient, local: String, remote: String) {
+    fun put(ssh: SshClient, sftp: SftpClient, local: String, remote: String) {
         val target = sftp.resolveLink(remote) ?: return sftp.put(local, remote)
         val original = findOrNull { sftp.stat(target) }
         if (original != null) {
             if (!original.isFile) return sftp.put(local, target)
             // Renaming only needs folder access, so check that the file is writable.
             sftp.subsystemChannel.openFile(target, SftpChannel.OPEN_WRITE).close()
+            if (RemoteListing.hasRulesOrLinks(ssh, target)) return sftp.put(local, target)
         }
 
         val temporary = target.substringBeforeLast('/') + "/" + temporaryName
-        if (!sftp.createTemporary(temporary, isPrivate = original != null)) {
-            return sftp.put(local, target)
-        }
+        val handle = sftp.createTemporary(temporary, isPrivate = original != null)
+            ?: return sftp.put(local, target)
         try {
-            sftp.put(local, temporary)
-            val replaced = sftp.copyAttributes(original, temporary) &&
-                sftp.replace(target, temporary)
-            if (!replaced) {
+            // Others may be able to swap the file at this path, so only use the handle.
+            val isReady = handle.use {
+                it.write(local)
+                it.copyAttributes(original, sftp.subsystemChannel)
+            }
+            if (!isReady || !sftp.replace(target, temporary)) {
                 sftp.put(local, target)
                 sftp.rm(temporary)
             }
@@ -79,10 +86,10 @@ internal object SftpUpload {
         }
     }
 
-    /** Returns false when the folder does not allow new files. */
-    private fun SftpClient.createTemporary(path: String, isPrivate: Boolean): Boolean {
+    /** Returns null when the folder does not allow new files. */
+    private fun SftpClient.createTemporary(path: String, isPrivate: Boolean): SftpHandle? {
         removeIfPossible(path)
-        val attributes = attributesBuilder()
+        val attributes = subsystemChannel.attributesBuilder()
         if (isPrivate) {
             attributes.withPermissions(
                 PosixPermissionsBuilder.create().fromBitmask(PRIVATE_MODE).build()
@@ -92,26 +99,31 @@ internal object SftpUpload {
             SftpChannel.OPEN_CREATE or
             SftpChannel.OPEN_EXCLUSIVE
         return try {
-            subsystemChannel.openFile(path, flags, attributes.build()).close()
-            true
+            subsystemChannel.openFile(path, flags, attributes.build())
         } catch (error: SftpStatusException) {
             if (error.status != SftpStatusException.SSH_FX_PERMISSION_DENIED) throw error
-            false
+            null
         }
     }
 
-    private fun SftpClient.copyAttributes(
+    private fun SftpHandle.write(local: String) {
+        File(local).inputStream().use {
+            performOptimizedWrite(local, AUTOMATIC, AUTOMATIC, it, WRITE_BUFFER_SIZE, null, 0)
+        }
+    }
+
+    private fun SftpHandle.copyAttributes(
         original: SftpFileAttributes?,
-        temporary: String
+        channel: SftpChannel
     ): Boolean {
         if (original == null) return true
         return try {
-            val attributes = attributesBuilder().withPermissions(original.permissions())
-            if (!original.hasSameOwner(stat(temporary))) {
-                attributes.withUid(original.uid()).withGid(original.gid())
+            val wanted = channel.attributesBuilder().withPermissions(original.permissions())
+            if (!original.hasSameOwner(attributes)) {
+                wanted.withUid(original.uid()).withGid(original.gid())
             }
-            setAttributes(temporary, attributes.build())
-            val copied = stat(temporary)
+            setAttributes(wanted.build())
+            val copied = attributes
             original.hasSameOwner(copied) && original.permissions() == copied.permissions()
         } catch (_: SftpStatusException) {
             false
@@ -136,8 +148,8 @@ internal object SftpUpload {
         }
     }
 
-    private fun SftpClient.attributesBuilder() = SftpFileAttributesBuilder.ofType(
+    private fun SftpChannel.attributesBuilder() = SftpFileAttributesBuilder.ofType(
         SftpFileAttributes.SSH_FILEXFER_TYPE_REGULAR,
-        subsystemChannel.charsetEncoding
+        charsetEncoding
     )
 }

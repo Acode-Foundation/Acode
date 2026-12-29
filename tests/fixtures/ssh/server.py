@@ -20,7 +20,18 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 
-class SlowReadHandle(paramiko.SFTPHandle):
+class FileHandle(paramiko.SFTPHandle):
+    def stat(self):
+        return paramiko.SFTPAttributes.from_stat(os.fstat(self.readfile.fileno()))
+
+    def chattr(self, attr):
+        if attr._flags & attr.FLAG_UIDGID:
+            return paramiko.SFTP_PERMISSION_DENIED
+        os.fchmod(self.readfile.fileno(), attr.st_mode)
+        return paramiko.SFTP_OK
+
+
+class SlowReadHandle(FileHandle):
     def read(self, offset, length):
         time.sleep(0.05)
         return super().read(offset, length)
@@ -84,7 +95,7 @@ class Files(paramiko.SFTPServerInterface):
             descriptor = os.open(self.local(path), flags, attr.st_mode or 0o644)
             mode = "r+b" if flags & os.O_RDWR else "wb" if flags & os.O_WRONLY else "rb"
             stream = os.fdopen(descriptor, mode)
-            handle = SlowReadHandle(flags) if path == "/slow-transfer.bin" else paramiko.SFTPHandle(flags)
+            handle = SlowReadHandle(flags) if path == "/slow-transfer.bin" else FileHandle(flags)
             if path == "/broken-sftp-download.bin" or (
                 path.startswith("/broken-sftp-upload/") and flags & (os.O_WRONLY | os.O_RDWR)
             ):
@@ -112,6 +123,9 @@ class Files(paramiko.SFTPServerInterface):
 
     def chattr(self, path, attr):
         return self.perform(lambda: paramiko.SFTPServer.set_file_attr(self.local(path), attr))
+
+    def canonicalize(self, path):
+        return "/" + str(self.local(path).resolve().relative_to(self.root)).removeprefix(".")
 
     def readlink(self, path):
         return os.readlink(self.local(path))
@@ -173,6 +187,11 @@ class Server(paramiko.ServerInterface):
 
     def execute(self, channel, command):
         try:
+            if command.startswith(b"ls -ldn "):
+                marker = "+" if b"/upload-restricted'" in command else ""
+                channel.sendall(f"-rw-r--r--{marker} 1 1000 1000 8 Jan  1 00:00 file\n".encode())
+                channel.send_exit_status(0)
+                return
             if command == b"quiet":
                 time.sleep(1.2)
             channel.sendall(("Acode ✓ 日本語\n" * 9000 if command == b"large" else "stdout ✓\n").encode())
@@ -243,6 +262,12 @@ if __name__ == "__main__":
             (Files.root / name).write_text("original")
             (Files.root / name).chmod(mode)
             (Files.root / link).symlink_to(name)
+        (Files.root / "upload-dropped-link").symlink_to("broken-sftp-upload/file.bin")
+        for name in ["upload-restricted", "upload-locked/file"]:
+            (Files.root / name).parent.mkdir(exist_ok=True)
+            (Files.root / name).write_text("original")
+            os.link(Files.root / name, Files.root / (Path(name).name + "-twin"))
+        (Files.root / "upload-locked").chmod(0o555)
         (Files.root / "relative-link").symlink_to("target.txt")
         (Files.root / "broken-link").symlink_to("missing.txt")
         ftp = FTPFixture(Files.root)

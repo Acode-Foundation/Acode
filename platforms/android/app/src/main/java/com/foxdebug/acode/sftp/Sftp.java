@@ -1242,6 +1242,7 @@ public class Sftp extends Service {
 
               try {
                 SftpUpload.put(
+                  ssh,
                   sftp,
                   localFile.getAbsolutePath(),
                   remoteFilename

@@ -33,6 +33,20 @@ final class SSHChannel {
         return ["code": Int(libssh2_channel_get_exit_status(handle)), "result": result]
     }
 
+    /// Runs a command that needs no input and stops waiting for it after a while.
+    func output(of command: String, timeout: TimeInterval) throws -> String {
+        connection.begin()
+        try connection.check { libssh2_channel_process_startup(handle, "exec", 4, command, UInt32(command.utf8.count)) }
+        try connection.check { libssh2_channel_send_eof(handle) }
+        let end = Date().addingTimeInterval(timeout)
+        var result = ""
+        while !ended && Date() < end {
+            result += try read()
+            if readCount == 0 && !ended { try connection.wait() }
+        }
+        return result
+    }
+
     func shell(columns: Int, rows: Int) throws {
         try connection.check { libssh2_channel_request_pty_ex(handle, "xterm-256color", 14, nil, 0, Int32(columns), Int32(rows), 0, 0) }
         try connection.check { libssh2_channel_process_startup(handle, "shell", 5, nil, 0) }

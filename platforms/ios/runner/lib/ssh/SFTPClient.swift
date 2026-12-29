@@ -6,6 +6,7 @@ final class SFTPClient {
     let handle: OpaquePointer
     let profileID: String
     private(set) var directory = ""
+    var canRunCommands = true
 
     init(connection: SSHConnection, profileID: String) throws {
         self.connection = connection; self.profileID = profileID
@@ -114,7 +115,8 @@ final class SFTPClient {
 
     func open(_ path: String, flags: Int32, mode: Int = 0o644) throws -> OpaquePointer {
         connection.begin()
-        return try connection.pointer { libssh2_sftp_open_ex(handle, path, UInt32(path.utf8.count), UInt(flags), mode, LIBSSH2_SFTP_OPENFILE) }
+        do { return try connection.pointer { libssh2_sftp_open_ex(handle, path, UInt32(path.utf8.count), UInt(flags), mode, LIBSSH2_SFTP_OPENFILE) } }
+        catch is SecretFailure { throw failure() }
     }
 
     @discardableResult
@@ -123,7 +125,10 @@ final class SFTPClient {
     }
 
     func withFile(_ path: String, flags: Int32, mode: Int = 0o644, operation: (OpaquePointer) throws -> Void) throws {
-        let file = try open(path, flags: flags, mode: mode)
+        try use(open(path, flags: flags, mode: mode), operation: operation)
+    }
+
+    func use(_ file: OpaquePointer, operation: (OpaquePointer) throws -> Void) throws {
         do { try operation(file) }
         catch { close(file); throw error }
         guard close(file) == 0 else { throw failure() }
