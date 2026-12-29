@@ -164,6 +164,7 @@ async function installPackage(
 
 				if (!shouldInstall) throw createCancelledError();
 
+				install.planDependencies(manifests.length);
 				for (const manifest of manifests) {
 					install.throwIfCancelled();
 					const hasError = await resolveDep(manifest, install);
@@ -255,7 +256,6 @@ async function installPackage(
 			}
 			// Until then the app treats an interrupted install as not done.
 			await processFile("plugin.json");
-			install.setMessage(strings["loading..."]);
 			// Emit a non-blocking warning if any unsafe entries were skipped
 			if (!isDependency && ignoredUnsafeEntries.size) {
 				const sample = Array.from(ignoredUnsafeEntries).slice(0, 3).join(", ");

@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import tag from "html-tag-js";
 import { afterEach, expect, it, vi } from "vitest";
+import formatDownloadProgress from "../../src/lib/downloadProgress.js";
+import InstallPercent from "../../src/lib/installPercent.js";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
 afterEach(() => document.body.replaceChildren());
@@ -14,21 +16,32 @@ it("shows the running install and hides once it is over", async () => {
 	const { install, finish } = startInstall(installs, "a.plugin");
 	expect($progress.hidden).toBe(false);
 	install.showDownloadProgress(1, 4);
-	expect(readStatus($progress)).toEqual(["downloading...", "25%"]);
+	expect(readStatus($progress)).toEqual(["downloading...", "15%"]);
 	const $status = $progress.querySelector('[role="progressbar"]');
-	expect($status.getAttribute("aria-valuenow")).toBe("25");
-	expect($status.getAttribute("aria-valuetext")).toBe("downloading... 25%");
+	expect($status.getAttribute("aria-valuenow")).toBe("15");
+	expect($status.getAttribute("aria-valuetext")).toBe("downloading... 15%");
 	expect($status.querySelector("button")).toBeNull();
-	expect($progress.style.getPropertyValue("--install-percent")).toBe("25%");
+	expect($progress.style.getPropertyValue("--install-percent")).toBe("15%");
 
 	install.setMessage("loading...");
-	expect($progress.classList.contains("indeterminate")).toBe(true);
-	expect($status.hasAttribute("aria-valuenow")).toBe(false);
-	expect(readStatus($progress)).toEqual(["loading...", ""]);
+	expect($progress.classList.contains("indeterminate")).toBe(false);
+	expect(readStatus($progress)).toEqual(["loading...", "15%"]);
 
 	finish();
 	await install.finished;
 	expect($progress.hidden).toBe(true);
+});
+
+it("shows an unknown size as busy with what was received", () => {
+	const { InstallProgress, installs } = setup();
+	const $progress = InstallProgress({ id: "plugin" });
+	document.body.append($progress);
+	const { install } = startInstall(installs, "plugin");
+	install.showDownloadProgress(2.5 * 1024 * 1024, 0);
+	const $status = $progress.querySelector('[role="progressbar"]');
+	expect($progress.classList.contains("indeterminate")).toBe(true);
+	expect($status.hasAttribute("aria-valuenow")).toBe(false);
+	expect(readStatus($progress)).toEqual(["downloading...", "2.5 MB"]);
 });
 
 it("joins an install that is already running and follows only its plugin", () => {
@@ -38,7 +51,7 @@ it("joins an install that is already running and follows only its plugin", () =>
 	const $other = InstallProgress({ id: "other" });
 	document.body.append($running, $other);
 	install.showWriteProgress(1, 2);
-	expect(readStatus($running)).toEqual(["installing", "50%"]);
+	expect(readStatus($running)).toEqual(["installing", "45%"]);
 	expect($other.hidden).toBe(true);
 });
 
@@ -48,12 +61,14 @@ it("shows a dependency's install in its own row while it runs", () => {
 	document.body.append($dependency);
 	const { install } = startInstall(installs, "parent");
 	expect($dependency.hidden).toBe(true);
+	install.showDownloadProgress(1, 1);
+	install.planDependencies(1);
 	install.startDependency({ id: "dependency", name: "Dependency" });
 	install.showDownloadProgress(1, 2);
 	expect($dependency.hidden).toBe(false);
 	expect(readStatus($dependency)).toEqual([
 		"Dependency: downloading...",
-		"50%",
+		"66%",
 	]);
 	install.finishDependency();
 	expect($dependency.hidden).toBe(true);
@@ -83,7 +98,7 @@ it("keeps the copies that a search shows working, and the rows it removed", () =
 	const $copy = $progress.cloneNode(true);
 	document.body.replaceChildren($copy);
 	install.showDownloadProgress(1, 2);
-	expect(readStatus($copy)).toEqual(["downloading...", "50%"]);
+	expect(readStatus($copy)).toEqual(["downloading...", "30%"]);
 
 	$copy.querySelector("button").click();
 	expect(install.status).toBe("cancelled");
@@ -119,9 +134,9 @@ it("replaces the progress notification with the result", async () => {
 	const [progress] = fixture.push.mock.calls[0];
 	install.showDownloadProgress(1, 2);
 	expect(progress.loading()).toBe(true);
-	expect(progress.progress()).toBe(50);
+	expect(progress.progress()).toBe(30);
 	expect(progress.message()).toBe("downloading...");
-	expect(progress.progressText()).toBe("50%");
+	expect(progress.progressText()).toBe("30%");
 	finish();
 	await shown;
 	expect(fixture.close).toHaveBeenCalledWith("notification");
@@ -195,7 +210,8 @@ function setup() {
 	const installs = loadSourceModule(
 		"src/lib/pluginInstall.js",
 		{
-			"./downloadProgress": (done, total) => `${(done / total) * 100}%`,
+			"./downloadProgress": formatDownloadProgress,
+			"./installPercent": InstallPercent,
 		},
 		environment,
 	);

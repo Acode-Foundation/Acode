@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import tag from "html-tag-js";
 import { expect, it, vi } from "vitest";
+import InstallPercent from "../../src/lib/installPercent.js";
 import { joinUrl } from "../helpers/loadPluginInstaller";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
@@ -242,7 +243,7 @@ function setup() {
 	const strings = { plugin: "Plugin", installing: "Installing..." };
 	const installs = loadSourceModule(
 		"src/lib/pluginInstall.js",
-		{ "./downloadProgress": () => "" },
+		{ "./downloadProgress": () => "", "./installPercent": InstallPercent },
 		{ strings, AbortController },
 	);
 	const markdown = {

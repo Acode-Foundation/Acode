@@ -15,6 +15,11 @@
   &.loading {
     @include mixins.bar-loader(30%, 2px);
 
+    &::after {
+      animation-delay: 0.5s;
+      animation-fill-mode: backwards;
+    }
+
     &.determinate::after {
       width: var(--progress);
       animation: none;
