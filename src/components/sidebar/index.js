@@ -408,6 +408,8 @@ function create($container, $toggler) {
 			$el.classList.add("show");
 			document.ontouchstart = ontouchstart;
 
+			// It may be open already, for example when a plugin search shows it.
+			actionStack.remove("sidebar");
 			actionStack.push({
 				id: "sidebar",
 				action: hideMaster,

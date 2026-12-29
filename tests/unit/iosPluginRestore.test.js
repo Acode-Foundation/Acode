@@ -5,8 +5,8 @@ it("restores free and account-owned iOS plugins while reporting unavailable paid
 	const fixture = setup("ios");
 	await fixture.restore("file:///backup.json");
 	expect(fixture.install.mock.calls).toEqual([
-		["free", "Free", null],
-		["owned", "Owned", null],
+		["free", "Free", null, { notify: false }],
+		["owned", "Owned", null, { notify: false }],
 	]);
 	expect(fixture.confirm).toHaveBeenCalledTimes(2);
 	const summary = fixture.confirm.mock.calls[1][1];
@@ -22,8 +22,8 @@ it("keeps Android restore using store ownership even when the account reports ow
 	const fixture = setup("android");
 	await fixture.restore("file:///backup.json");
 	expect(fixture.install.mock.calls).toEqual([
-		["free", "Free", null],
-		["owned", "Owned", "android-token"],
+		["free", "Free", null, { notify: false }],
+		["owned", "Owned", "android-token", { notify: false }],
 	]);
 	expect(fixture.iap.getProducts).toHaveBeenCalledTimes(2);
 	expect(fixture.iap.getPurchases).toHaveBeenCalledTimes(2);

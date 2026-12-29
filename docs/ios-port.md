@@ -478,6 +478,9 @@ and physical-keyboard behavior remain unverified.
 The iOS input adapter implements the existing keyboard-mode APIs with WebKit's
 `autocorrect`, `spellcheck` and `writingsuggestions` attributes. Both no-suggestion
 modes use the same iOS policy; normal mode restores each field's own attributes.
+In normal mode the code editors turn `spellcheck` on, because iOS hides its
+suggestion bar when both it and `autocorrect` are off. `autocorrect` stays off so
+code isn't rewritten.
 Dynamic fields are included without changing their input type, autofill, value or
 selection. This replaces the template's success-only keyboard handler and private
 WebKit subview removal. See [WebKit's writing-suggestions documentation](https://webkit.org/blog/15865/webkit-features-in-safari-18-0/).

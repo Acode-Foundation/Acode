@@ -1038,6 +1038,9 @@ declare type LangStrings = {
 	"theme-editor:borderColor": string;
 	"theme-editor:scrollbarColor": string;
 	"theme-editor:boxShadowColor": string;
+	"uninstall plugin confirmation": string;
+	"plugin needs dependencies": string;
+	"plugin needed by install": string;
 	"purchase pending info": string;
 	"payment failed": string;
 	"payment failed info": string;

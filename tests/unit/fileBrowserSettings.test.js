@@ -4,9 +4,15 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import tag from "html-tag-js";
+import actionStack from "lib/actionStack";
 import mustache from "mustache";
+import closePages from "utils/closePages";
 import { beforeEach, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
+
+vi.mock("dialogs/confirm", () => ({ default: vi.fn() }));
+vi.mock("lib/platform", () => ({ default: {} }));
+vi.mock("lib/settings", () => ({ default: { value: {} } }));
 
 createRequire(path.resolve("package.json"))("html-tag-js/polyfill");
 
@@ -18,6 +24,8 @@ const FOLDERS = {
 };
 
 beforeEach(() => {
+	actionStack.setMark();
+	actionStack.clearFromMark();
 	document.body.replaceChildren();
 	localStorage.clear();
 });
@@ -48,6 +56,17 @@ it("keeps the cached folders when no listing setting changed", async () => {
 	expect(browser.lsDir).not.toHaveBeenCalled();
 });
 
+it("remembers the open folder when a shared file closes the browser", async () => {
+	const browser = await openChildFolder();
+	const { fileBrowserState } = localStorage;
+	browser.lsDir.mockClear();
+	expect(await closePages()).toBe(true);
+	await expect(browser.selection).rejects.toThrow("User cancelled");
+	expect(localStorage.fileBrowserState).toBe(fileBrowserState);
+	expect(JSON.parse(fileBrowserState).at(-1).url).toBe(CHILD);
+	expect(browser.lsDir).not.toHaveBeenCalled();
+});
+
 async function openChildFolder() {
 	const settings = {
 		value: {
@@ -72,12 +91,7 @@ async function openChildFolder() {
 		},
 		"components/page": createPage,
 		"dialogs/loader": { create: vi.fn(), destroy: vi.fn() },
-		"lib/actionStack": {
-			setMark: vi.fn(),
-			push: vi.fn(),
-			has: () => false,
-			remove: vi.fn(),
-		},
+		"lib/actionStack": actionStack,
 		"lib/settings": settings,
 		"settings/filesSettings": () => ({
 			onClose: (callback) => {
@@ -118,13 +132,15 @@ async function openChildFolder() {
 	);
 
 	defineStringHelpers(FileBrowser);
-	FileBrowser("file");
+	const selection = FileBrowser("file");
+	selection.catch(() => {});
 	await vi.waitFor(() => expect(listedNames()).toContain("child"));
 	document.querySelector('.tile[data-name="child"]').click();
 	await vi.waitFor(() => expect(listedNames()).toContain("c.txt"));
 
 	return {
 		lsDir,
+		selection,
 		closeSettingsWith(changes) {
 			const $item = document.createElement("li");
 			$item.setAttribute("action", "settings");
@@ -163,7 +179,13 @@ function createEntry(parentUrl) {
 }
 
 function createPage() {
-	const $page = document.createElement("div");
+	const $page = document.createElement("wc-page");
+	$page.on = () => {};
+	$page.hide = () => {
+		$page.hiding = true;
+		$page.remove();
+		$page.onhide();
+	};
 	const $header = document.createElement("header");
 	const $title = document.createElement("span");
 	$title.className = "text";

@@ -100,7 +100,7 @@ fsOperation.extend(
 	(url) => /^https?:/.test(url),
 	(url) => {
 		return {
-			async readFile(encoding, progress, headers = {}) {
+			async readFile(encoding, progress, headers = {}, signal) {
 				const data = await ajax.get(url, {
 					responseType: "arraybuffer",
 					contentType: "application/x-www-form-urlencoded",
@@ -109,6 +109,7 @@ fsOperation.extend(
 						for (const [name, value] of Object.entries(headers)) {
 							xhr.setRequestHeader(name, value);
 						}
+						signal?.addEventListener("abort", () => xhr.abort());
 					},
 				});
 

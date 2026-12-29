@@ -1,5 +1,6 @@
 import actionStack from "lib/actionStack";
 import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "lib/startAd";
+import { getTopPage } from "utils/closePages";
 
 const EDGE_WIDTH = 24;
 const START_DISTANCE = 10;
@@ -50,8 +51,8 @@ function onTouchStart(event: TouchEvent) {
 	if (event.touches.length !== 1 || settlingPage) return;
 	const [touch] = event.touches;
 	if (touch.clientX > EDGE_WIDTH) return;
-	const page = getTopPage();
-	if (!page?.contains(event.target as Node)) return;
+	const page = getTopPage() as SwipePage | undefined;
+	if (!page || page.hiding || !page.contains(event.target as Node)) return;
 
 	swipe = {
 		page,
@@ -120,6 +121,7 @@ function onTouchEnd(event: TouchEvent) {
 	const shouldClose =
 		event.type === "touchend" &&
 		getTopPage() === page &&
+		!page.hiding &&
 		(offset > width * CLOSE_FRACTION || velocity > CLOSE_VELOCITY);
 
 	// Released short, or the back action stayed inside the page, e.g. a folder
@@ -180,12 +182,6 @@ function cancelChildGesture(event: TouchEvent, touch: Touch) {
 			changedTouches: [touch],
 		}),
 	);
-}
-
-function getTopPage(): SwipePage | null {
-	const pages = document.querySelectorAll<SwipePage>("wc-page:not(.primary)");
-	const page = pages[pages.length - 1];
-	return page && !page.hiding ? page : null;
 }
 
 function findTouch(touches: TouchList, id: number) {

@@ -89,6 +89,7 @@ export default function loadThemes({
 		localStorage: globals.localStorage,
 		lockPaidTheme,
 		restoreTheme,
+		setTimeout: globals.setTimeout,
 		settings,
 		setUiTheme,
 		updateActiveTerminals,
@@ -113,7 +114,7 @@ function defineCapitalize(moduleFunction) {
 	};
 }
 
-/** The real color module, with a canvas that paints one opaque pixel. */
+/** The real color module, with a canvas that knows opaque colors only. */
 function loadColor() {
 	let fill = "#000000";
 	const context = {
@@ -121,10 +122,9 @@ function loadColor() {
 		set fillStyle(value) {
 			if (/^(#|rgb)/.test(value)) fill = value;
 		},
-		canvas: { width: 1, height: 1 },
-		clearRect: vi.fn(),
-		fillRect: vi.fn(),
-		getImageData: () => ({ data: [...readChannels(fill), 255] }),
+		get fillStyle() {
+			return new Hex(...readChannels(fill)).toString(false).toLowerCase();
+		},
 	};
 	return loadSourceModule(
 		"src/utils/color/index.js",

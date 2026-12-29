@@ -512,7 +512,9 @@ backupRestore.restore = async function (url) {
 								});
 								continue;
 							}
-							await installPlugin(id);
+							await installPlugin(id, pluginName, undefined, {
+								notify: false,
+							});
 							restoreResults.plugins.success.push(pluginName);
 						} catch (error) {
 							restoreResults.plugins.failed.push({
@@ -575,7 +577,9 @@ backupRestore.restore = async function (url) {
 							}
 
 							try {
-								await installPlugin(id, remotePlugin.name, purchaseToken);
+								await installPlugin(id, remotePlugin.name, purchaseToken, {
+									notify: false,
+								});
 								restoreResults.plugins.success.push(pluginName);
 							} catch (error) {
 								restoreResults.plugins.failed.push({

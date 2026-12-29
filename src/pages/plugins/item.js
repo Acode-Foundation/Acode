@@ -1,3 +1,4 @@
+import { InstallRing, InstallStatus } from "components/installProgress";
 import helpers from "utils/helpers";
 import pluginIcon from "./plugin-icon.png";
 
@@ -62,6 +63,7 @@ export default function Item({
 							</span>
 							<span className="plugin-version">v{version}</span>
 						</div>
+						<InstallStatus id={id} />
 						<div className="plugin-meta">
 							<div
 								className="plugin-stats plugin-author"
@@ -96,6 +98,7 @@ export default function Item({
 							)}
 						</div>
 					</div>
+					<InstallRing id={id} />
 					{price !== null && price !== undefined && price !== 0 ? (
 						<span className="plugin-price">
 							{currencySymbol}

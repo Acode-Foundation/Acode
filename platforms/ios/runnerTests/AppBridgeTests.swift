@@ -7,7 +7,7 @@ final class AppBridgeTests: BridgeTestCase {
     func testStartupIntentsWaitForTheEditorAndWarmIntentsArriveImmediately() async throws {
         let webView = try await editorWebView()
         defer { IncomingLinks.shared.reset(); webView.reload() }
-        let url = try XCTUnwrap(URL(string: "acode://plugin/install/cold.start.fixture"))
+        let url = try XCTUnwrap(URL(string: "acode://plugin/install/cold-start-fixture"))
         IncomingLinks.shared.reset()
         IncomingLinks.shared.receive(url)
         let early = try await webView.callAsyncJavaScript("""
@@ -35,6 +35,36 @@ final class AppBridgeTests: BridgeTestCase {
             return startupIntents;
             """, arguments: [:], in: nil, contentWorld: .page) as? [String]
         XCTAssertEqual(warm, [url.absoluteString, url.absoluteString])
+    }
+
+    func testLinksReturnAfterAPageResetUntilThePageConfirmsThem() async throws {
+        let webView = try await editorWebView()
+        defer { IncomingLinks.shared.reset(); webView.reload() }
+        let url = try XCTUnwrap(URL(string: "acode://plugin/install/page-reset-fixture"))
+        IncomingLinks.shared.reset()
+        let received = { (listen: String) in
+            try await webView.callAsyncJavaScript("""
+                const links = [];
+                const receive = intent => intent?.data && links.push(intent.data);
+                const fail = error => { throw Error(error); };
+                \(listen)
+                await new Promise(resolve => setTimeout(resolve, 500));
+                return links;
+                """, arguments: [:], in: nil, contentWorld: .page) as? [String]
+        }
+        let withoutConfirming = "Bridge.exec(receive, fail, 'System', 'set-intent-handler', []);"
+            + "Bridge.exec(receive, fail, 'System', 'get-intent', []);"
+        let confirming = "system.setIntentHandler(receive, fail); system.getIntent(receive, fail);"
+
+        IncomingLinks.shared.receive(url)
+        let lost = try await received(withoutConfirming)
+        XCTAssertEqual(lost, [url.absoluteString])
+        IncomingLinks.shared.reset()
+        let returned = try await received(confirming)
+        XCTAssertEqual(returned, [url.absoluteString])
+        IncomingLinks.shared.reset()
+        let repeated = try await received(confirming)
+        XCTAssertEqual(repeated, [])
     }
 
     func testUnsupportedAppActionsRejectForNativeAndLegacyPlugins() async throws {
