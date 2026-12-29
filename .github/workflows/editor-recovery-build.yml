@@ -68,7 +68,7 @@ jobs:
       - name: Build Android debug APK
         run: npm run build -- android dev apk
 
-      - name: Upload unsigned debug APK
+      - name: Upload debug APK (debug-key signed, not release-signed)
         uses: actions/upload-artifact@v7
         with:
           name: acode-editor-recovery-debug-apk
