@@ -594,27 +594,30 @@ public class Ftp extends Service {
                 localFile.delete();
               }
 
-              try (
-                InputStream inputStream = ftp.retrieveFileStream(path)
-              ) {
-                if (inputStream == null) {
-                  Log.d(
-                    "FTP",
-                    "FTPClient (" + ftpId + ") path: " + path + " - not found"
-                  );
-                  callback.error("File not found.");
-                  return;
-                }
+              boolean found = DataConnection.transfer(ftp, () -> {
+                try (InputStream inputStream = ftp.retrieveFileStream(path)) {
+                  if (inputStream == null) return false;
 
-                try (
-                  FileOutputStream outputStream = new FileOutputStream(localFile)
-                ) {
-                  byte[] buffer = new byte[1024];
-                  int bytesRead = -1;
-                  while ((bytesRead = inputStream.read(buffer)) != -1) {
-                    outputStream.write(buffer, 0, bytesRead);
+                  try (
+                    FileOutputStream outputStream = new FileOutputStream(localFile)
+                  ) {
+                    byte[] buffer = new byte[1024];
+                    int bytesRead = -1;
+                    while ((bytesRead = inputStream.read(buffer)) != -1) {
+                      outputStream.write(buffer, 0, bytesRead);
+                    }
                   }
+                  return true;
                 }
+              });
+
+              if (!found) {
+                Log.d(
+                  "FTP",
+                  "FTPClient (" + ftpId + ") path: " + path + " - not found"
+                );
+                callback.error("File not found.");
+                return;
               }
 
               if (!ftp.completePendingCommand()) {
@@ -678,20 +681,25 @@ public class Ftp extends Service {
 
               Log.d("FTPUpload", "Destination " + remoteFilePath);
 
-              try (
-                InputStream inputStream = new FileInputStream(localFile);
-                OutputStream outputStream = ftp.storeFileStream(remoteFilePath)
-              ) {
-                if (outputStream == null) {
-                  callback.error("File not found.");
-                  return;
-                }
+              boolean accepted = DataConnection.transfer(ftp, () -> {
+                try (
+                  InputStream inputStream = new FileInputStream(localFile);
+                  OutputStream outputStream = ftp.storeFileStream(remoteFilePath)
+                ) {
+                  if (outputStream == null) return false;
 
-                byte[] buffer = new byte[1024];
-                int bytesRead = -1;
-                while ((bytesRead = inputStream.read(buffer)) != -1) {
-                  outputStream.write(buffer, 0, bytesRead);
+                  byte[] buffer = new byte[1024];
+                  int bytesRead = -1;
+                  while ((bytesRead = inputStream.read(buffer)) != -1) {
+                    outputStream.write(buffer, 0, bytesRead);
+                  }
+                  return true;
                 }
+              });
+
+              if (!accepted) {
+                callback.error("File not found.");
+                return;
               }
 
               if (!ftp.completePendingCommand()) {
@@ -1061,7 +1069,10 @@ public class Ftp extends Service {
   /** FTPClient.listFiles returns no files, not an error, when a transfer fails. */
   private static FTPFile[] listFiles(FTPClient client, String path)
     throws IOException {
-    FTPFile[] files = client.listFiles(path);
+    FTPFile[] files = DataConnection.transfer(
+      client,
+      () -> client.listFiles(path)
+    );
     int reply = client.getReplyCode();
     if (
       !FTPReply.isPositiveCompletion(reply) &&
