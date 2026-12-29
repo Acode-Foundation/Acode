@@ -206,7 +206,11 @@ describe("an answer", () => {
 		expect(auth.getLoggedInUser).not.toHaveBeenCalledWith(true);
 	});
 
-	it("links Pro again if the account has lost it", async () => {
+	it.each([
+		["Pro", pro],
+		["the original Pro", buy("acode_pro", "original-token")],
+	])("links %s again if the account has lost it", async (_name, purchase) => {
+		purchases = [purchase];
 		await link();
 		account.user = { id: 7, acode_pro: 0 };
 		await link();

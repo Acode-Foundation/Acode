@@ -1,6 +1,7 @@
 import helpers from "utils/helpers";
 import config from "./config";
 import platform from "./platform";
+import { isProProduct } from "./proProductId";
 import { enablePro } from "./removeAds";
 
 /**
@@ -79,7 +80,7 @@ async function findProPurchase(logger) {
 		return purchases.some(
 			(purchase) =>
 				purchase.purchaseState === iap.PURCHASE_STATE_PURCHASED &&
-				purchase.productIds.includes("acode_pro_new"),
+				purchase.productIds.some(isProProduct),
 		);
 	} catch (error) {
 		logger.log("error", "Purchase error");

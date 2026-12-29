@@ -8,7 +8,7 @@ import config from "./config";
 import customTab from "./customTab";
 import linkPurchases from "./linkPurchases";
 import proEvents from "./proEvents";
-import PRO_PRODUCT_ID from "./proProductId";
+import PRO_PRODUCT_ID, { isProProduct } from "./proProductId";
 import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "./startAd";
 
 export { PRO_PRODUCT_ID };
@@ -96,6 +96,9 @@ export default function removeAds({ signal } = {}) {
 						});
 						alreadyOwned = true;
 						if ((await resume()) || settled) return;
+						// The store would sell Pro again to owners of the original product.
+						if (await ownsPro()) return onpurchase();
+						if (settled) return;
 						alreadyOwned = false;
 						launched = true;
 						iap.purchase(product.productId, () => {}, fail);
@@ -113,6 +116,11 @@ export default function removeAds({ signal } = {}) {
 		activePurchase = null;
 	});
 	return activePurchase;
+}
+
+async function ownsPro() {
+	const purchases = await helpers.promisify(iap.getPurchases);
+	return purchases.some(isProPurchase);
 }
 
 /** Reuse the Remove ads entry point; external checkout completes via its intent. */
@@ -174,7 +182,7 @@ export function requestProPurchase({ signal } = {}) {
 export function isProPurchase({ purchaseState, productIds }) {
 	return (
 		purchaseState === iap.PURCHASE_STATE_PURCHASED &&
-		productIds.includes(PRO_PRODUCT_ID)
+		productIds.some(isProProduct)
 	);
 }
 

@@ -1,4 +1,4 @@
-import PRO_PRODUCT_ID from "lib/proProductId";
+import { isProProduct } from "lib/proProductId";
 
 const STORAGE_KEY = "linked_purchases";
 
@@ -20,7 +20,7 @@ function read(user, purchases) {
 			// A refund takes Pro off the account, and the store can reverse it.
 			const isMissing =
 				status === "linked" &&
-				purchase.productIds[0] === PRO_PRODUCT_ID &&
+				isProProduct(purchase.productIds[0]) &&
 				!user.acode_pro;
 			return !isMissing;
 		}),

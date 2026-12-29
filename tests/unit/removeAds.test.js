@@ -143,6 +143,20 @@ describe("shared Pro purchase flow", () => {
 		await expect(retry).resolves.toBe(false);
 		expect(mocks.loader.destroy).toHaveBeenCalledTimes(2);
 	});
+	it("grants Pro to owners of the original product instead of selling it again", async () => {
+		iap.getPurchases.mockImplementation((ok) =>
+			ok([
+				{
+					productIds: ["acode_pro"],
+					purchaseState: 1,
+					isAcknowledged: true,
+				},
+			]),
+		);
+		await removeAds();
+		expect(mocks.config.HAS_PRO).toBe(true);
+		expect(iap.purchase).not.toHaveBeenCalled();
+	});
 	it("ignores updates for other products before granting the requested Pro purchase", async () => {
 		const pending = removeAds();
 		purchaseUpdated([

@@ -48,6 +48,12 @@ beforeEach(() => {
 
 it.each([
 	["Pro", [pro], "restored", true],
+	[
+		"the original Pro",
+		[{ ...pro, productIds: ["acode_pro"] }],
+		"restored",
+		true,
+	],
 	["nothing", [], "none", false],
 	["only a plugin", [{ ...pro, productIds: ["plugin"] }], "none", false],
 	["a pending Pro payment", [{ ...pro, purchaseState: 2 }], "none", false],
