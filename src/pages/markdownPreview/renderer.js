@@ -7,6 +7,8 @@ import markdownItTaskLists from "markdown-it-task-lists";
 import Url from "utils/Url";
 
 const EXTERNAL_LINK_PATTERN = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+// Acode keeps the paths of these URLs unencoded. Other file systems decode them.
+const UNENCODED_PROTOCOLS = new Set(["content:", "file:"]);
 const IMAGE_PLACEHOLDER =
 	"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 const BLOCK_MATH_PATTERN = /(^|[^\\])\$\$[^]+?\$\$/m;
@@ -36,7 +38,7 @@ function escapeAttribute(value = "") {
 		.replace(/>/g, "&gt;");
 }
 
-function splitLinkTarget(target = "") {
+export function splitLinkTarget(target = "") {
 	const hashIndex = target.indexOf("#");
 	if (hashIndex === -1) {
 		return { path: target, hash: "" };
@@ -53,7 +55,8 @@ export function isExternalLink(target = "") {
 }
 
 export function isMarkdownPath(target = "") {
-	return /\.md(?:[#?].*)?$/i.test(String(target).trim());
+	const [path] = String(target).trim().split(/[#?]/);
+	return /\.md$/i.test(decodePath(path));
 }
 
 export function getMarkdownBaseUri(file) {
@@ -73,18 +76,10 @@ export function resolveMarkdownTarget(target = "", baseUri = "") {
 	const { path, hash } = splitLinkTarget(target);
 	if (!path) return target;
 
-	let resolvedPath = path;
-	if (!path.startsWith("/")) {
-		const baseDir = baseUri ? Url.dirname(baseUri) : "";
-		if (baseDir) {
-			resolvedPath = Url.join(baseDir, path);
-		}
-	}
-
-	return `${resolvedPath}${hash}`;
+	return `${resolvePath(path, baseUri)}${hash}`;
 }
 
-function resolveImageTarget(target = "", baseUri = "") {
+export function resolveImageTarget(target = "", baseUri = "") {
 	if (
 		!target ||
 		target.startsWith("#") ||
@@ -98,15 +93,25 @@ function resolveImageTarget(target = "", baseUri = "") {
 	const { path } = splitLinkTarget(target);
 	if (!path) return null;
 
-	let resolvedPath = path;
-	if (!path.startsWith("/")) {
-		const baseDir = baseUri ? Url.dirname(baseUri) : "";
-		if (baseDir) {
-			resolvedPath = Url.join(baseDir, path);
-		}
-	}
+	return resolvePath(path, baseUri);
+}
 
-	return resolvedPath;
+function resolvePath(path, baseUri) {
+	if (path.startsWith("/")) return path;
+
+	const baseDir = baseUri ? Url.dirname(baseUri) : "";
+	if (!baseDir) return path;
+
+	const isUnencoded = UNENCODED_PROTOCOLS.has(Url.getProtocol(baseDir));
+	return Url.join(baseDir, isUnencoded ? decodePath(path) : path);
+}
+
+function decodePath(path) {
+	try {
+		return decodeURIComponent(path);
+	} catch {
+		return path;
+	}
 }
 
 function collectTokens(tokens, callback) {
@@ -174,6 +179,10 @@ function createMarkdownIt({ katex = null, markdownItTexmath = null } = {}) {
 		const token = tokens[idx];
 		token.attrSet("loading", "lazy");
 		token.attrSet("decoding", "async");
+		token.attrSet(
+			"alt",
+			self.renderInlineAsText(token.children || [], options, env),
+		);
 
 		const src = token.attrGet("src");
 		if (src && !src.startsWith("data:") && !isExternalLink(src)) {
