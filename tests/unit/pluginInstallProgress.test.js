@@ -64,6 +64,20 @@ it("reports a plugin error that mentions cancelling as a failure", async () => {
 	expect(fixture.updates.at(-1)[0]).toBe("failed");
 });
 
+it("reports a browser error from the plugin as a failure", async () => {
+	const error = new DOMException("Clipboard blocked", "NotAllowedError");
+	const fixture = await setup({
+		loadPlugin: async () => {
+			throw error;
+		},
+	});
+	await expect(fixture.installPlugin("fixture")).rejects.toBe(error);
+	expect(error.code).toBe(0);
+	expect(fixture.updates.at(-1)[0]).toBe("failed");
+	expect(fixture.isInstallCancelled(error)).toBe(false);
+	expect(fixture.isInstallCancelled(fixture.createCancelledError())).toBe(true);
+});
+
 it("writes a plugin's directory for one install at a time", async () => {
 	const { lockPluginDirectory } = await setup();
 	const order = [];

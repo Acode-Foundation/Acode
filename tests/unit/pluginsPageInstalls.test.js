@@ -23,10 +23,22 @@ it("lists a plugin whose files were being written when the page opened", async (
 	await open();
 	await vi.waitFor(() => expect(storeRow("slow")).toBeTruthy());
 	expect(installed()).toEqual([]);
+	expect(storeRow("slow").dataset.installed).toBe("false");
 
 	install("slow", "2.0.0");
 	await vi.waitFor(() => expect(installed()).toEqual(["slow 2.0.0"]));
 	expect(storeRow("slow").dataset.installed).toBe("true");
+});
+
+it("lists plugins that have no icon file", async () => {
+	const { open, addFiles, install, installed } = setup({
+		withoutIcon: ["a", "b"],
+	});
+	addFiles("a", "1.0.0");
+	await open();
+	await vi.waitFor(() => expect(installed()).toEqual(["a 1.0.0"]));
+	install("b", "1.0.0");
+	await vi.waitFor(() => expect(installed()).toEqual(["a 1.0.0", "b 1.0.0"]));
 });
 
 it("shows the new version of an updated plugin once", async () => {
@@ -356,6 +368,7 @@ function setup({
 	found = [],
 	owned = [],
 	disabled = {},
+	withoutIcon = [],
 	respond = (url) => {
 		if (url.includes("owned")) return owned;
 		return url.includes("name=") ? found : catalog;
@@ -438,6 +451,8 @@ function setup({
 			"lib/auth": { getLoggedInUser: async () => ({}) },
 			"lib/config": { API_BASE: "https://api.invalid", SUPPORTED_EDITOR: "cm" },
 			"lib/installPlugin": async () => {},
+			"lib/isPluginInstalled": async (id) =>
+				files.has(`file:///plugins/${id}/plugin.json`),
 			"lib/loadPlugins": { enablePlugin: () => {} },
 			"lib/pluginInstall": {
 				onPluginInstalled(listener) {
@@ -451,7 +466,12 @@ function setup({
 			"utils/helpers": {
 				showAd() {},
 				isIapAvailable: () => false,
-				toInternalUri: async (url) => url,
+				async toInternalUri(url) {
+					if (withoutIcon.some((id) => url.includes(`/${id}/`))) {
+						throw new Error(`Missing icon: ${url}`);
+					}
+					return url;
+				},
 			},
 			"utils/Url": {
 				join: joinUrl,

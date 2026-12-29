@@ -31,6 +31,16 @@ it("shows a URL plugin's details once its first install ends", async () => {
 	expect(page.hide).not.toHaveBeenCalled();
 });
 
+it("shows an installed plugin that has no icon file", async () => {
+	const { open, views, files, showError } = setup();
+	addVersion(files, "1.0.0");
+	files.get(`file:///plugins/${ID}/plugin.json`).icon = "icon.png";
+	await open();
+	expect(showError).not.toHaveBeenCalled();
+	expect(views.at(-1)).toMatchObject({ installed: true, version: "1.0.0" });
+	expect(views.at(-1).icon).toBeUndefined();
+});
+
 it("closes the page when a URL plugin's first install is cancelled", async () => {
 	const { open, views, install, page, showError } = setup();
 	const { install: pluginInstall } = install(SOURCE);

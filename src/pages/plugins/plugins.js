@@ -12,8 +12,9 @@ import actionStack from "lib/actionStack";
 import auth from "lib/auth";
 import config from "lib/config";
 import installPlugin from "lib/installPlugin";
+import isPluginInstalled from "lib/isPluginInstalled";
 import { enablePlugin } from "lib/loadPlugins";
-import { onPluginInstalled } from "lib/pluginInstall";
+import { isInstallCancelled, onPluginInstalled } from "lib/pluginInstall";
 import settings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
 import Plugin from "pages/plugin";
@@ -611,7 +612,7 @@ export default function PluginsInclude(updates) {
 		const installed = await fsOperation(PLUGIN_DIR).lsDir();
 		for (const { url } of installed) {
 			const plugin = storePlugins.find(({ id }) => id === Url.basename(url));
-			if (!plugin) continue;
+			if (!plugin || !(await isPluginInstalled(plugin.id))) continue;
 			markInstalled(plugin);
 			plugin.localPlugin = getLocalRes(plugin.id, "plugin.json");
 		}
@@ -665,7 +666,9 @@ export default function PluginsInclude(updates) {
 			const plugin = await fsOperation(getLocalRes(id, "plugin.json")).readFile(
 				"json",
 			);
-			plugin.icon = await helpers.toInternalUri(getLocalRes(id, plugin.icon));
+			plugin.icon = await helpers
+				.toInternalUri(getLocalRes(id, plugin.icon))
+				.catch(() => null);
 			return markInstalled(plugin);
 		} catch (error) {
 			console.warn(`Skipping unreadable installed plugin "${id}".`, error);
@@ -834,7 +837,7 @@ export default function PluginsInclude(updates) {
 		try {
 			await installPlugin(source);
 		} catch (error) {
-			if (helpers.isCancelled(error)) return;
+			if (isInstallCancelled(error)) return;
 			console.error(error);
 			if ($page.isConnected) addSource(sourceType, source);
 		}
