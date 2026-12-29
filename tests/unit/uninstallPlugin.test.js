@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
+import InstallPercent from "../../src/lib/installPercent.js";
 import { joinUrl } from "../helpers/loadPluginInstaller";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
@@ -77,7 +78,7 @@ function setup({ deleteFiles } = {}) {
 	const directoryLock = loadSourceModule("src/lib/pluginDirectoryLock.js", {});
 	const pluginInstall = loadSourceModule(
 		"src/lib/pluginInstall.js",
-		{ "./downloadProgress": () => "" },
+		{ "./downloadProgress": () => "", "./installPercent": InstallPercent },
 		{ strings, AbortController },
 	);
 	const module = loadSourceModule(

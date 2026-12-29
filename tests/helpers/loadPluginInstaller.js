@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import formatDownloadProgress from "../../src/lib/downloadProgress.js";
+import InstallPercent from "../../src/lib/installPercent.js";
 import { loadSourceModule } from "./loadSourceModule";
 
 const API_BASE = "https://fixture.invalid";
@@ -49,7 +50,10 @@ export default function loadPluginInstaller({
 	};
 	const pluginInstall = loadSourceModule(
 		"src/lib/pluginInstall.js",
-		{ "./downloadProgress": formatDownloadProgress },
+		{
+			"./downloadProgress": formatDownloadProgress,
+			"./installPercent": InstallPercent,
+		},
 		environment,
 	);
 	const directoryLock = loadSourceModule("src/lib/pluginDirectoryLock.js", {});

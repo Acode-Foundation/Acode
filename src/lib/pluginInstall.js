@@ -1,4 +1,5 @@
 import formatDownloadProgress from "./downloadProgress";
+import InstallPercent from "./installPercent";
 
 /** @type {Set<PluginInstall>} */
 const activeInstalls = new Set();
@@ -14,15 +15,14 @@ const installedListeners = new Set();
 export default class PluginInstall {
 	/** @type {"active"|"installed"|"failed"|"cancelled"} */
 	status = "active";
-	/** Percentage of the current step, or null when unknown. */
-	percent = null;
 	message = strings.installing;
-	/** How far the current step is, such as "45%". Empty when unknown. */
+	/** Such as "45%", or the received size when the total is unknown. */
 	progressText = "";
 	canCancel = true;
 	/** @type {Promise<void>} */
 	finished;
 	#controller = new AbortController();
+	#percent = new InstallPercent();
 	/** @type {{ id: string, name: string } | null} */
 	#dependency = null;
 	/** @type {Set<string>} */
@@ -63,6 +63,11 @@ export default class PluginInstall {
 		return this.#neededPlugins.has(id);
 	}
 
+	/** @returns {number | null} percentage of the whole install, or null when unknown */
+	get percent() {
+		return this.#percent.value;
+	}
+
 	get signal() {
 		return this.#controller.signal;
 	}
@@ -88,10 +93,18 @@ export default class PluginInstall {
 	}
 
 	/**
+	 * @param {number} count dependencies that are installed first
+	 */
+	planDependencies(count) {
+		this.#percent.planDependencies(count);
+	}
+
+	/**
 	 * @param {{ id: string, name: string }} dependency installed next
 	 */
 	startDependency(dependency) {
 		this.#dependency = dependency;
+		this.#percent.startDependency();
 		this.setMessage(strings.installing);
 	}
 
@@ -99,12 +112,13 @@ export default class PluginInstall {
 	finishDependency() {
 		const { id } = this.#dependency;
 		this.#dependency = null;
+		this.#percent.finishDependency();
 		this.setMessage(strings.installing);
 		notify(installedListeners, id);
 	}
 
 	setMessage(message) {
-		this.#update(message, null, "");
+		this.#update(message);
 	}
 
 	/**
@@ -112,7 +126,8 @@ export default class PluginInstall {
 	 * @param {number} total total bytes, or 0 when unknown
 	 */
 	showDownloadProgress(loaded, total) {
-		this.#showProgress(loaded, total, strings["downloading..."]);
+		this.#percent.showDownload(loaded, total);
+		this.#update(strings["downloading..."], loaded);
 	}
 
 	/**
@@ -120,7 +135,8 @@ export default class PluginInstall {
 	 * @param {number} total files in the archive
 	 */
 	showWriteProgress(written, total) {
-		this.#showProgress(written, total, strings.installing);
+		this.#percent.showWrite(written, total);
+		this.#update(strings.installing);
 	}
 
 	cancel() {
@@ -160,20 +176,14 @@ export default class PluginInstall {
 		});
 	}
 
-	#showProgress(done, total, label) {
-		this.#update(
-			label,
-			total > 0 ? Math.min(100, (done / total) * 100) : null,
-			formatDownloadProgress(done, total),
-		);
-	}
-
-	#update(message, percent, progressText) {
+	#update(message, loaded = 0) {
 		this.message = this.#dependency
 			? `${this.#dependency.name}: ${message}`
 			: message;
-		this.percent = percent;
-		this.progressText = progressText;
+		this.progressText =
+			this.percent === null
+				? formatDownloadProgress(loaded)
+				: formatDownloadProgress(this.percent, 100);
 		this.#emit();
 	}
 

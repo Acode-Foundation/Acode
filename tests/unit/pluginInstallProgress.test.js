@@ -4,21 +4,34 @@ import loadPluginInstaller, { joinUrl } from "../helpers/loadPluginInstaller";
 
 const REMOTE_URL = "https://remote.invalid/plugin.zip";
 
-it("reports the download and then the written files", async () => {
+it("fills one bar with the download and then the written files", async () => {
 	const fixture = await setup();
 	await fixture.installPlugin("fixture", "Fixture");
 	expect(fixture.updates).toEqual([
 		["active", "installing", null, ""],
 		["active", "downloading...", null, ""],
-		["active", "downloading...", 50, "50%"],
-		["active", "downloading...", 100, "100%"],
-		["active", "installing", null, ""],
-		["active", "installing", null, ""],
-		["active", "installing", 100, "100%"],
-		["active", "loading...", null, ""],
-		["installed", "loading...", null, ""],
+		["active", "downloading...", 30, "30%"],
+		["active", "downloading...", 60, "60%"],
+		["active", "installing", 60, "60%"],
+		["active", "installing", 60, "60%"],
+		["active", "installing", 96, "96%"],
+		["installed", "installing", 96, "96%"],
 	]);
 	expect(fixture.getActiveInstall("fixture")).toBeUndefined();
+});
+
+it("never moves the bar back, also with dependencies", async () => {
+	const fixture = await setup({
+		manifest: { dependencies: ["dependency", "other"] },
+	});
+	await fixture.installPlugin("fixture");
+	const percents = fixture.updates
+		.map(([, , percent]) => percent)
+		.filter((percent) => percent !== null);
+	expect(percents).toEqual(percents.toSorted((a, b) => a - b));
+	expect(new Set(percents).size).toBeGreaterThan(6);
+	expect(percents.at(-1)).toBeLessThan(100);
+	expect(fixture.updates.at(-1)[0]).toBe("installed");
 });
 
 it("writes the manifest last, so an interrupted install does not count", async () => {
@@ -138,7 +151,7 @@ it("cannot be cancelled once files are being written", async () => {
 	const fixture = await setup();
 	const cancelWhileWriting = vi.fn((install) => install.cancel());
 	fixture.onInstallChange((install) => {
-		if (install.message === "installing" && install.percent) {
+		if (install.message === "installing" && install.percent > 60) {
 			cancelWhileWriting(install);
 		}
 	});
@@ -189,8 +202,8 @@ it("streams remote archives on iOS with their progress", async () => {
 	expect(fixture.updates).toContainEqual([
 		"active",
 		"downloading...",
-		100,
-		"100%",
+		60,
+		"60%",
 	]);
 	expect(
 		JSON.parse(fixture.files.get("file:///plugins/fixture/plugin.json")).source,
@@ -210,6 +223,12 @@ it("ignores the length of an encoded remote archive", async () => {
 		"downloading...",
 		null,
 		"0.0 MB",
+	]);
+	expect(fixture.updates.at(-1)).toEqual([
+		"installed",
+		"installing",
+		90,
+		"90%",
 	]);
 });
 
