@@ -1,7 +1,5 @@
 import formatDownloadProgress from "./downloadProgress";
 
-const CANCELLED = 0;
-
 /** @type {Set<PluginInstall>} */
 const activeInstalls = new Set();
 /** @type {Set<(install: PluginInstall) => void>} */
@@ -149,7 +147,7 @@ export default class PluginInstall {
 			await Promise.race([task(), this.#whenCancelled()]);
 			this.#settle("installed");
 		} catch (error) {
-			this.#settle(error?.code === CANCELLED ? "cancelled" : "failed");
+			this.#settle(isInstallCancelled(error) ? "cancelled" : "failed");
 			throw error;
 		}
 	}
@@ -237,13 +235,22 @@ export function onPluginInstalled(listener) {
 	return () => installedListeners.delete(listener);
 }
 
-/**
- * @returns {Error} an error recognised by `helpers.isCancelled`
- */
 export function createCancelledError() {
-	return Object.assign(new Error(strings.cancelled), {
-		code: CANCELLED,
-	});
+	return new InstallCancelledError(strings.cancelled);
+}
+
+/**
+ * Many browser errors have the code 0 that `helpers.isCancelled` looks for, and
+ * a plugin that fails to load may throw any of them.
+ * @param {unknown} error
+ * @returns {boolean} whether the user cancelled the install
+ */
+export function isInstallCancelled(error) {
+	return error instanceof InstallCancelledError;
+}
+
+class InstallCancelledError extends Error {
+	code = 0;
 }
 
 function notify(receivers, value) {

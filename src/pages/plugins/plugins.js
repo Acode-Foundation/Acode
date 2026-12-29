@@ -12,8 +12,9 @@ import actionStack from "lib/actionStack";
 import auth from "lib/auth";
 import config from "lib/config";
 import installPlugin from "lib/installPlugin";
+import isPluginInstalled from "lib/isPluginInstalled";
 import { enablePlugin } from "lib/loadPlugins";
-import { onPluginInstalled } from "lib/pluginInstall";
+import { isInstallCancelled, onPluginInstalled } from "lib/pluginInstall";
 import settings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
 import Plugin from "pages/plugin";
@@ -53,7 +54,9 @@ export default function PluginsInclude(updates) {
 	let currentPage = 1;
 	let isLoading = false;
 	let hasMore = true;
-	let isSearching = false;
+	let catalogVersion = 0;
+	/** The section whose rows are replaced by search results. */
+	let searchedSection = null;
 	let currentFilter = null;
 	let remoteResults = [];
 	const LIMIT = 50;
@@ -117,16 +120,8 @@ export default function PluginsInclude(updates) {
 		};
 
 		currentFilter = normalizedFilter;
-		currentPage = 1;
-		hasMore = true;
-		isLoading = false;
-		plugins.all = [];
-
-		if (currSection !== "all") {
-			render("all");
-		} else {
-			$list.all.replaceChildren();
-		}
+		resetCatalog();
+		render("all");
 
 		const filterMessage = (
 			<div className="filter-message">
@@ -147,11 +142,7 @@ export default function PluginsInclude(updates) {
 
 	function clearFilter() {
 		currentFilter = null;
-		currentPage = 1;
-		hasMore = true;
-		isLoading = false;
-		plugins.all = [];
-		$list.all.replaceChildren();
+		resetCatalog();
 		$list.all.setAttribute("empty-msg", strings["loading..."]);
 		getAllPlugins();
 	}
@@ -255,11 +246,17 @@ export default function PluginsInclude(updates) {
 
 	$page.onclick = handleClick;
 
-	$list.all.addEventListener("search-restore", refreshStoreRows);
-	$list.installed.addEventListener("search-restore", renderInstalledRows);
+	for (const section of Object.keys($list)) {
+		$list[section].addEventListener("search-restore", () => {
+			searchedSection = null;
+			remoteResults = [];
+			if (section === "all") refreshStoreRows();
+			else renderRows(section);
+		});
+	}
 
 	$list.all.addEventListener("scroll", async (e) => {
-		if (isLoading || !hasMore || isSearching) return;
+		if (isLoading || !hasMore || searchedSection === "all") return;
 
 		const { scrollTop, scrollHeight, clientHeight } = e.target;
 		if (scrollTop + clientHeight >= scrollHeight - 50) {
@@ -302,31 +299,16 @@ export default function PluginsInclude(updates) {
 		const $target = event.target;
 		const { action } = $target.dataset;
 		if (action === "search") {
-			if (currSection === "all") {
-				isSearching = true;
-				searchBar(
-					$currList,
-					(hide) => {
-						hideSearchBar = hide;
-						isSearching = false;
-					},
-					undefined,
-					searchRemotely,
-				);
-				return;
-			} else {
-				isSearching = currSection === "installed";
-				searchBar(
-					$currList,
-					(hide) => {
-						hideSearchBar = hide;
-					},
-					() => {
-						isSearching = false;
-					},
-				);
-				return;
-			}
+			searchBar(
+				$currList,
+				(hide) => {
+					hideSearchBar = hide;
+				},
+				undefined,
+				currSection === "all" ? searchRemotely : searchRows,
+				false,
+			);
+			return;
 		}
 		if (action === "open") {
 			Plugin($target.dataset, null, onUninstall);
@@ -351,15 +333,10 @@ export default function PluginsInclude(updates) {
 		$section.scrollTop = $section._scroll || 0;
 		$currList = $section;
 		currSection = section;
-		if (section === "all") {
-			currentPage = 1;
-			hasMore = true;
-			isLoading = false;
-			plugins.all = []; // Reset the all plugins array
-			$list.all.replaceChildren();
-			if (!currentFilter) {
-				getAllPlugins();
-			}
+		const isFirstPageLoading = isLoading && currentPage === 1;
+		if (section === "all" && !currentFilter && !isFirstPageLoading) {
+			resetCatalog();
+			getAllPlugins();
 		}
 		$page.get(".options .active").classList.remove("active");
 		$page.get(`#${section}_plugins`).classList.add("active");
@@ -380,8 +357,26 @@ export default function PluginsInclude(updates) {
 		render("owned");
 	}
 
+	function resetCatalog() {
+		hideSearchBar();
+		catalogVersion++;
+		currentPage = 1;
+		hasMore = true;
+		isLoading = false;
+		plugins.all = [];
+		$list.all.replaceChildren();
+	}
+
+	function searchRows(query) {
+		searchedSection = currSection;
+		return plugins[currSection]
+			.map(createRow)
+			.filter(($row) => $row.textContent.toLowerCase().includes(query));
+	}
+
 	async function searchRemotely(query) {
 		if (!query) return [];
+		searchedSection = "all";
 		try {
 			const response = await fetch(
 				withSupportedEditor(`${config.API_BASE}/plugins?name=${query}`),
@@ -389,7 +384,7 @@ export default function PluginsInclude(updates) {
 			const results = await response.json();
 			// Map the plugins to Item elements and return
 			const $items = results.map((plugin) => <Item {...plugin} />);
-			remoteResults = results;
+			remoteResults.push(...results);
 			return $items;
 		} catch (error) {
 			$list.all.setAttribute("empty-msg", strings["error"]);
@@ -403,6 +398,7 @@ export default function PluginsInclude(updates) {
 		if (!filterState) return;
 		if (isLoading || !hasMore) return;
 
+		const version = catalogVersion;
 		try {
 			isLoading = true;
 			$list.all.setAttribute("empty-msg", strings["loading..."]);
@@ -410,56 +406,23 @@ export default function PluginsInclude(updates) {
 			const { items, hasMore: hasMoreResults } =
 				await retrieveFilteredPlugins(filterState);
 
-			if (currentFilter !== filterState) {
-				return;
-			}
+			await markInstalledPlugins(items);
+			if (version !== catalogVersion) return;
 
-			const installed = await fsOperation(PLUGIN_DIR).lsDir();
-			const disabledMap = settings.value.pluginsDisabled || {};
-
-			installed.forEach(({ url }) => {
-				const plugin = items.find(({ id }) => id === Url.basename(url));
-				if (plugin) {
-					plugin.installed = true;
-					plugin.enabled = disabledMap[plugin.id] !== true;
-					plugin.onToggleEnabled = onToggleEnabled;
-					plugin.localPlugin = getLocalRes(plugin.id, "plugin.json");
-				}
-			});
-
-			if (isInitial) {
-				$list.all
-					.querySelectorAll(".filter-empty")
-					.forEach((el) => el.remove());
-			}
-
-			plugins.all.push(...items);
-
-			const fragment = document.createDocumentFragment();
-			items.forEach((plugin) => {
-				fragment.append(<Item {...plugin} updates={updates} />);
-			});
-
-			if (fragment.childNodes.length) {
-				$list.all.append(fragment);
-			} else if (isInitial) {
-				$list.all.append(
-					<div className="filter-empty">
-						{strings["no plugins found"] || "No plugins found"}
-					</div>,
-				);
-			}
+			filterState.isEmpty = isInitial && !items.length;
+			addToCatalog(items);
 
 			hasMore = hasMoreResults;
 			if (!hasMore) {
 				$list.all.setAttribute("empty-msg", strings["no plugins found"]);
 			}
 		} catch (error) {
-			$list.all.setAttribute("empty-msg", strings["error"]);
 			console.error("Failed to filter plugins:", error);
+			if (version !== catalogVersion) return;
+			$list.all.setAttribute("empty-msg", strings["error"]);
 			hasMore = false;
 		} finally {
-			isLoading = false;
+			if (version === catalogVersion) isLoading = false;
 		}
 	}
 
@@ -616,6 +579,7 @@ export default function PluginsInclude(updates) {
 		if (currentFilter) return;
 		if (isLoading || !hasMore) return;
 
+		const version = catalogVersion;
 		try {
 			isLoading = true;
 
@@ -628,38 +592,46 @@ export default function PluginsInclude(updates) {
 			);
 			const newPlugins = await response.json();
 
+			await markInstalledPlugins(newPlugins);
+			if (version !== catalogVersion) return;
+
 			if (newPlugins.length < LIMIT) {
 				hasMore = false;
 			}
-
-			const installed = await fsOperation(PLUGIN_DIR).lsDir();
-			const disabledMap = settings.value.pluginsDisabled || {};
-
-			installed.forEach(({ url }) => {
-				const plugin = newPlugins.find(({ id }) => id === Url.basename(url));
-				if (plugin) {
-					plugin.installed = true;
-					plugin.enabled = disabledMap[plugin.id] !== true;
-					plugin.onToggleEnabled = onToggleEnabled;
-					plugin.localPlugin = getLocalRes(plugin.id, "plugin.json");
-				}
-			});
-
-			// Add plugins to the all plugins array
-			plugins.all.push(...newPlugins);
-
-			const fragment = document.createDocumentFragment();
-			newPlugins.forEach((plugin) => {
-				fragment.append(<Item {...plugin} updates={updates} />);
-			});
-			$list.all.append(fragment);
-
+			addToCatalog(newPlugins);
 			currentPage++;
 			$list.all.setAttribute("empty-msg", strings["no plugins found"]);
 		} catch (error) {
 			window.log("error", error);
 		} finally {
-			isLoading = false;
+			if (version === catalogVersion) isLoading = false;
+		}
+	}
+
+	async function markInstalledPlugins(storePlugins) {
+		const installed = await fsOperation(PLUGIN_DIR).lsDir();
+		for (const { url } of installed) {
+			const plugin = storePlugins.find(({ id }) => id === Url.basename(url));
+			if (!plugin || !(await isPluginInstalled(plugin.id))) continue;
+			markInstalled(plugin);
+			plugin.localPlugin = getLocalRes(plugin.id, "plugin.json");
+		}
+	}
+
+	/** Rows that arrive during a search are added when it ends. */
+	function addToCatalog(storePlugins) {
+		plugins.all.push(...storePlugins);
+		if (searchedSection !== "all") appendStoreRows(storePlugins);
+	}
+
+	function appendStoreRows(storePlugins) {
+		$list.all.append(...storePlugins.map(createRow));
+		if (currentFilter?.isEmpty && !$list.all.get(".filter-empty")) {
+			$list.all.append(
+				<div className="filter-empty">
+					{strings["no plugins found"] || "No plugins found"}
+				</div>,
+			);
 		}
 	}
 
@@ -676,8 +648,9 @@ export default function PluginsInclude(updates) {
 				if (!plugin || plugins.installed.some((p) => p.id === plugin.id))
 					return;
 				plugins.installed.push(plugin);
-				if (!isSearching) {
-					$list.installed.append(<Item {...plugin} updates={updates} />);
+				updatePlugin("owned", plugin.id, markInstalled);
+				if (searchedSection !== "installed") {
+					$list.installed.append(createRow(plugin));
 				}
 			}),
 		);
@@ -693,7 +666,9 @@ export default function PluginsInclude(updates) {
 			const plugin = await fsOperation(getLocalRes(id, "plugin.json")).readFile(
 				"json",
 			);
-			plugin.icon = await helpers.toInternalUri(getLocalRes(id, plugin.icon));
+			plugin.icon = await helpers
+				.toInternalUri(getLocalRes(id, plugin.icon))
+				.catch(() => null);
 			return markInstalled(plugin);
 		} catch (error) {
 			console.warn(`Skipping unreadable installed plugin "${id}".`, error);
@@ -712,7 +687,6 @@ export default function PluginsInclude(updates) {
 		$list.owned.setAttribute("empty-msg", strings["loading..."]);
 
 		let iapPurchases = [];
-		const disabledMap = settings.value.pluginsDisabled || {};
 		if (helpers.isIapAvailable()) {
 			iapPurchases = await helpers.promisify(iap.getPurchases);
 
@@ -748,17 +722,11 @@ export default function PluginsInclude(updates) {
 		} catch (error) {}
 
 		for (const plugin of plugins.owned) {
-			plugin.installed = Boolean(
-				plugins.installed.find(({ id }) => id === plugin.id),
-			);
-
-			if (plugin.installed) {
-				plugin.enabled = disabledMap[plugin.id] !== true;
-				plugin.onToggleEnabled = onToggleEnabled;
+			if (plugins.installed.some(({ id }) => id === plugin.id)) {
+				markInstalled(plugin);
 			}
-
-			$list.owned.append(<Item {...plugin} updates={updates} />);
 		}
+		if (searchedSection !== "owned") renderRows("owned");
 
 		$list.owned.setAttribute("empty-msg", strings["no plugins found"]);
 	}
@@ -767,8 +735,8 @@ export default function PluginsInclude(updates) {
 	async function showInstalled(id) {
 		if (updates) return;
 
-		const storePlugin = findStorePlugin(id);
-		if (storePlugin) updateStoreRow(markInstalled(storePlugin));
+		updatePlugin("all", id, markInstalled);
+		updatePlugin("owned", id, markInstalled);
 
 		const plugin = await readInstalledPlugin(id);
 		if (!plugin) return;
@@ -776,20 +744,20 @@ export default function PluginsInclude(updates) {
 		const index = plugins.installed.findIndex((p) => p.id === id);
 		if (index === -1) plugins.installed.push(plugin);
 		else plugins.installed[index] = plugin;
-		if (isSearching) return;
 
-		const $item = <Item {...plugin} updates={updates} />;
-		const $oldItem = $list.installed.get(`[data-id="${id}"]`);
-		if ($oldItem) $oldItem.replaceWith($item);
-		else $list.installed.append($item);
+		const $oldRow = $list.installed.get(`[data-id="${id}"]`);
+		if ($oldRow) $oldRow.replaceWith(createRow(plugin));
+		else if (searchedSection !== "installed") {
+			$list.installed.append(createRow(plugin));
+		}
 	}
 
-	function renderInstalledRows() {
-		$list.installed.replaceChildren(
-			...plugins.installed.map((plugin) => (
-				<Item {...plugin} updates={updates} />
-			)),
-		);
+	function createRow(plugin) {
+		return <Item {...plugin} updates={updates} />;
+	}
+
+	function renderRows(section) {
+		$list[section].replaceChildren(...plugins[section].map(createRow));
 	}
 
 	function onUninstall(pluginId) {
@@ -798,12 +766,8 @@ export default function PluginsInclude(updates) {
 		);
 
 		if (!updates) {
-			const plugin = findStorePlugin(pluginId);
-			if (plugin) {
-				plugin.installed = false;
-				plugin.localPlugin = null;
-				updateStoreRow(plugin);
-			}
+			updatePlugin("all", pluginId, markUninstalled);
+			updatePlugin("owned", pluginId, markUninstalled);
 		}
 
 		// Remove from DOM
@@ -813,22 +777,36 @@ export default function PluginsInclude(updates) {
 		}
 	}
 
-	function findStorePlugin(id) {
-		return [...plugins.all, ...remoteResults].find(
-			(plugin) => plugin.id === id,
-		);
+	function markUninstalled(plugin) {
+		plugin.installed = false;
+		plugin.enabled = true;
+		plugin.localPlugin = null;
 	}
 
-	function updateStoreRow(plugin) {
-		$list.all
-			.get(`[data-id="${plugin.id}"]`)
-			?.replaceWith(<Item {...plugin} updates={updates} />);
+	/**
+	 * Changes a listed plugin and shows the change in its row.
+	 * @param {"all" | "installed" | "owned"} section
+	 * @param {string} id
+	 * @param {(plugin: object) => void} change
+	 */
+	function updatePlugin(section, id, change) {
+		const listed =
+			section === "all" ? [...plugins.all, ...remoteResults] : plugins[section];
+		const plugin = listed.find((p) => p.id === id);
+		if (!plugin) return;
+		change(plugin);
+		$list[section].get(`[data-id="${id}"]`)?.replaceWith(createRow(plugin));
 	}
 
-	/** Replaces only the rows that changed, as the catalog can be long. */
+	/**
+	 * Replaces only the rows that changed, as the catalog can be long, and adds
+	 * those that arrived during the search.
+	 */
 	function refreshStoreRows() {
+		const shownIds = new Set();
 		for (const $row of $list.all.getAll(".list-item")) {
 			const { id, installed, pluginEnabled } = $row.dataset;
+			shownIds.add(id);
 			const plugin = plugins.all.find((p) => p.id === id);
 			if (!plugin) continue;
 			if (
@@ -836,9 +814,10 @@ export default function PluginsInclude(updates) {
 				pluginEnabled !== String(plugin.enabled !== false) ||
 				$row.get(".install-ring:not([hidden])")
 			) {
-				$row.replaceWith(<Item {...plugin} updates={updates} />);
+				$row.replaceWith(createRow(plugin));
 			}
 		}
+		appendStoreRows(plugins.all.filter(({ id }) => !shownIds.has(id)));
 	}
 
 	function getLocalRes(id, name) {
@@ -858,7 +837,7 @@ export default function PluginsInclude(updates) {
 		try {
 			await installPlugin(source);
 		} catch (error) {
-			if (helpers.isCancelled(error)) return;
+			if (isInstallCancelled(error)) return;
 			console.error(error);
 			if ($page.isConnected) addSource(sourceType, source);
 		}
@@ -876,34 +855,10 @@ export default function PluginsInclude(updates) {
 			await enablePlugin(id);
 		}
 
-		// Update the plugin object's state in all plugin arrays
-		const installedPlugin = plugins.installed.find((p) => p.id === id);
-		if (installedPlugin) {
-			installedPlugin.enabled = !enabled;
-		}
-
-		const storePlugin = findStorePlugin(id);
-		if (storePlugin) {
-			storePlugin.enabled = !enabled;
-			updateStoreRow(storePlugin);
-		}
-
-		const ownedPlugin = plugins.owned.find((p) => p.id === id);
-		if (ownedPlugin) {
-			ownedPlugin.enabled = !enabled;
-		}
-
-		// Re-render the specific item in all tabs
-		const $installedItem = $list.installed.get(`[data-id="${id}"]`);
-		if ($installedItem && installedPlugin) {
-			const $newItem = <Item {...installedPlugin} updates={updates} />;
-			$installedItem.replaceWith($newItem);
-		}
-
-		const $ownedItem = $list.owned.get(`[data-id="${id}"]`);
-		if ($ownedItem && ownedPlugin) {
-			const $newItem = <Item {...ownedPlugin} updates={updates} />;
-			$ownedItem.replaceWith($newItem);
+		for (const section of Object.keys(plugins)) {
+			updatePlugin(section, id, (plugin) => {
+				plugin.enabled = !enabled;
+			});
 		}
 	}
 }

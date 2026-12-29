@@ -41,6 +41,28 @@ it("completes search cleanup once even when the caller's close callback throws",
 	expect(document.querySelector("#search-bar")).toBeNull();
 });
 
+it.each([
+	["a newer search", "second", 1],
+	["cleared text", "", 2],
+])("drops slow results after %s", async (_, next, count) => {
+	vi.useFakeTimers();
+	const slow = Promise.withResolvers();
+	const { list, children, search } = setup();
+	search.mockImplementation((query) =>
+		query === "first" ? slow.promise : [children[1]],
+	);
+	const input = document.querySelector("#search-bar input");
+	for (const value of ["first", next]) {
+		input.value = value;
+		input.dispatchEvent(new Event("input"));
+		await vi.advanceTimersByTimeAsync(500);
+	}
+	slow.resolve([children[0]]);
+	await vi.advanceTimersByTimeAsync(0);
+	expect(list.children).toHaveLength(count);
+	expect(list.contains(children[1])).toBe(true);
+});
+
 function setup(onhide) {
 	const list = document.createElement("div");
 	const children = [
@@ -59,7 +81,14 @@ function setup(onhide) {
 			"html-tag-js/ref": Ref,
 			"lib/actionStack": { push: vi.fn(), remove },
 		},
-		{ tag, strings, app: document.body, Event, setTimeout, clearTimeout },
+		{
+			tag,
+			strings,
+			app: document.body,
+			Event,
+			setTimeout,
+			clearTimeout,
+		},
 	);
 	let hide;
 	searchBar(

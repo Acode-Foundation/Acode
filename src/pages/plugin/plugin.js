@@ -13,7 +13,11 @@ import customTab from "lib/customTab";
 import installPlugin from "lib/installPlugin";
 import isPluginInstalled from "lib/isPluginInstalled";
 import platform from "lib/platform";
-import { getInstallUsing, onPluginInstalled } from "lib/pluginInstall";
+import {
+	getInstallUsing,
+	isInstallCancelled,
+	onPluginInstalled,
+} from "lib/pluginInstall";
 import { onPurchaseChange, watchPurchase } from "lib/purchaseWatch";
 import settings from "lib/settings";
 import showPurchaseError from "lib/showPurchaseError";
@@ -287,8 +291,8 @@ export default async function PluginInclude(
 		}
 
 		let icon;
-		if (installedPlugin.icon) {
-			const iconPath = Url.join(PLUGIN_DIR, id, installedPlugin.icon);
+		const iconPath = Url.join(PLUGIN_DIR, id, installedPlugin.icon || "");
+		if (installedPlugin.icon && (await fsOperation(iconPath).exists())) {
 			const iconData = await fsOperation(iconPath).readFile();
 			const mimeTypes = await loadMimeTypes();
 			const iconMimeType =
@@ -333,7 +337,7 @@ export default async function PluginInclude(
 			await showAdAfter(adLoad);
 		} catch (err) {
 			// The install notification already shows the error.
-			if (!helpers.isCancelled(err)) window.log("error", err);
+			if (!isInstallCancelled(err)) window.log("error", err);
 		}
 	}
 

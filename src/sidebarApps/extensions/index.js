@@ -14,7 +14,7 @@ import purchaseListener from "handlers/purchase";
 import auth from "lib/auth";
 import config from "lib/config";
 import { enablePlugin } from "lib/loadPlugins";
-import { onPluginInstalled } from "lib/pluginInstall";
+import { isInstallCancelled, onPluginInstalled } from "lib/pluginInstall";
 import settings from "lib/settings";
 import { loadInterstitial } from "lib/startAd";
 import uninstallPlugin, { confirmUninstall } from "lib/uninstallPlugin";
@@ -445,7 +445,7 @@ async function addSource(sourceType, value = "https://") {
 		const { default: installPlugin } = await import("lib/installPlugin");
 		await installPlugin(source);
 	} catch (error) {
-		if (helpers.isCancelled(error)) return;
+		if (isInstallCancelled(error)) return;
 		console.error(error);
 		if (isListVisible()) addSource(sourceType, source);
 	}
@@ -849,7 +849,7 @@ async function install(id, name) {
 		await Promise.all([loadAd(), installPlugin(id, name)]);
 		await showAdInList();
 	} catch (error) {
-		if (!helpers.isCancelled(error)) console.error(error);
+		if (!isInstallCancelled(error)) console.error(error);
 	}
 }
 
