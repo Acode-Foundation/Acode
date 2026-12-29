@@ -334,7 +334,7 @@
 	"info-backup": "Biztonsági mentést készít a telepített terminálról.",
 	"info-restore": "Helyreállít egy biztonsági mentést a telepített terminálról.",
 	"info-uninstall": "Eltávolítja a jelenleg telepített terminált.",
-	"owned": "Saját készítésű",
+	"owned": "Saját tulajdonú",
 	"api_error": "Az API-kiszolgáló leállt, próbálja később.",
 	"installed": "Telepített",
 	"all": "Összes",
