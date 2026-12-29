@@ -46,6 +46,7 @@ it("leaves search results alone and lists the plugin when the search ends", asyn
 	await vi.waitFor(() => expect(installed()).toHaveLength(1));
 
 	page.onclick({ target: { dataset: { action: "search" } } });
+	await search.run("a");
 	install("b", "1.0.0");
 	await new Promise((resolve) => setTimeout(resolve, 10));
 	expect(installed()).toEqual(["a 1.0.0"]);
@@ -129,11 +130,11 @@ it("turns a plugin found by a remote search off and on again", async () => {
 	page.onclick({ target: { dataset: { action: "search" } } });
 	await search.run("far");
 	install("far", "1.0.0");
-	storeRow("far").click();
+	storeRow("far").querySelector(".switch").click();
 	await vi.waitFor(() =>
 		expect(storeRow("far").dataset.pluginEnabled).toBe("false"),
 	);
-	storeRow("far").click();
+	storeRow("far").querySelector(".switch").click();
 	await vi.waitFor(() =>
 		expect(storeRow("far").dataset.pluginEnabled).toBe("true"),
 	);
@@ -176,7 +177,190 @@ it("only lists the updates on the page that shows them", async () => {
 	expect(installed()).toEqual(["a 1.0.0"]);
 });
 
-function setup({ catalog = [], found = [] } = {}) {
+it("lists the catalog once when no plugin is installed", async () => {
+	const { open, store } = setup({ catalog: storePage("a", 2) });
+	await open();
+	await settle();
+	expect(store()).toEqual(["a0", "a1"]);
+});
+
+it("drops a catalog page that was requested before the catalog was reloaded", async () => {
+	const secondPage = Promise.withResolvers();
+	const { openStore, page, store, scrollStore } = setup({
+		respond: catalogPages({
+			1: storePage("a", 50),
+			2: secondPage.promise,
+		}),
+	});
+	await openStore();
+	scrollStore();
+	await settle();
+	page.querySelector("#owned_plugins").click();
+	page.querySelector("#all_plugins").click();
+	secondPage.resolve(storePage("b", 1));
+	await settle();
+	expect(store()).toEqual(storePage("a", 50).map(({ id }) => id));
+});
+
+it("doesn't load catalog pages into search results", async () => {
+	const { openStore, openSearch, search, store, scrollStore } = setup({
+		respond: catalogPages(
+			{ 1: storePage("a", 50), 2: storePage("b", 1) },
+			storePage("found", 1),
+		),
+	});
+	await openStore();
+	openSearch();
+	await search.run("found");
+	scrollStore();
+	await settle();
+	expect(store()).toEqual(["found0"]);
+
+	search.hide();
+	scrollStore();
+	await vi.waitFor(() => expect(store()).toHaveLength(51));
+});
+
+it("adds a catalog page that arrived during a search when the search ends", async () => {
+	const secondPage = Promise.withResolvers();
+	const { openStore, openSearch, search, store, scrollStore } = setup({
+		respond: catalogPages(
+			{ 1: storePage("a", 50), 2: secondPage.promise },
+			storePage("found", 1),
+		),
+	});
+	await openStore();
+	scrollStore();
+	openSearch();
+	await search.run("found");
+	secondPage.resolve(storePage("b", 2));
+	await settle();
+	expect(store()).toEqual(["found0"]);
+
+	search.hide();
+	expect(store()).toHaveLength(52);
+	expect(store().slice(-2)).toEqual(["b0", "b1"]);
+});
+
+it("searches the plugins that are installed now, not when the search began", async () => {
+	const { open, addFiles, install, installed, openSearch, search, uninstall } =
+		setup();
+	addFiles("old-tool", "1.0.0");
+	addFiles("other", "1.0.0");
+	await open();
+	await vi.waitFor(() => expect(installed()).toHaveLength(2));
+	openSearch();
+	await search.run("tool");
+	expect(installed()).toEqual(["old-tool 1.0.0"]);
+	uninstall("old-tool");
+	expect(installed()).toEqual([]);
+	install("new-tool", "1.0.0");
+	await settle();
+	await search.run("TOOL");
+	expect(installed()).toEqual(["new-tool 1.0.0"]);
+});
+
+it("tracks the results of the latest remote search", async () => {
+	const slow = Promise.withResolvers();
+	const { open, install, page, openSearch, search, storeRow } = setup({
+		respond(url) {
+			if (url.includes("name=slow")) return slow.promise;
+			return url.includes("name=") ? [{ id: "fast", version: "1.0.0" }] : [];
+		},
+	});
+	await open();
+	page.querySelector("#all_plugins").click();
+	openSearch();
+	await search.run("slow");
+	await search.run("fast");
+	slow.resolve([{ id: "slow", version: "1.0.0" }]);
+	await settle();
+	expect(storeRow("slow")).toBeNull();
+	install("fast", "1.0.0");
+	expect(storeRow("fast").dataset.installed).toBe("true");
+});
+
+it.each([
+	["installed", "installedRow"],
+	["owned", "ownedRow"],
+])("turns a plugin off and on in the search results of the %s tab", async (section, row) => {
+	const { open, addFiles, page, openSearch, search, ...rows } = setup({
+		owned: [{ id: "a", version: "1.0.0" }],
+	});
+	addFiles("a", "1.0.0");
+	await open();
+	await vi.waitFor(() => expect(rows.ownedRow("a")).toBeTruthy());
+	page.querySelector(`#${section}_plugins`).click();
+	openSearch();
+	await search.run("a");
+	for (const enabled of ["false", "true", "false"]) {
+		rows[row]("a").querySelector(".switch").click();
+		await vi.waitFor(() =>
+			expect(rows[row]("a").dataset.pluginEnabled).toBe(enabled),
+		);
+	}
+	search.hide();
+	expect(rows[row]("a").dataset.pluginEnabled).toBe("false");
+});
+
+it("updates the Owned tab after an install and an uninstall", async () => {
+	const { open, install, ownedRow, uninstall } = setup({
+		owned: [{ id: "a", version: "1.0.0" }],
+	});
+	await open();
+	await vi.waitFor(() => expect(ownedRow("a")).toBeTruthy());
+	expect(ownedRow("a").dataset.installed).toBe("false");
+	install("a", "1.0.0");
+	expect(ownedRow("a").dataset.installed).toBe("true");
+	uninstall("a");
+	expect(ownedRow("a").dataset.installed).toBe("false");
+});
+
+it("doesn't dim a disabled plugin after it was uninstalled", async () => {
+	const { open, addFiles, page, ownedRow, storeRow, uninstall } = setup({
+		catalog: [{ id: "a", version: "1.0.0" }],
+		owned: [{ id: "a", version: "1.0.0" }],
+		disabled: { a: true },
+	});
+	addFiles("a", "1.0.0");
+	await open();
+	page.querySelector("#all_plugins").click();
+	await vi.waitFor(() => expect(storeRow("a")).toBeTruthy());
+	expect(storeRow("a").dataset.pluginEnabled).toBe("false");
+	uninstall("a");
+	expect(storeRow("a").dataset.pluginEnabled).toBe("true");
+	expect(ownedRow("a").dataset.pluginEnabled).toBe("true");
+});
+
+function storePage(prefix, count) {
+	return Array.from({ length: count }, (_, index) => ({
+		id: `${prefix}${index}`,
+		version: "1.0.0",
+	}));
+}
+
+function catalogPages(pages, found = []) {
+	return (url) => {
+		if (url.includes("owned")) return [];
+		if (url.includes("name=")) return found;
+		return pages[url.match(/page=(\d+)/)[1]];
+	};
+}
+
+function settle() {
+	return new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+function setup({
+	catalog = [],
+	found = [],
+	owned = [],
+	disabled = {},
+	respond = (url) => {
+		if (url.includes("owned")) return owned;
+		return url.includes("name=") ? found : catalog;
+	},
+} = {}) {
 	const openedPage = vi.fn();
 	const files = new Map([["file:///plugins", null]]);
 	const installedListeners = new Set();
@@ -231,20 +415,27 @@ function setup({ catalog = [], found = [] } = {}) {
 				},
 			},
 			"components/page": () => page,
-			"components/searchbar": ($list, setHide, onhide, searchFunction) =>
+			"components/searchbar": (
+				$list,
+				setHide,
+				onhide,
+				searchFunction,
+				cloneResults,
+			) =>
 				searchBar(
 					$list,
 					setHide,
 					onhide,
 					// The modules run in separate contexts, each with its own Promise.
 					searchFunction && (async (query) => searchFunction(query)),
+					cloneResults,
 				),
 			"components/tabView": (props, children) =>
 				tag("div", { ...props, children }),
 			"components/tutorial": () => {},
 			"dialogs/prompt": async () => null,
 			"lib/actionStack": { push() {}, remove() {} },
-			"lib/auth": { getLoggedInUser: async () => null },
+			"lib/auth": { getLoggedInUser: async () => ({}) },
 			"lib/config": { API_BASE: "https://api.invalid", SUPPORTED_EDITOR: "cm" },
 			"lib/installPlugin": async () => {},
 			"lib/loadPlugins": { enablePlugin: () => {} },
@@ -254,7 +445,7 @@ function setup({ catalog = [], found = [] } = {}) {
 					return () => installedListeners.delete(listener);
 				},
 			},
-			"lib/settings": { value: {}, update() {} },
+			"lib/settings": { value: { pluginsDisabled: disabled }, update() {} },
 			"pages/fileBrowser": async () => ({}),
 			"pages/plugin": openedPage,
 			"utils/helpers": {
@@ -269,13 +460,18 @@ function setup({ catalog = [], found = [] } = {}) {
 			"./item": ({ id, version, installed, enabled, onToggleEnabled }) =>
 				tag("div", {
 					className: "list-item",
-					textContent: `${id} ${version}`,
 					dataset: {
 						id,
 						installed: String(!!installed),
 						pluginEnabled: String(enabled !== false),
 					},
-					onclick: () => onToggleEnabled?.(id, enabled),
+					children: [
+						`${id} ${version}`,
+						tag("span", {
+							className: "switch",
+							onclick: () => onToggleEnabled?.(id, enabled),
+						}),
+					],
 				}),
 		},
 		{
@@ -286,16 +482,13 @@ function setup({ catalog = [], found = [] } = {}) {
 			navigator: { onLine: true },
 			fetch: async (url) => ({
 				ok: true,
-				json: async () => {
-					if (url.includes("owned")) return [];
-					return url.includes("name=") ? found : catalog;
-				},
+				json: async () => respond(url),
 			}),
 			strings: new Proxy({}, { get: (_, key) => key }),
 			PLUGIN_DIR: "file:///plugins",
 		},
 	);
-	const [all, installedList] = [() => lists[0], () => lists[1]];
+	const [all, installedList, ownedList] = [0, 1, 2].map((i) => () => lists[i]);
 
 	return {
 		files,
@@ -303,17 +496,37 @@ function setup({ catalog = [], found = [] } = {}) {
 		openedPage,
 		search,
 		addFiles,
-		async open(updates) {
-			PluginsPage(updates);
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		},
+		open,
 		install(id, version) {
 			addFiles(id, version);
 			for (const listener of installedListeners) listener(id);
 		},
+		/** Opens the All tab with its first page loaded. */
+		async openStore() {
+			addFiles("installed", "1.0.0");
+			await open();
+			page.querySelector("#all_plugins").click();
+			await settle();
+		},
+		openSearch: () =>
+			page.onclick({ target: { dataset: { action: "search" } } }),
+		uninstall(id) {
+			page.onclick({ target: { dataset: { action: "open", id } } });
+			const [, , onUninstall] = openedPage.mock.lastCall;
+			onUninstall(id);
+		},
+		scrollStore: () => all().dispatchEvent(new Event("scroll")),
+		store: () => [...all().children].map((el) => el.dataset.id),
 		installed: () => [...installedList().children].map((el) => el.textContent),
 		storeRow: (id) => all().querySelector(`[data-id="${id}"]`),
+		installedRow: (id) => installedList().querySelector(`[data-id="${id}"]`),
+		ownedRow: (id) => ownedList().querySelector(`[data-id="${id}"]`),
 	};
+
+	async function open(updates) {
+		PluginsPage(updates);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
 
 	function addFiles(id, version) {
 		files.set(`file:///plugins/${id}`, null);
