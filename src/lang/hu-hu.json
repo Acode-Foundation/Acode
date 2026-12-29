@@ -335,7 +335,7 @@
 	"info-restore": "Helyreállít egy biztonsági mentést a telepített terminálról.",
 	"info-uninstall": "Eltávolítja a jelenleg telepített terminált.",
 	"owned": "Saját tulajdonú",
-	"api_error": "Az API-kiszolgáló leállt, próbálja később.",
+	"api_error": "Az API-kiszolgáló leállt, próbálja újra később.",
 	"installed": "Telepített",
 	"all": "Összes",
 	"medium": "Közepes",
