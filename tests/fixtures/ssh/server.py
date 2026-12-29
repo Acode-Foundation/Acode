@@ -15,6 +15,7 @@ from ftp_fixture import FTPFixture
 from sftp_transfer import BrokenTransferHandle
 
 import paramiko
+from paramiko.sftp import CMD_INIT, CMD_VERSION
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
@@ -23,6 +24,20 @@ class SlowReadHandle(paramiko.SFTPHandle):
     def read(self, offset, length):
         time.sleep(0.05)
         return super().read(offset, length)
+
+
+class Subsystem(paramiko.SFTPServer):
+    """Announces posix-rename as OpenSSH does; Paramiko supports it silently."""
+
+    def _send_server_version(self):
+        kind, data = self._read_packet()
+        if kind != CMD_INIT:
+            raise paramiko.SFTPError("Incompatible sftp protocol")
+        message = paramiko.Message()
+        message.add_int(3)
+        message.add("posix-rename@openssh.com", "1")
+        self._send_packet(CMD_VERSION, message)
+        return int.from_bytes(data[:4], "big")
 
 
 class Files(paramiko.SFTPServerInterface):
@@ -66,12 +81,12 @@ class Files(paramiko.SFTPServerInterface):
 
     def open(self, path, flags, attr):
         try:
-            descriptor = os.open(self.local(path), flags, 0o644)
+            descriptor = os.open(self.local(path), flags, attr.st_mode or 0o644)
             mode = "r+b" if flags & os.O_RDWR else "wb" if flags & os.O_WRONLY else "rb"
             stream = os.fdopen(descriptor, mode)
             handle = SlowReadHandle(flags) if path == "/slow-transfer.bin" else paramiko.SFTPHandle(flags)
             if path == "/broken-sftp-download.bin" or (
-                path == "/broken-sftp-upload.bin" and flags & (os.O_WRONLY | os.O_RDWR)
+                path.startswith("/broken-sftp-upload/") and flags & (os.O_WRONLY | os.O_RDWR)
             ):
                 handle = BrokenTransferHandle(flags, self.transport.close)
             handle.readfile = stream
@@ -91,6 +106,12 @@ class Files(paramiko.SFTPServerInterface):
 
     def rename(self, source, target):
         return self.perform(lambda: self.local(source).rename(self.local(target)))
+
+    def posix_rename(self, source, target):
+        return self.perform(lambda: self.local(source).replace(self.local(target)))
+
+    def chattr(self, path, attr):
+        return self.perform(lambda: paramiko.SFTPServer.set_file_attr(self.local(path), attr))
 
     def readlink(self, path):
         return os.readlink(self.local(path))
@@ -186,7 +207,7 @@ def accept_connections(listener, silent=False):
         transport = paramiko.Transport(connection)
         connections.append(transport)
         transport.add_server_key(host_key)
-        transport.set_subsystem_handler("sftp", paramiko.SFTPServer, Files)
+        transport.set_subsystem_handler("sftp", Subsystem, Files)
         try:
             server = Server()
             server.transport = transport
@@ -217,6 +238,11 @@ if __name__ == "__main__":
         (Files.root / "target.txt").write_text("target")
         (Files.root / "slow-transfer.bin").write_bytes(bytes(range(256)) * 32768)
         (Files.root / "broken-sftp-download.bin").write_bytes(bytes(range(256)) * 32768)
+        (Files.root / "broken-sftp-upload").mkdir()
+        for link, name, mode in [("upload-link", "upload-script.sh", 0o755), ("upload-readable-link", "upload-secret", 0o600)]:
+            (Files.root / name).write_text("original")
+            (Files.root / name).chmod(mode)
+            (Files.root / link).symlink_to(name)
         (Files.root / "relative-link").symlink_to("target.txt")
         (Files.root / "broken-link").symlink_to("missing.txt")
         ftp = FTPFixture(Files.root)

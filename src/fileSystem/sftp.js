@@ -65,10 +65,10 @@ class SftpClient {
 						path,
 						(res) => {
 							res.forEach((file) => {
-								file.url = Url.join(this.#base, file.url);
+								file.url = this.#getUrl(file.url);
 								file.type = mimeType.lookup(filename);
 								if (file.isLink) {
-									file.linkTarget = Url.join(this.#base, file.linkTarget);
+									file.linkTarget = this.#getUrl(file.linkTarget);
 								}
 							});
 							resolve(res);
@@ -104,7 +104,7 @@ class SftpClient {
 						filename,
 						content ? content : "",
 						async (_res) => {
-							resolve(Url.join(this.#base, filename));
+							resolve(this.#getUrl(filename));
 						},
 						(err) => {
 							reject(err);
@@ -136,7 +136,7 @@ class SftpClient {
 					sftp.mkdir(
 						this.#safeName(dirname),
 						async (_res) => {
-							resolve(Url.join(this.#base, this.#safeName(dirname)));
+							resolve(this.#getUrl(this.#safeName(dirname)));
 						},
 						(err) => {
 							reject(err);
@@ -231,7 +231,7 @@ class SftpClient {
 						}
 
 						const finalPath = Path.join(dest, Path.basename(src));
-						resolve(Url.join(this.#base, finalPath));
+						resolve(this.#getUrl(finalPath));
 					} catch (error) {
 						reject(error);
 					}
@@ -312,7 +312,7 @@ class SftpClient {
 						this.#safeName(newname),
 						async (_res) => {
 							const url = move ? Url.join(newname, Url.basename(src)) : newname;
-							resolve(Url.join(this.#base, url));
+							resolve(this.#getUrl(url));
 						},
 						(err) => {
 							reject(err);
@@ -328,7 +328,7 @@ class SftpClient {
 	 */
 	delete() {
 		const filename = this.#path;
-		const fullFilename = Url.join(this.#base, filename);
+		const fullFilename = this.#getUrl(filename);
 		return new Promise((resolve, reject) => {
 			sftp.isConnected((connectionID) => {
 				(async () => {
@@ -481,10 +481,10 @@ class SftpClient {
 					sftp.stat(
 						path,
 						(res) => {
-							res.url = Url.join(this.#base, res.url);
+							res.url = this.#getUrl(res.url);
 							res.type = mimeType.lookup(path);
 							if (res.isLink) {
-								res.linkTarget = Url.join(this.#base, res.linkTarget);
+								res.linkTarget = this.#getUrl(res.linkTarget);
 							}
 							helpers.defineDeprecatedProperty(
 								res,
@@ -590,6 +590,15 @@ class SftpClient {
 		);
 	}
 
+	/**
+	 * Paths are decoded when a URL is opened, so a literal % must be escaped.
+	 * @param {String} path
+	 * @returns {String}
+	 */
+	#getUrl(path) {
+		return Url.join(this.#base, path.replaceAll("%", "%25"));
+	}
+
 	async #setStat() {
 		if (!this.#stat) {
 			this.#stat = await this.stat();
@@ -657,11 +666,11 @@ function createFs(sftp) {
 			return sftp.delete();
 		},
 		copyTo(dest) {
-			dest = Url.pathname(dest);
+			dest = Url.decodeUrl(dest).pathname;
 			return sftp.copyTo(dest);
 		},
 		moveTo(dest) {
-			dest = Url.pathname(dest);
+			dest = Url.decodeUrl(dest).pathname;
 			return sftp.moveTo(dest);
 		},
 		renameTo(newname) {

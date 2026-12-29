@@ -383,7 +383,9 @@ export default {
 				},
 				{
 					id: "passPhrase",
-					placeholder: `${strings.passphrase} (${strings.optional})`,
+					placeholder: hasSavedKey
+						? `${strings.passphrase} (leave blank to keep saved)`
+						: `${strings.passphrase} (${strings.optional})`,
 					type: "password",
 					hidden: usePassword,
 				},

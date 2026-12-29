@@ -56,7 +56,9 @@ final class SSHProfileStore {
                 value.privateKey = try AppFiles.shared.coordinate(url) { try Data(contentsOf: $0) }
                 value.passphrase = args[safe: 7] as? String ?? ""
             } else if let existing, existing.authType == "key" {
-                value.privateKey = existing.privateKey; value.passphrase = existing.passphrase
+                value.privateKey = existing.privateKey
+                let passphrase = args[safe: 7] as? String ?? ""
+                value.passphrase = passphrase.isEmpty ? existing.passphrase : passphrase
             } else { throw SecretFailure("Select a private key file") }
         } else {
             value.password = args[safe: 5] as? String ?? ""
@@ -67,22 +69,29 @@ final class SSHProfileStore {
         return (id, value)
     }
 
-    func remove(_ id: String) throws { try profiles.remove(id) }
+    func remove(_ id: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        let endpoint = try? profile(id).endpoint
+        try profiles.remove(id)
+        guard let endpoint, try !profiles.keys().contains(where: { (try? profile($0).endpoint) == endpoint }) else { return }
+        try hosts.remove(endpoint)
+    }
 
-    func verify(endpoint: String, key: Data, algorithm: String, confirm: (String) throws -> Bool) throws {
+    func verify(endpoint: String, key: Data, algorithm: String, confirmChange: (_ saved: String, _ received: String) throws -> Bool = { _, _ in false }, confirm: (String) throws -> Bool) throws {
         hostLock.lock(); defer { hostLock.unlock() }
         let fingerprint = "SHA256:" + Data(SHA256.hash(data: key)).base64EncodedString().replacingOccurrences(of: "=", with: "")
         let trusted = try hosts.get(endpoint)
         if !trusted.isEmpty {
             let saved = try JSONDecoder().decode(SSHHost.self, from: Data(trusted.utf8))
-            guard saved.key == key else {
-                throw SSHFailure(["code": "HOST_KEY_CHANGED", "host": endpoint, "fingerprint": fingerprint, "expectedFingerprint": saved.fingerprint])
+            if saved.key == key { return }
+            guard try confirmChange(saved.fingerprint, fingerprint) else {
+                throw SSHFailure(["code": "HOST_KEY_CHANGED", "host": endpoint, "fingerprint": fingerprint, "expectedFingerprint": saved.fingerprint, "nonRetryable": true])
             }
         } else {
-            guard try confirm(fingerprint) else { throw SSHFailure(["code": "HOST_KEY_REJECTED", "host": endpoint, "fingerprint": fingerprint]) }
-            let host = SSHHost(key: key, algorithm: algorithm, fingerprint: fingerprint)
-            try hosts.set(endpoint, value: String(decoding: JSONEncoder().encode(host), as: UTF8.self))
+            guard try confirm(fingerprint) else { throw SSHFailure(["code": "HOST_KEY_REJECTED", "host": endpoint, "fingerprint": fingerprint, "nonRetryable": true]) }
         }
+        let host = SSHHost(key: key, algorithm: algorithm, fingerprint: fingerprint)
+        try hosts.set(endpoint, value: String(decoding: JSONEncoder().encode(host), as: UTF8.self))
     }
 }
 

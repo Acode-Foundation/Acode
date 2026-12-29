@@ -41,8 +41,6 @@ import java.lang.SecurityException;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URLDecoder;
-import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.Security;
@@ -156,11 +154,21 @@ public class Sftp extends Service {
                 publicKey.getEncoded(),
                 Base64.NO_WRAP
               );
-              String endpoint = hostname + ":" + port;
+              String endpoint = SftpSecurityStore.endpoint(hostname, port);
               JSONObject trusted = securityStore.getKnownHost(endpoint);
               if (trusted == null) {
                 if (
-                  confirmUnknownHost(endpoint, algorithm, fingerprint)
+                  confirmHostKey(
+                    "Unknown SSH host",
+                    "This is the first connection to " +
+                    endpoint +
+                    ".\n\nKey type: " +
+                    algorithm +
+                    "\nFingerprint: " +
+                    fingerprint +
+                    "\n\nVerify this fingerprint before trusting the host.",
+                    "Trust and connect"
+                  )
                 ) {
                   securityStore.trustHost(
                     endpoint,
@@ -185,13 +193,33 @@ public class Sftp extends Service {
                 (!expectedKey.isEmpty() && !encodedKey.equals(expectedKey)) ||
                 (expectedKey.isEmpty() && !fingerprint.equals(expected))
               ) {
+                if (
+                  confirmHostKey(
+                    "SSH host key changed",
+                    "The identity of " +
+                    endpoint +
+                    " has changed. This is normal after a server reinstall, but it can also mean someone is intercepting the connection.\n\nSaved: " +
+                    expected +
+                    "\nReceived: " +
+                    fingerprint +
+                    "\n\nReplace the saved key only if the received fingerprint matches your server.",
+                    "Replace key and connect"
+                  )
+                ) {
+                  securityStore.trustHost(
+                    endpoint,
+                    algorithm,
+                    fingerprint,
+                    encodedKey
+                  );
+                  return true;
+                }
                 failure = hostKeyFailure(
                   "HOST_KEY_CHANGED",
                   endpoint,
                   fingerprint,
                   expected
                 );
-                showChangedHostKey(endpoint, expected, fingerprint);
                 return false;
               }
               return true;
@@ -429,6 +457,7 @@ public class Sftp extends Service {
     error.put("code", code);
     error.put("host", host);
     error.put("fingerprint", fingerprint);
+    error.put("nonRetryable", true);
     if (expectedFingerprint != null) {
       error.put("expectedFingerprint", expectedFingerprint);
     }
@@ -446,10 +475,10 @@ public class Sftp extends Service {
     return error;
   }
 
-  private boolean confirmUnknownHost(
-    String endpoint,
-    String algorithm,
-    String fingerprint
+  private boolean confirmHostKey(
+    String title,
+    String message,
+    String acceptLabel
   ) throws InterruptedException {
     if (activity == null || activity.isFinishing()) return false;
 
@@ -458,19 +487,11 @@ public class Sftp extends Service {
     activity.runOnUiThread(
       () -> {
         AlertDialog dialog = new AlertDialog.Builder(activity)
-          .setTitle("Unknown SSH host")
-          .setMessage(
-            "This is the first connection to " +
-            endpoint +
-            ".\n\nKey type: " +
-            algorithm +
-            "\nFingerprint: " +
-            fingerprint +
-            "\n\nVerify this fingerprint before trusting the host."
-          )
+          .setTitle(title)
+          .setMessage(message)
           .setNegativeButton("Cancel", (ignored, which) -> decision.countDown())
           .setPositiveButton(
-            "Trust and connect",
+            acceptLabel,
             (ignored, which) -> {
               trusted.set(true);
               decision.countDown();
@@ -483,29 +504,6 @@ public class Sftp extends Service {
     );
     decision.await();
     return trusted.get();
-  }
-
-  private void showChangedHostKey(
-    String endpoint,
-    String expectedFingerprint,
-    String receivedFingerprint
-  ) {
-    if (activity == null || activity.isFinishing()) return;
-    activity.runOnUiThread(
-      () ->
-        new AlertDialog.Builder(activity)
-          .setTitle("SSH host key changed")
-          .setMessage(
-            "The identity of " +
-            endpoint +
-            " has changed. The connection was blocked.\n\nExpected: " +
-            expectedFingerprint +
-            "\nReceived: " +
-            receivedFingerprint
-          )
-          .setPositiveButton("Close", null)
-          .show()
-    );
   }
 
   private void closeRemoteShells() {
@@ -782,7 +780,13 @@ public class Sftp extends Service {
                   "key".equals(existing.optString("authType"))
                 ) {
                   profile.put("privateKey", existing.getString("privateKey"));
-                  profile.put("passphrase", existing.optString("passphrase"));
+                  String passphrase = args.optString(7);
+                  profile.put(
+                    "passphrase",
+                    passphrase.isEmpty()
+                      ? existing.optString("passphrase")
+                      : passphrase
+                  );
                 } else {
                   throw new IllegalArgumentException(
                     "Select a private key file"
@@ -1237,7 +1241,11 @@ public class Sftp extends Service {
               }
 
               try {
-                sftp.put(localFile.getAbsolutePath(), remoteFilename);
+                SftpUpload.put(
+                  sftp,
+                  localFile.getAbsolutePath(),
+                  remoteFilename
+                );
                 callback.success("File uploaded successfully");
               } catch (IOException e) {
                 callback.error("Error uploading file: " + errMessage(e));
@@ -1359,13 +1367,12 @@ public class Sftp extends Service {
         new Runnable() {
           public void run() {
             try {
-              String path = sanitizePath(args.optString(0));
+              String path = args.optString(0);
               if (ssh != null && sftp != null) {
-                URI uri = new URI(path);
                 JSONObject fileStat = new JSONObject();
 
                 try {
-                  SftpFileAttributes fileAttributes = sftp.stat(uri.getPath());
+                  SftpFileAttributes fileAttributes = sftp.stat(path);
                   if (fileAttributes != null) {
                     String permissions = fileAttributes.toPermissionsString();
                     boolean canRead = permissions.charAt(1) == 'r';
@@ -1386,17 +1393,15 @@ public class Sftp extends Service {
                       "lastModified",
                       fileAttributes.lastModifiedTime()
                     );
-                    String filename = new File(uri.getPath()).getName();
+                    String filename = new File(path).getName();
                     if (filename.isEmpty()) filename = "/";
 
                     fileStat.put("name", filename);
-                    fileStat.put("url", uri.getPath());
+                    fileStat.put("url", path);
                     if (permissions.charAt(0) == 'l') {
                       fileStat.put("isLink", true);
                       try {
-                        String linkTarget = sftp.getSymbolicLinkTarget(
-                          uri.getPath()
-                        );
+                        String linkTarget = sftp.getSymbolicLinkTarget(path);
                         fileStat.put("linkTarget", linkTarget);
                         SftpFileAttributes linkAttributes = sftp.stat(
                           linkTarget
@@ -1421,14 +1426,14 @@ public class Sftp extends Service {
                   }
                 } catch (SftpStatusException e) {
                   fileStat.put("exists", false);
-                  fileStat.put("url", uri.getPath());
+                  fileStat.put("url", path);
                 }
 
                 callback.success(fileStat);
                 return;
               }
               callback.error("Not connected");
-            } catch (URISyntaxException | JSONException | SshException | RuntimeException e) {
+            } catch (JSONException | SshException | RuntimeException e) {
               callback.error(errMessage(e));
             }
           }
@@ -1570,26 +1575,6 @@ public class Sftp extends Service {
           }
         }
       );
-  }
-
-  private String sanitizePath(String path) {
-    try {
-      String decodedPath = URLDecoder.decode(
-        path,
-        StandardCharsets.UTF_8.toString()
-      );
-      String encodedPath = URLEncoder.encode(
-        decodedPath,
-        StandardCharsets.UTF_8.toString()
-      )
-        .replace("+", "%20") // Replace + with %20 for spaces
-        .replace("%2F", "/") // Preserve forward slashes
-        .replace("%5C", "\\"); // Preserve backslashes if needed
-
-      return encodedPath;
-    } catch (UnsupportedEncodingException e) {
-      return path; // Return original if encoding fails
-    }
   }
 
   public void close(JSONArray args, Callback callback) {

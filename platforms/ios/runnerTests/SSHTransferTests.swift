@@ -40,23 +40,47 @@ final class SSHTransferTests: BridgeTestCase {
                 await call('connectUsingProfile',[id]);
                 await call('getFile',['/target.txt',local]);
                 if(await fs(local).readFile('utf-8')!=='target') throw Error('Download retry retained partial data');
-                await interrupted(call('putFile',['/broken-sftp-upload.bin',upload]));
+                const remote='/broken-sftp-upload/file.bin';
+                await call('createFile',[remote,'original']);
+                await interrupted(call('putFile',[remote,upload]));
                 await call('connectUsingProfile',[id]);
-                const partialUpload=await call('stat',['/broken-sftp-upload.bin']);
-                await call('putFile',['/broken-sftp-upload.bin',local]);
-                await call('getFile',['/broken-sftp-upload.bin',local]);
+                await call('getFile',[remote,local]);
+                if(await fs(local).readFile('utf-8')!=='original') throw Error('Dropped upload damaged the remote file');
+                await call('getFile',['/target.txt',local]);
+                await call('putFile',[remote,local]);
+                await call('getFile',[remote,local]);
                 if(await fs(local).readFile('utf-8')!=='target') throw Error('Upload retry retained partial data');
-                await call('rm',['/broken-sftp-upload.bin',false,false]);
-                return {download:partialDownload.length,upload:partialUpload.length};
+                if((await call('lsDir',['/broken-sftp-upload'])).length!==1) throw Error('Upload retry left a temporary file');
+                await call('rm',[remote,false,false]);
+                return partialDownload.length;
             } catch(error) {throw Error(error?.message || JSON.stringify(error));}
             finally {await call('close');}
-            """, arguments: ["id": id, "local": local.absoluteString, "upload": upload.absoluteString], in: nil, contentWorld: .page) as? [String: Any]
-        for key in ["download", "upload"] {
-            let size = try XCTUnwrap(result?[key] as? Int)
-            XCTAssertGreaterThan(size, 0)
-            XCTAssertLessThan(size, 8_388_608)
-        }
+            """, arguments: ["id": id, "local": local.absoluteString, "upload": upload.absoluteString], in: nil, contentWorld: .page) as? Int
+        let size = try XCTUnwrap(result)
+        XCTAssertGreaterThan(size, 0)
+        XCTAssertLessThan(size, 8_388_608)
         XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), "target")
+    }
+
+    func testUploadsKeepLinksAndPermissions() async throws {
+        let fixture = try await SSHTestFixture.configuration()
+        let port = fixture["port"] as! Int
+        let local = AppFiles.shared.cache.appendingPathComponent("replace-sftp-" + UUID().uuidString)
+        try Data("replaced".utf8).write(to: local)
+        defer { try? FileManager.default.removeItem(at: local) }
+        try await Task.detached {
+            let connection = try SSHConnection(cancellation: SSHCancellation())
+            let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
+            try connection.connect(profile, timeout: 10) { _, _ in }
+            let client = try SFTPClient(connection: connection, profileID: "profile-test")
+            for (link, target, mode) in [("/upload-link", "/upload-script.sh", UInt(0o755)), ("/upload-readable-link", "/upload-secret", 0o600)] {
+                try client.upload(local.absoluteString, to: link)
+                let attributes = try client.attributes(target)
+                XCTAssertEqual(attributes.permissions & 0o7777, mode)
+                XCTAssertEqual(attributes.filesize, 8)
+                XCTAssertEqual(try client.stat(link)["isLink"] as? Bool, true)
+            }
+        }.value
     }
 
     func testClosingDuringDownloadSettlesTheTransferAndAllowsReconnect() async throws {

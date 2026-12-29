@@ -28,6 +28,17 @@ struct SecretStore {
         } else { try check(status) }
     }
 
+    func keys() throws -> [String] {
+        var query = query(nil)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        try check(status)
+        return (result as? [[String: Any]] ?? []).compactMap { $0[kSecAttrAccount as String] as? String }
+    }
+
     func remove(_ key: String) throws { try delete(query(key)) }
     func clear() throws { try delete(query(nil)) }
 
