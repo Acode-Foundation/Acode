@@ -177,6 +177,23 @@ it("keeps the store's details after an update from the store", async () => {
 	expect(views.at(-1)).toMatchObject({ body: "store", update: false });
 });
 
+it("ignores installs once it was closed while the store was asked", async () => {
+	const { open, files, install, page } = setup();
+	const answer = Promise.withResolvers();
+	files.set(`https://api.invalid/plugin/${ID}`, answer.promise);
+	const opened = open();
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	page.hide();
+	answer.resolve(STORE_PLUGIN);
+	await opened;
+
+	const { finish } = install(SOURCE);
+	addVersion(files, "1.0.0");
+	finish();
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	expect(page.settitle).not.toHaveBeenCalled();
+});
+
 it("loads a dependency from the store without waiting for the install", async () => {
 	const { open, views, files, install } = setup();
 	addToStore(files);

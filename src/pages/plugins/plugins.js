@@ -255,6 +255,9 @@ export default function PluginsInclude(updates) {
 
 	$page.onclick = handleClick;
 
+	$list.all.addEventListener("search-restore", refreshStoreRows);
+	$list.installed.addEventListener("search-restore", renderInstalledRows);
+
 	$list.all.addEventListener("scroll", async (e) => {
 		if (isLoading || !hasMore || isSearching) return;
 
@@ -312,7 +315,7 @@ export default function PluginsInclude(updates) {
 				);
 				return;
 			} else {
-				isSearching = true;
+				isSearching = currSection === "installed";
 				searchBar(
 					$currList,
 					(hide) => {
@@ -320,8 +323,6 @@ export default function PluginsInclude(updates) {
 					},
 					() => {
 						isSearching = false;
-						// The search bar puts back the rows from before the search.
-						queueMicrotask(renderInstalledRows);
 					},
 				);
 				return;
@@ -824,6 +825,22 @@ export default function PluginsInclude(updates) {
 			?.replaceWith(<Item {...plugin} updates={updates} />);
 	}
 
+	/** Replaces only the rows that changed, as the catalog can be long. */
+	function refreshStoreRows() {
+		for (const $row of $list.all.getAll(".list-item")) {
+			const { id, installed, pluginEnabled } = $row.dataset;
+			const plugin = plugins.all.find((p) => p.id === id);
+			if (!plugin) continue;
+			if (
+				installed !== String(!!plugin.installed) ||
+				pluginEnabled !== String(plugin.enabled !== false) ||
+				$row.get(".install-ring:not([hidden])")
+			) {
+				$row.replaceWith(<Item {...plugin} updates={updates} />);
+			}
+		}
+	}
+
 	function getLocalRes(id, name) {
 		return Url.join(PLUGIN_DIR, id, name);
 	}
@@ -865,9 +882,10 @@ export default function PluginsInclude(updates) {
 			installedPlugin.enabled = !enabled;
 		}
 
-		const allPlugin = plugins.all.find((p) => p.id === id);
-		if (allPlugin) {
-			allPlugin.enabled = !enabled;
+		const storePlugin = findStorePlugin(id);
+		if (storePlugin) {
+			storePlugin.enabled = !enabled;
+			updateStoreRow(storePlugin);
 		}
 
 		const ownedPlugin = plugins.owned.find((p) => p.id === id);
@@ -880,12 +898,6 @@ export default function PluginsInclude(updates) {
 		if ($installedItem && installedPlugin) {
 			const $newItem = <Item {...installedPlugin} updates={updates} />;
 			$installedItem.replaceWith($newItem);
-		}
-
-		const $allItem = $list.all.get(`[data-id="${id}"]`);
-		if ($allItem && allPlugin) {
-			const $newItem = <Item {...allPlugin} updates={updates} />;
-			$allItem.replaceWith($newItem);
 		}
 
 		const $ownedItem = $list.owned.get(`[data-id="${id}"]`);

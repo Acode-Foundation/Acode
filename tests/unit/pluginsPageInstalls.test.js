@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { createRequire } from "node:module";
 import tag from "html-tag-js";
+import Ref from "html-tag-js/ref";
 import { expect, it, vi } from "vitest";
 import { joinUrl } from "../helpers/loadPluginInstaller";
 import { loadSourceModule } from "../helpers/loadSourceModule";
@@ -52,6 +53,32 @@ it("leaves search results alone and lists the plugin when the search ends", asyn
 	await vi.waitFor(() => expect(installed()).toEqual(["a 1.0.0", "b 1.0.0"]));
 });
 
+it("lists a plugin that was installed during a search on the Owned tab", async () => {
+	const { open, addFiles, install, installed, page, search } = setup();
+	addFiles("a", "1.0.0");
+	await open();
+	await vi.waitFor(() => expect(installed()).toHaveLength(1));
+	page.querySelector("#owned_plugins").click();
+	page.onclick({ target: { dataset: { action: "search" } } });
+	install("b", "1.0.0");
+	await vi.waitFor(() => expect(installed()).toEqual(["a 1.0.0", "b 1.0.0"]));
+	search.hide();
+	expect(installed()).toEqual(["a 1.0.0", "b 1.0.0"]);
+});
+
+it("drops the progress of an install that ended during a search", async () => {
+	const { open, page, search, storeRow } = setup({
+		catalog: [{ id: "a", version: "1.0.0" }],
+	});
+	await open();
+	page.querySelector("#all_plugins").click();
+	await vi.waitFor(() => expect(storeRow("a")).toBeTruthy());
+	storeRow("a").append(tag("div", { className: "install-ring" }));
+	page.onclick({ target: { dataset: { action: "search" } } });
+	search.hide();
+	expect(storeRow("a").querySelector(".install-ring")).toBeNull();
+});
+
 it("marks a plugin found by a remote search as installed", async () => {
 	const { open, install, page, search, storeRow } = setup({
 		found: [{ id: "far", version: "1.0.0" }],
@@ -62,6 +89,54 @@ it("marks a plugin found by a remote search as installed", async () => {
 	expect(storeRow("far").dataset.installed).toBe("false");
 	install("far", "1.0.0");
 	expect(storeRow("far").dataset.installed).toBe("true");
+});
+
+it.each([
+	["is cleared", (search) => search.run("")],
+	["closes", (search) => search.hide()],
+])("shows what changed in the catalog when the search %s", async (_, restore) => {
+	const { open, addFiles, install, page, search, storeRow, openedPage } = setup(
+		{
+			catalog: ["new", "old", "same"].map((id) => ({ id, version: "1.0.0" })),
+			found: [{ id: "new", version: "1.0.0" }],
+		},
+	);
+	addFiles("old", "1.0.0");
+	await open();
+	await vi.waitFor(() => expect(storeRow("old")).toBeTruthy());
+	page.querySelector("#all_plugins").click();
+	await vi.waitFor(() => expect(storeRow("same")).toBeTruthy());
+	const $same = storeRow("same");
+	page.onclick({ target: { dataset: { action: "open", id: "old" } } });
+	const [, , onUninstall] = openedPage.mock.calls[0];
+
+	page.onclick({ target: { dataset: { action: "search" } } });
+	await search.run("new");
+	install("new", "1.0.0");
+	onUninstall("old");
+	await restore(search);
+	expect(storeRow("new").dataset.installed).toBe("true");
+	expect(storeRow("old").dataset.installed).toBe("false");
+	expect(storeRow("same")).toBe($same);
+});
+
+it("turns a plugin found by a remote search off and on again", async () => {
+	const { open, install, page, search, storeRow } = setup({
+		found: [{ id: "far", version: "1.0.0" }],
+	});
+	await open();
+	page.querySelector("#all_plugins").click();
+	page.onclick({ target: { dataset: { action: "search" } } });
+	await search.run("far");
+	install("far", "1.0.0");
+	storeRow("far").click();
+	await vi.waitFor(() =>
+		expect(storeRow("far").dataset.pluginEnabled).toBe("false"),
+	);
+	storeRow("far").click();
+	await vi.waitFor(() =>
+		expect(storeRow("far").dataset.pluginEnabled).toBe("true"),
+	);
 });
 
 it("still lists installs after a remote search that failed", async () => {
@@ -106,7 +181,15 @@ function setup({ catalog = [], found = [] } = {}) {
 	const files = new Map([["file:///plugins", null]]);
 	const installedListeners = new Set();
 	const lists = [];
-	const search = {};
+	const search = {
+		async run(query) {
+			const $input = document.querySelector("#search-bar input");
+			$input.value = query;
+			$input.oninput();
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		},
+		hide: () => document.querySelector("#search-bar .clearclose").click(),
+	};
 	const page = Object.assign(document.createElement("div"), {
 		settitle: vi.fn(),
 		header: document.createElement("header"),
@@ -115,6 +198,25 @@ function setup({ catalog = [], found = [] } = {}) {
 		set: (body) => page.replaceChildren(body),
 	});
 	document.body.replaceChildren();
+	const { default: searchBar } = loadSourceModule(
+		"src/components/searchbar/index.js",
+		{
+			"./style.scss": {},
+			"components/checkbox": { updateSwitchHandle() {} },
+			"html-tag-js/ref": Ref,
+			"lib/actionStack": { push() {}, remove() {} },
+		},
+		{
+			tag,
+			app: document.body,
+			document,
+			window: { log() {} },
+			strings: {},
+			Event,
+			clearTimeout,
+			setTimeout: (callback) => setTimeout(callback, 0),
+		},
+	);
 
 	const { default: PluginsPage } = loadSourceModule(
 		"src/pages/plugins/plugins.js",
@@ -129,7 +231,14 @@ function setup({ catalog = [], found = [] } = {}) {
 				},
 			},
 			"components/page": () => page,
-			"components/searchbar": searchBar,
+			"components/searchbar": ($list, setHide, onhide, searchFunction) =>
+				searchBar(
+					$list,
+					setHide,
+					onhide,
+					// The modules run in separate contexts, each with its own Promise.
+					searchFunction && (async (query) => searchFunction(query)),
+				),
 			"components/tabView": (props, children) =>
 				tag("div", { ...props, children }),
 			"components/tutorial": () => {},
@@ -145,7 +254,7 @@ function setup({ catalog = [], found = [] } = {}) {
 					return () => installedListeners.delete(listener);
 				},
 			},
-			"lib/settings": { value: {} },
+			"lib/settings": { value: {}, update() {} },
 			"pages/fileBrowser": async () => ({}),
 			"pages/plugin": openedPage,
 			"utils/helpers": {
@@ -157,19 +266,24 @@ function setup({ catalog = [], found = [] } = {}) {
 				join: joinUrl,
 				basename: (url) => url.split("/").pop(),
 			},
-			"./item": ({ id, version, installed }) =>
+			"./item": ({ id, version, installed, enabled, onToggleEnabled }) =>
 				tag("div", {
+					className: "list-item",
 					textContent: `${id} ${version}`,
-					dataset: { id, installed: String(!!installed) },
+					dataset: {
+						id,
+						installed: String(!!installed),
+						pluginEnabled: String(enabled !== false),
+					},
+					onclick: () => onToggleEnabled?.(id, enabled),
 				}),
 		},
 		{
 			tag,
 			app: document.body,
 			document,
-			window: { log() {} },
+			window: { log() {}, toast() {}, acode: { unmountPlugin() {} } },
 			navigator: { onLine: true },
-			queueMicrotask,
 			fetch: async (url) => ({
 				ok: true,
 				json: async () => {
@@ -221,18 +335,5 @@ function setup({ catalog = [], found = [] } = {}) {
 					.filter((path) => /^file:\/\/\/plugins\/[^/]+$/.test(path))
 					.map((path) => ({ url: path })),
 		};
-	}
-
-	/** Like the real one, it puts back the rows it found when it closes. */
-	function searchBar($list, setHide, onhide, searchFunction) {
-		const rows = [...$list.children];
-		search.run = async (query) => {
-			$list.replaceChildren(...(await searchFunction(query)));
-		};
-		search.hide = () => {
-			onhide?.();
-			$list.replaceChildren(...rows);
-		};
-		setHide(search.hide);
 	}
 }

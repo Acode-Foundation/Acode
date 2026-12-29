@@ -32,6 +32,7 @@ export default function setup(fetch, localeStrings = strings, isIOS = false) {
 		URL,
 		setTimeout,
 		clearTimeout,
+		Event,
 	};
 	const { default: searchBar } = loadSourceModule(
 		"src/components/searchbar/index.js",

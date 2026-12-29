@@ -176,6 +176,7 @@ export default async function PluginInclude(
 			}
 		})();
 
+		if (cancelled) return;
 		cleanups.push(onPluginInstalled(showInstalled));
 		// An install may have started or ended while the store was asked.
 		const pluginInstall = activeInstall ?? getInstallUsing(id);

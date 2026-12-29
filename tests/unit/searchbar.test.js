@@ -59,7 +59,7 @@ function setup(onhide) {
 			"html-tag-js/ref": Ref,
 			"lib/actionStack": { push: vi.fn(), remove },
 		},
-		{ tag, strings, app: document.body, setTimeout, clearTimeout },
+		{ tag, strings, app: document.body, Event, setTimeout, clearTimeout },
 	);
 	let hide;
 	searchBar(
