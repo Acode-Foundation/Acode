@@ -20,7 +20,9 @@ extension SFTPService {
             do {
                 let connection = try SSHConnection(cancellation: attempt.cancellation)
                 try connection.connect(profile, timeout: timeout) { [self] key, algorithm in
-                    try self.profiles.verify(endpoint: profile.endpoint, key: key, algorithm: algorithm) { [self] fingerprint in
+                    try self.profiles.verify(endpoint: profile.endpoint, key: key, algorithm: algorithm, confirmChange: { [self] saved, received in
+                        try SSHPrompts.confirm(title: "SSH host key changed", message: "The identity of \(profile.endpoint) has changed. This is normal after a server reinstall, but it can also mean someone is intercepting the connection.\n\nSaved: \(saved)\nReceived: \(received)\n\nReplace the saved key only if the received fingerprint matches your server.", button: "Replace key and connect", destructive: true, presenter: { [weak self] in self?.viewController }, cancellation: attempt.cancellation)
+                    }) { [self] fingerprint in
                         try SSHPrompts.confirm(title: "Unknown SSH host", message: "This is the first connection to \(profile.endpoint).\n\nKey type: \(algorithm)\nFingerprint: \(fingerprint)\n\nVerify this fingerprint before trusting the host.", button: "Trust and connect", presenter: { [weak self] in self?.viewController }, cancellation: attempt.cancellation)
                     }
                 }
@@ -53,7 +55,6 @@ extension SFTPService {
                     }
                 }
             } catch {
-                if let failure = error as? SSHFailure { SSHPrompts.changed(failure, presenter: { [weak self] in self?.viewController }) }
                 self.control.async { self.attempts.removeValue(forKey: requestID) }
                 attempt.finish { SSHFailure.report(error, to: callback) }
             }

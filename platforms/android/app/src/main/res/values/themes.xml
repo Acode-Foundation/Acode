@@ -6,6 +6,11 @@
         <item name="colorControlActivated">@color/teardrop</item>
         <item name="android:colorControlActivated">@color/teardrop</item>
         <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+        <item name="android:alertDialogTheme">@style/ThemeOverlay.App.Dialog</item>
+    </style>
+    <!-- The app's white accent would hide the buttons of light dialogs. -->
+    <style name="ThemeOverlay.App.Dialog" parent="android:ThemeOverlay.Material.Dialog.Alert">
+        <item name="android:colorAccent">?android:attr/textColorPrimary</item>
     </style>
     <style name="Theme.App.SplashScreen" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/ic_splash_background</item>

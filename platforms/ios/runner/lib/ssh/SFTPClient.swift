@@ -6,15 +6,13 @@ final class SFTPClient {
     let handle: OpaquePointer
     let profileID: String
     private(set) var directory = ""
+    var canRunCommands = true
 
     init(connection: SSHConnection, profileID: String) throws {
         self.connection = connection; self.profileID = profileID
         connection.begin()
         handle = try connection.pointer { libssh2_sftp_init(connection.session) }
-        var buffer = [CChar](repeating: 0, count: 32768)
-        let count = try connection.integer { Int(libssh2_sftp_symlink_ex(handle, ".", 1, &buffer, UInt32(buffer.count), LIBSSH2_SFTP_REALPATH)) }
-        guard count > 0 else { throw connection.failure() }
-        directory = String(decoding: buffer.prefix(count).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        directory = try realPath(".")
     }
 
     deinit { connection.cleanup { libssh2_sftp_shutdown(handle) } }
@@ -23,6 +21,14 @@ final class SFTPClient {
         guard !value.contains("\0") else { throw SecretFailure("Invalid remote path") }
         if value.hasPrefix("/") { return value }
         return directory + (directory.hasSuffix("/") ? "" : "/") + value
+    }
+
+    func realPath(_ path: String) throws -> String {
+        connection.begin()
+        var buffer = [CChar](repeating: 0, count: 32768)
+        let count = try connection.integer { Int(libssh2_sftp_symlink_ex(handle, path, UInt32(path.utf8.count), &buffer, UInt32(buffer.count), LIBSSH2_SFTP_REALPATH)) }
+        guard count > 0 else { throw failure() }
+        return String(decoding: buffer.prefix(count).map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
     func attributes(_ path: String, follow: Bool = false) throws -> LIBSSH2_SFTP_ATTRIBUTES {
@@ -53,7 +59,7 @@ final class SFTPClient {
 
     func stat(_ path: String) throws -> [String: Any] {
         do { return try info(path, attributes: attributes(path)) }
-        catch let error as SFTPFailure where error.code == LIBSSH2_FX_NO_SUCH_FILE || error.code == LIBSSH2_FX_NO_SUCH_PATH {
+        catch let error as SFTPFailure where error.isMissing {
             return ["exists": false, "url": path]
         }
     }
@@ -72,7 +78,7 @@ final class SFTPClient {
                 result["linkTarget"] = String(decoding: buffer.prefix(count).map { UInt8(bitPattern: $0) }, as: UTF8.self)
             }
             do { targetAttributes = try self.attributes(path, follow: true) }
-            catch let error as SFTPFailure where error.code == LIBSSH2_FX_NO_SUCH_FILE || error.code == LIBSSH2_FX_NO_SUCH_PATH {
+            catch let error as SFTPFailure where error.isMissing {
                 result["isFile"] = false; result["isDirectory"] = false; return result
             }
         }
@@ -94,7 +100,7 @@ final class SFTPClient {
     func remove(_ path: String, force: Bool, recursive: Bool) throws {
         let attributes: LIBSSH2_SFTP_ATTRIBUTES
         do { attributes = try self.attributes(path) }
-        catch let error as SFTPFailure where force && (error.code == LIBSSH2_FX_NO_SUCH_FILE || error.code == LIBSSH2_FX_NO_SUCH_PATH) { return }
+        catch let error as SFTPFailure where force && error.isMissing { return }
         if attributes.permissions & 0o170000 == 0o040000 {
             if recursive {
                 for entry in try list(path) { try remove(entry["url"] as! String, force: force, recursive: true) }
@@ -107,9 +113,10 @@ final class SFTPClient {
         }
     }
 
-    func open(_ path: String, flags: Int32) throws -> OpaquePointer {
+    func open(_ path: String, flags: Int32, mode: Int = 0o644) throws -> OpaquePointer {
         connection.begin()
-        return try connection.pointer { libssh2_sftp_open_ex(handle, path, UInt32(path.utf8.count), UInt(flags), 0o644, LIBSSH2_SFTP_OPENFILE) }
+        do { return try connection.pointer { libssh2_sftp_open_ex(handle, path, UInt32(path.utf8.count), UInt(flags), mode, LIBSSH2_SFTP_OPENFILE) } }
+        catch is SecretFailure { throw failure() }
     }
 
     @discardableResult
@@ -117,8 +124,11 @@ final class SFTPClient {
         connection.cleanup { libssh2_sftp_close_handle(file) }
     }
 
-    func withFile(_ path: String, flags: Int32, operation: (OpaquePointer) throws -> Void) throws {
-        let file = try open(path, flags: flags)
+    func withFile(_ path: String, flags: Int32, mode: Int = 0o644, operation: (OpaquePointer) throws -> Void) throws {
+        try use(open(path, flags: flags, mode: mode), operation: operation)
+    }
+
+    func use(_ file: OpaquePointer, operation: (OpaquePointer) throws -> Void) throws {
         do { try operation(file) }
         catch { close(file); throw error }
         guard close(file) == 0 else { throw failure() }
@@ -148,5 +158,6 @@ final class SFTPClient {
 
 struct SFTPFailure: LocalizedError {
     let code: UInt
+    var isMissing: Bool { code == LIBSSH2_FX_NO_SUCH_FILE || code == LIBSSH2_FX_NO_SUCH_PATH }
     var errorDescription: String? { [2: "Remote file was not found", 3: "Permission denied", 4: "Remote file operation failed", 11: "File already exists" ][Int(code)] ?? "SFTP error \(code)" }
 }

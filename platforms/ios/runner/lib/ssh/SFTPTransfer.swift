@@ -22,24 +22,13 @@ extension SFTPClient {
         }
     }
 
-    func upload(_ local: String, to remote: String) throws {
-        let url = try AppFiles.shared.resolve(local)
-        try AppFiles.shared.coordinate(url) { url in
-            let input = try FileHandle(forReadingFrom: url)
-            defer { try? input.close() }
-            try withFile(remote, flags: LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_TRUNC) { file in
-                while let data = try input.read(upToCount: 32768), !data.isEmpty { try write(data, to: file) }
-            }
-        }
-    }
-
     func create(_ remote: String, contents: String) throws {
         try withFile(remote, flags: LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL) { file in
             try write(Data(contents.utf8), to: file)
         }
     }
 
-    private func write(_ data: Data, to file: OpaquePointer) throws {
+    func write(_ data: Data, to file: OpaquePointer) throws {
         try data.withUnsafeBytes { bytes in
             guard let buffer = bytes.bindMemory(to: CChar.self).baseAddress else { return }
             var offset = 0

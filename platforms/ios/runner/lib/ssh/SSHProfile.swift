@@ -22,6 +22,7 @@ final class SSHProfileStore {
     private let hosts: SecretStore
     private let lock = NSRecursiveLock()
     private let hostLock = NSLock()
+    private let prefix = "profile-"
 
     init(namespace: String = "ssh") {
         profiles = SecretStore(namespace: namespace + ".profiles")
@@ -29,8 +30,8 @@ final class SSHProfileStore {
     }
 
     func profile(_ id: String) throws -> SSHProfile {
-        guard id.hasPrefix("profile-") else { throw SecretFailure("Invalid SFTP profile ID") }
-        let value = try profiles.get(id)
+        guard id.hasPrefix(prefix) else { throw SecretFailure("Invalid SFTP profile ID") }
+        let value = try profiles.get(storageKey(id))
         guard !value.isEmpty else { throw SecretFailure("SFTP profile was not found") }
         return try JSONDecoder().decode(SSHProfile.self, from: Data(value.utf8))
     }
@@ -38,7 +39,7 @@ final class SSHProfileStore {
     func save(_ args: [Any], legacy: Bool) throws -> (String, SSHProfile) {
         lock.lock(); defer { lock.unlock() }
         let requested = (args[safe: 0] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let id = ["", "null", "undefined"].contains(requested.lowercased()) ? "profile-" + UUID().uuidString : requested
+        let id = ["", "null", "undefined"].contains(requested.lowercased()) ? prefix + UUID().uuidString.lowercased() : requested
         if legacy && id == requested { throw SecretFailure("Legacy profile import cannot replace a saved profile") }
         let existing = id == requested ? try profile(id) : nil
         let host = (args[safe: 1] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -56,34 +57,47 @@ final class SSHProfileStore {
                 value.privateKey = try AppFiles.shared.coordinate(url) { try Data(contentsOf: $0) }
                 value.passphrase = args[safe: 7] as? String ?? ""
             } else if let existing, existing.authType == "key" {
-                value.privateKey = existing.privateKey; value.passphrase = existing.passphrase
+                value.privateKey = existing.privateKey
+                let passphrase = args[safe: 7] as? String ?? ""
+                value.passphrase = passphrase.isEmpty ? existing.passphrase : passphrase
             } else { throw SecretFailure("Select a private key file") }
         } else {
             value.password = args[safe: 5] as? String ?? ""
             if value.password.isEmpty, let existing, existing.authType == "password" { value.password = existing.password }
         }
         let encoded = try JSONEncoder().encode(value)
-        try profiles.set(id, value: String(decoding: encoded, as: UTF8.self))
+        try profiles.set(storageKey(id), value: String(decoding: encoded, as: UTF8.self))
         return (id, value)
     }
 
-    func remove(_ id: String) throws { try profiles.remove(id) }
+    func remove(_ id: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        let endpoint = try? profile(id).endpoint
+        try profiles.remove(storageKey(id))
+        // A profile that can't be read may still use the host key.
+        guard let endpoint, try !profiles.keys().contains(where: { (try? profile($0).endpoint) ?? endpoint == endpoint }) else { return }
+        try hosts.remove(endpoint)
+    }
 
-    func verify(endpoint: String, key: Data, algorithm: String, confirm: (String) throws -> Bool) throws {
+    func verify(endpoint: String, key: Data, algorithm: String, confirmChange: (_ saved: String, _ received: String) throws -> Bool = { _, _ in false }, confirm: (String) throws -> Bool) throws {
         hostLock.lock(); defer { hostLock.unlock() }
         let fingerprint = "SHA256:" + Data(SHA256.hash(data: key)).base64EncodedString().replacingOccurrences(of: "=", with: "")
         let trusted = try hosts.get(endpoint)
         if !trusted.isEmpty {
             let saved = try JSONDecoder().decode(SSHHost.self, from: Data(trusted.utf8))
-            guard saved.key == key else {
-                throw SSHFailure(["code": "HOST_KEY_CHANGED", "host": endpoint, "fingerprint": fingerprint, "expectedFingerprint": saved.fingerprint])
+            if saved.key == key { return }
+            guard try confirmChange(saved.fingerprint, fingerprint) else {
+                throw SSHFailure(["code": "HOST_KEY_CHANGED", "host": endpoint, "fingerprint": fingerprint, "expectedFingerprint": saved.fingerprint, "nonRetryable": true])
             }
         } else {
-            guard try confirm(fingerprint) else { throw SSHFailure(["code": "HOST_KEY_REJECTED", "host": endpoint, "fingerprint": fingerprint]) }
-            let host = SSHHost(key: key, algorithm: algorithm, fingerprint: fingerprint)
-            try hosts.set(endpoint, value: String(decoding: JSONEncoder().encode(host), as: UTF8.self))
+            guard try confirm(fingerprint) else { throw SSHFailure(["code": "HOST_KEY_REJECTED", "host": endpoint, "fingerprint": fingerprint, "nonRetryable": true]) }
         }
+        let host = SSHHost(key: key, algorithm: algorithm, fingerprint: fingerprint)
+        try hosts.set(endpoint, value: String(decoding: JSONEncoder().encode(host), as: UTF8.self))
     }
+
+    /// URLs lowercase the ID, but older profiles were saved with an uppercase UUID.
+    private func storageKey(_ id: String) -> String { prefix + id.dropFirst(prefix.count).uppercased() }
 }
 
 private struct SSHHost: Codable {

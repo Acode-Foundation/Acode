@@ -30,6 +30,43 @@ export default {
 	},
 
 	/**
+	 * Returns the name of the file or folder a url points to. Unlike `basename`,
+	 * it undoes the escaping of SFTP urls.
+	 * @param {string} url
+	 * @returns {string}
+	 */
+	entryName(url) {
+		return this.unescapeName(url, this.basename(url));
+	},
+
+	/**
+	 * Adds the name of a file or folder to a url. SFTP urls are decoded when they
+	 * are opened, so a literal % in the name must be escaped.
+	 * @param {string} url
+	 * @param {string} name
+	 * @returns {string}
+	 */
+	joinName(url, name) {
+		if (this.getProtocol(url) === "sftp:") name = name.replaceAll("%", "%25");
+		return this.join(url, name);
+	},
+
+	/**
+	 * Decodes a part of an SFTP url, other urls are not escaped.
+	 * @param {string} url
+	 * @param {string} part
+	 * @returns {string}
+	 */
+	unescapeName(url, part) {
+		if (this.getProtocol(url) !== "sftp:") return part;
+		try {
+			return decodeURIComponent(part);
+		} catch {
+			return part;
+		}
+	},
+
+	/**
 	 * Checks if given urls are same or not
 	 * @param  {...String} urls
 	 * @returns {Boolean}

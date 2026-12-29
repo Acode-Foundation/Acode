@@ -66,6 +66,12 @@ describe("isExcludedFileOperationPath", () => {
 		).toBe(false);
 	});
 
+	it("matches SFTP names that are escaped in their url", () => {
+		for (const url of ["sftp://profile-1/app/100%25", "file:///app/100%"]) {
+			expect(isExcludedFileOperationPath(url, ["100%"])).toBe(true);
+		}
+	});
+
 	it("ignores empty and invalid patterns", () => {
 		expect(
 			isExcludedFileOperationPath("/project/src/index.js", ["", "[invalid"]),

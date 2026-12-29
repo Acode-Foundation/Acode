@@ -25,7 +25,7 @@ export default async function copyEntry(
 
 	const sourceFs = fsOperation(sourceUrl);
 	const stat = sourceStat || (await sourceFs.stat());
-	const entryName = name || stat.name || Url.basename(sourceUrl);
+	const entryName = name || stat.name || Url.entryName(sourceUrl);
 
 	if (
 		typeof onBeforeCopy === "function" &&
@@ -46,7 +46,7 @@ export default async function copyEntry(
 
 	for (const entry of entries) {
 		const child = await copyEntry(entry.url, url, {
-			name: entry.name || Url.basename(entry.url),
+			name: entry.name || Url.entryName(entry.url),
 			stat: entry,
 			excludePatterns,
 		});
