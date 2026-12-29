@@ -16,6 +16,7 @@ const appThemes = new Map();
 let themeApplied = false;
 let firstTime = true;
 let systemBarRetry;
+let systemBarsDimmed = false;
 
 const darkModeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 let systemThemeWatcherActive = false;
@@ -165,19 +166,54 @@ function render(theme) {
 	document.documentElement.style.backgroundColor = theme.primaryColor;
 	renderStyles(theme);
 
-	const primaryColor = color(theme.primaryColor).hex.toString();
-	const scheme = theme.toJSON("hex");
-	// Set status bar and navigation bar color
 	clearTimeout(systemBarRetry);
-	system.setUiTheme(primaryColor, scheme);
+	updateSystemBars(theme);
 
 	if (firstTime) {
 		// Retry at startup only if no newer theme has replaced this one.
-		systemBarRetry = setTimeout(() => {
-			system.setUiTheme(primaryColor, scheme);
-		}, 1000);
+		systemBarRetry = setTimeout(() => updateSystemBars(theme), 1000);
 		firstTime = false;
 	}
+}
+
+/**
+ * Match the status bar and navigation bar to a dialog's mask over the page.
+ * @param {boolean} dimmed
+ */
+export function dimSystemBars(dimmed) {
+	systemBarsDimmed = dimmed;
+	// The splash covers dialogs, so the bars dim once it is gone.
+	if (dimmed && isSplashVisible()) return;
+	updateSystemBars(resolve(settings.value.appTheme));
+}
+
+/** Dim the bars for a dialog that opened behind the splash. */
+export function dimSystemBarsAfterSplash() {
+	if (systemBarsDimmed) dimSystemBars(true);
+}
+
+/** @param {ThemeBuilder} theme */
+function updateSystemBars(theme) {
+	const barColor =
+		systemBarsDimmed && !isSplashVisible()
+			? getDimmedPrimaryColor(theme)
+			: theme.primaryColor;
+	system.setUiTheme(color(barColor).hex.toString(), theme.toJSON("hex"));
+}
+
+function isSplashVisible() {
+	return document.body.classList.contains("loading");
+}
+
+/** @param {ThemeBuilder} theme */
+function getDimmedPrimaryColor(theme) {
+	if (
+		!theme.darkenedPrimaryColor ||
+		theme.darkenedPrimaryColor === theme.primaryColor
+	) {
+		theme.darkenPrimaryColor();
+	}
+	return theme.darkenedPrimaryColor;
 }
 
 /** @param {ThemeBuilder} theme */
@@ -259,6 +295,8 @@ export default {
 	add,
 	apply,
 	refresh,
+	dimSystemBars,
+	dimSystemBarsAfterSplash,
 	update,
 	updateSystemThemeWatcher,
 };

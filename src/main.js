@@ -471,6 +471,7 @@ async function onAppRendered(proPurchaseCheck) {
 	reviewPrompt.recordLaunch();
 	document.body.removeAttribute("data-small-msg");
 	app.classList.remove("loading", "splash");
+	themes.dimSystemBarsAfterSplash();
 	if (typeof iap !== "undefined") {
 		void proPurchaseCheck
 			.then(() => import("pages/sponsor/recovery"))

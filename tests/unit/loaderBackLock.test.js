@@ -12,17 +12,7 @@ it("blocks going back only while the loading dialog is on screen", () => {
 		freeze: () => (isFrozen = true),
 		unfreeze: () => (isFrozen = false),
 	};
-	const { default: loader } = loadSourceModule(
-		"src/dialogs/loader.js",
-		{
-			"components/tailSpin.js": () => "",
-			dompurify: { sanitize: (text) => text },
-			"html-tag-js/ref": () => ({}),
-			"lib/actionStack": actionStack,
-			"lib/restoreTheme": vi.fn(),
-		},
-		{ app: document.body, document, setTimeout, tag },
-	);
+	const loader = openLoader({ "lib/actionStack": actionStack });
 
 	loader.show();
 	expect(isFrozen).toBe(false);
@@ -36,3 +26,48 @@ it("blocks going back only while the loading dialog is on screen", () => {
 	vi.runAllTimers();
 	expect(isFrozen).toBe(false);
 });
+
+it("dims the system bars only while the loading dialog is on screen", () => {
+	vi.useFakeTimers();
+	let dimCount = 0;
+	const loader = openLoader({
+		"lib/restoreTheme": (darken) => (dimCount += darken ? 1 : -1),
+	});
+
+	const dialog = loader.create("Restoring");
+	expect(dimCount).toBe(1);
+	dialog.hide();
+	expect(dimCount).toBe(0);
+	dialog.hide();
+	expect(dimCount).toBe(0);
+	dialog.show();
+	expect(dimCount).toBe(1);
+	dialog.hide();
+	dialog.destroy();
+	expect(dimCount).toBe(0);
+	vi.runAllTimers();
+
+	loader.create("Validating").hide();
+	const next = loader.create("Restoring");
+	expect(dimCount).toBe(1);
+	loader.create("Replacing");
+	expect(dimCount).toBe(1);
+	next.destroy();
+	vi.runAllTimers();
+	expect(dimCount).toBe(0);
+});
+
+function openLoader(modules) {
+	return loadSourceModule(
+		"src/dialogs/loader.js",
+		{
+			"components/tailSpin.js": () => "",
+			dompurify: { sanitize: (text) => text },
+			"html-tag-js/ref": () => ({}),
+			"lib/actionStack": { freeze: vi.fn(), unfreeze: vi.fn() },
+			"lib/restoreTheme": vi.fn(),
+			...modules,
+		},
+		{ app: document.body, document, setTimeout, tag },
+	).default;
+}

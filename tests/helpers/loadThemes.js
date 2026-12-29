@@ -89,6 +89,7 @@ export default function loadThemes({
 		localStorage: globals.localStorage,
 		lockPaidTheme,
 		restoreTheme,
+		setTimeout: globals.setTimeout,
 		settings,
 		setUiTheme,
 		updateActiveTerminals,
