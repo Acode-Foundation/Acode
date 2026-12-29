@@ -14,19 +14,24 @@ internal object RemoteListing {
     private const val TIMEOUT_MS = 8000L
     private val listing = Regex("""^-[\w-]{9}([+.@]?) +(\d+) """, RegexOption.MULTILINE)
 
+    // These versions of ls do not show access control lists.
+    private val limitedLs = Regex(""" -> \S*(busybox|toybox)$""", RegexOption.MULTILINE)
+
     // SFTP-only accounts can't run commands, so don't ask them on every save.
     private var unsupported = WeakReference<SshClient>(null)
 
-    /** Whether the file has an access control list or other hard links. */
-    fun hasRulesOrLinks(ssh: SshClient, path: String): Boolean {
+    /** Whether the server shows that the file has no access control list or other hard links. */
+    fun canReplace(ssh: SshClient, path: String): Boolean {
         if (unsupported.get() === ssh) return false
-        val match = listing.find(ssh.run("ls -ldn -- ${quote(path)}"))
-        if (match == null) {
+        val output = ssh.run("ls -ldn -- ${quote(path)} && ls -ldn /bin/ls")
+        val match = listing.find(output)
+        if (match == null || limitedLs.containsMatchIn(output)) {
             unsupported = WeakReference(ssh)
             return false
         }
         val (marker, links) = match.destructured
-        return marker == "+" || links != "1"
+        // macOS shows @ for extended attributes, even if there is also an access control list.
+        return marker != "+" && marker != "@" && links == "1"
     }
 
     private fun SshClient.run(command: String): String {

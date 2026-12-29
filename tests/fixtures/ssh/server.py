@@ -188,8 +188,11 @@ class Server(paramiko.ServerInterface):
     def execute(self, channel, command):
         try:
             if command.startswith(b"ls -ldn "):
-                marker = "+" if b"/upload-restricted'" in command else ""
-                channel.sendall(f"-rw-r--r--{marker} 1 1000 1000 8 Jan  1 00:00 file\n".encode())
+                marker = "+" if b"/upload-restricted'" in command else "@" if b"/upload-tagged'" in command else ""
+                link = " -> /bin/busybox" if b"/upload-busybox'" in command else ""
+                if b"/upload-unlisted'" in command:
+                    return
+                channel.sendall(f"-rw-r--r--{marker} 1 1000 1000 8 Jan  1 00:00 file\nlrwxrwxrwx 1 0 0 12 Jan  1 00:00 /bin/ls{link}\n".encode())
                 channel.send_exit_status(0)
                 return
             if command == b"quiet":
@@ -263,7 +266,7 @@ if __name__ == "__main__":
             (Files.root / name).chmod(mode)
             (Files.root / link).symlink_to(name)
         (Files.root / "upload-dropped-link").symlink_to("broken-sftp-upload/file.bin")
-        for name in ["upload-restricted", "upload-locked/file"]:
+        for name in ["upload-restricted", "upload-tagged", "upload-busybox", "upload-unlisted", "upload-locked/file"]:
             (Files.root / name).parent.mkdir(exist_ok=True)
             (Files.root / name).write_text("original")
             os.link(Files.root / name, Files.root / (Path(name).name + "-twin"))

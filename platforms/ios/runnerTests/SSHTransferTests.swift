@@ -86,21 +86,22 @@ final class SSHTransferTests: BridgeTestCase {
     }
 
     /// Their hard-linked twins only change when the original file is written in place.
-    func testUploadsWriteInPlaceWhenReplacingWouldLoseAccessRules() async throws {
+    func testUploadsWriteInPlaceWhenReplacingCouldLoseAccessRules() async throws {
         let fixture = try await SSHTestFixture.configuration()
         let port = fixture["port"] as! Int
         let local = AppFiles.shared.cache.appendingPathComponent("in-place-sftp-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: local) }
         try await Task.detached {
-            let connection = try SSHConnection(cancellation: SSHCancellation())
             let profile = SSHProfile(hostname: "127.0.0.1", port: port, username: "fixture", authType: "password", password: "fixture-password")
-            try connection.connect(profile, timeout: 10) { _, _ in }
-            let client = try SFTPClient(connection: connection, profileID: "profile-test")
-            for (path, twin) in [("/upload-restricted", "/upload-restricted-twin"), ("/upload-locked/file", "/file-twin")] {
+            for (path, twin) in [("/upload-restricted", "/upload-restricted-twin"), ("/upload-tagged", "/upload-tagged-twin"), ("/upload-busybox", "/upload-busybox-twin"), ("/upload-unlisted", "/upload-unlisted-twin"), ("/upload-locked/file", "/file-twin")] {
+                let connection = try SSHConnection(cancellation: SSHCancellation())
+                try connection.connect(profile, timeout: 10) { _, _ in }
+                let client = try SFTPClient(connection: connection, profileID: "profile-test")
                 try Data(path.utf8).write(to: local)
                 try client.upload(local.absoluteString, to: path)
                 try client.download(twin, to: local.absoluteString)
                 XCTAssertEqual(try String(contentsOf: local, encoding: .utf8), path)
+                XCTAssertFalse(try client.list("/").contains { ($0["name"] as! String).hasPrefix(".acode-") })
             }
         }.value
     }

@@ -18,8 +18,8 @@ import java.util.UUID
 
 /**
  * Uploads next to the remote file and renames over it, so a dropped connection
- * cannot damage the original. Writes in place when a rename would change who
- * can access the file, or when the server or folder does not allow it.
+ * cannot damage the original. When a rename could change who can access the
+ * file, writes in place and keeps the upload next to it until that is done.
  */
 internal object SftpUpload {
     // Fixed for this process, so the next save replaces what a dropped one left.
@@ -44,34 +44,38 @@ internal object SftpUpload {
             if (!original.isFile) return sftp.put(local, target)
             // Renaming only needs folder access, so check that the file is writable.
             sftp.subsystemChannel.openFile(target, SftpChannel.OPEN_WRITE).close()
-            if (RemoteListing.hasRulesOrLinks(ssh, target)) return sftp.put(local, target)
         }
 
-        File(local).inputStream().use { sftp.replaceSafely(target, original, it, local) }
+        val canReplace = original == null || RemoteListing.canReplace(ssh, target)
+        File(local).inputStream().use {
+            sftp.putSafely(target, original, canReplace, it, local)
+        }
     }
 
-    private fun SftpClient.replaceSafely(
+    private fun SftpClient.putSafely(
         target: String,
         original: SftpFileAttributes?,
+        canReplace: Boolean,
         content: InputStream,
         local: String
     ) {
         val temporary = target.substringBeforeLast('/') + "/" + temporaryName
         val handle = createTemporary(temporary, isPrivate = original != null)
             ?: return put(local, target)
-        try {
+        val isReplaced = try {
             // Others may be able to swap the file at this path, so only use the handle.
             val isReady = handle.use {
                 it.write(content, local)
-                it.copyAttributes(original, subsystemChannel)
+                canReplace && it.copyAttributes(original, subsystemChannel)
             }
-            if (!isReady || !replace(target, temporary)) {
-                put(local, target)
-                rm(temporary)
-            }
+            isReady && replace(target, temporary)
         } catch (error: SftpStatusException) {
             removeIfPossible(temporary)
             throw error
+        }
+        if (!isReplaced) {
+            put(local, target)
+            rm(temporary)
         }
     }
 
