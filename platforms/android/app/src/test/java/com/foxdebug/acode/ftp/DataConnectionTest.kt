@@ -1,6 +1,8 @@
 package com.foxdebug.acode.ftp
 
+import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -33,6 +35,21 @@ class DataConnectionTest {
             val client = connect(server)
 
             assertEquals(1, client.listFiles("/").size)
+            client.disconnect()
+        }
+    }
+
+    @Test
+    fun closesTls13UploadsWithoutResettingThem() {
+        val tls = certificates.server("localhost")
+        val content = ByteArray(100_000) { it.toByte() }
+        FtpTestServer(tls, tls, arrayOf("TLSv1.3")).use { server ->
+            val client = connect(server)
+            client.setFileType(FTP.BINARY_FILE_TYPE)
+
+            assertTrue(client.storeFile("/a.bin", content.inputStream()))
+            assertEquals(226, client.replyCode)
+            assertArrayEquals(content, server.uploaded)
             client.disconnect()
         }
     }

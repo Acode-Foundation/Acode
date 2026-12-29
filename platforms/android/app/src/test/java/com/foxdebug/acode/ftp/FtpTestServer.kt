@@ -11,7 +11,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
 
-/** Minimal FTP server that lists one file and records the commands it gets. */
+/** Minimal FTP server that records the commands and the last file it gets. */
 internal class FtpTestServer(
     private val controlTls: SSLContext? = null,
     private val dataTls: SSLContext? = null,
@@ -22,6 +22,10 @@ internal class FtpTestServer(
 
     @Volatile
     var listReply = "226 Done"
+
+    @Volatile
+    var uploaded: ByteArray? = null
+        private set
 
     private val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = server.localPort
@@ -91,6 +95,10 @@ internal class FtpTestServer(
                         resetTransfer()
                         reply("426 Transfer aborted")
                     }
+                    "STOR" -> {
+                        reply("150 Receiving")
+                        reply(if (receiveUpload()) "226 Done" else "426 Connection reset")
+                    }
                     "DELE" -> reply("550 Not found")
                     "SYST" -> reply("215 UNIX Type: L8")
                     else -> reply("200 OK")
@@ -106,6 +114,17 @@ internal class FtpTestServer(
             data.getOutputStream().write("-rw-r--r-- 1 u g 5 Jan 01 2026 hello.txt\r\n".toByteArray())
             data.close()
             true
+        }
+
+        /** Returns false if the client resets the connection instead of closing it. */
+        private fun receiveUpload(): Boolean = acceptData { plain ->
+            val data = dataTls?.let { secure(plain, it) } ?: plain
+            uploaded = data.getInputStream().readBytes()
+            try {
+                plain.getInputStream().read() < 0
+            } catch (_: IOException) {
+                false
+            }
         }
 
         private fun resetTransfer() = acceptData { data ->
