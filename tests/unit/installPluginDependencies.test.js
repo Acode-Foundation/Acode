@@ -28,11 +28,35 @@ it("installs a dependency whose own dependency is already up to date", async () 
 	]);
 });
 
-async function setup({ installedNestedVersion } = {}) {
+it("doesn't sell a dependency that is linked to the account", async () => {
+	const fixture = await setup({
+		platformId: "android",
+		nested: { price: 100, sku: "nested", owned: true },
+	});
+	await fixture.install("file:///parent.zip");
+	expect(fixture.purchase).not.toHaveBeenCalled();
+	expect(fixture.downloads).toEqual(["nested", "direct"]);
+});
+
+it("sells a paid dependency that nobody bought yet", async () => {
+	const fixture = await setup({
+		platformId: "android",
+		nested: { price: 100, sku: "nested", owned: false },
+	});
+	await expect(fixture.install("file:///parent.zip")).rejects.toBe("cancelled");
+	expect(fixture.purchase).toHaveBeenCalledWith("nested");
+	expect(fixture.downloads).toEqual([]);
+});
+
+async function setup({
+	installedNestedVersion,
+	platformId = "ios",
+	nested,
+} = {}) {
 	const platform = loadSourceModule(
 		"src/lib/platform.js",
 		{},
-		{ Bridge: { platformId: "ios" } },
+		{ Bridge: { platformId } },
 	).default;
 	const manifests = {
 		direct: {
@@ -49,6 +73,7 @@ async function setup({ installedNestedVersion } = {}) {
 			main: "main.js",
 			version: "1.0.0",
 			price: 0,
+			...nested,
 		},
 	};
 	const pluginZip = async (manifest) => {
@@ -106,6 +131,7 @@ async function setup({ installedNestedVersion } = {}) {
 		};
 	};
 	const confirm = vi.fn(async () => true);
+	const purchase = vi.fn();
 	const loaded = vi.fn();
 	const install = loadSourceModule(
 		"src/lib/installPlugin.js",
@@ -116,9 +142,15 @@ async function setup({ installedNestedVersion } = {}) {
 			"dialogs/loader": {
 				create: () => ({ show() {}, setMessage() {}, destroy() {} }),
 			},
-			"handlers/purchase": vi.fn(),
+			"handlers/purchase": () => [],
 			jszip: JSZip,
-			"utils/helpers": {},
+			"utils/helpers": {
+				checkAPIStatus: async () => true,
+				promisify: (action, ...args) =>
+					new Promise((resolve, reject) =>
+						action(...args.flat(), resolve, reject),
+					),
+			},
 			"utils/Url": { join },
 			"utils/version": { isVersionGreater: (a, b) => a > b },
 			"./config": { API_BASE: "https://fixture.invalid" },
@@ -137,11 +169,18 @@ async function setup({ installedNestedVersion } = {}) {
 		{
 			PLUGIN_DIR: "file:///plugins",
 			DATA_STORAGE: "file:///",
+			iap: {
+				getProducts: (id, resolve) => resolve([{ productId: id }]),
+				getPurchases: (resolve) => resolve([]),
+				setPurchaseUpdatedListener() {},
+				purchase: (id, ...callbacks) =>
+					purchase(id) ?? callbacks[1]("cancelled"),
+			},
 			device: { uuid: "fixture", version: "18.6" },
 			BuildInfo: { packageName: "com.foxdebug.acode" },
 			window: { log: vi.fn() },
 			strings: new Proxy({}, { get: (target, key) => key }),
 		},
 	).default;
-	return { install, confirm, downloads, loaded };
+	return { install, confirm, downloads, loaded, purchase };
 }

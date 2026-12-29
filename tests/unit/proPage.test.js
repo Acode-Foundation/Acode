@@ -37,8 +37,8 @@ describe("Pro page", () => {
 		expect(page.textContent).toContain("2 more themes");
 		expect(page.textContent).toContain("Support open source Acode");
 		expect(page.textContent).toContain("One-time payment. No subscription.");
-		expect(page.textContent).toContain("Use same Google account");
-		expect(page.textContent).not.toContain("Settings sync and backup");
+		expect(page.textContent).toContain("use the same Google account");
+		expect(page.textContent).toContain("Settings sync and backup");
 		expect(page.querySelector(".pro-reason")).toBeNull();
 		expect(h.removeAds.requestProPurchase).not.toHaveBeenCalled();
 	});
