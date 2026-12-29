@@ -95,7 +95,7 @@
 	"theme": "עיצוב",
 	"title-listfiles": "רשימת קבצים",
 	"unable to delete file": "לא ניתן למחוק קובץ",
-	"document plugin required": "התקינו או הפעילו את Docs Workspace בתוספים, ולאחר מכן פתחו שוב את המסמך.",
+	"document plugin required": "{name} ייפתח ברגע שתתקינו או תפעילו תוסף מתאים.",
 	"shared files unavailable": "לא ניתן לפתוח את הקבצים האלה. ייתכן שהם אינם נתמכים או שאינם נגישים עוד. נסו לשתף אותם שוב.",
 	"invalid shared file": "קובץ משותף לא תקין",
 	"unable to open file": "מצטערים, לא הצלחנו לפתוח את הקובץ",

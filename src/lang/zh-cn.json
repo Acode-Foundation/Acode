@@ -95,7 +95,7 @@
 	"theme": "主题",
 	"title-listfiles": "列出文件",
 	"unable to delete file": "无法删除文件",
-	"document plugin required": "请在“插件”中安装或启用 Docs Workspace，然后重新打开文档。",
+	"document plugin required": "安装或启用支持该文件的插件后，{name} 将自动打开。",
 	"shared files unavailable": "无法打开这些文件。它们可能不受支持或已无法访问。请尝试重新分享。",
 	"invalid shared file": "分享的文件无效",
 	"unable to open file": "无法打开文件",

@@ -39,10 +39,11 @@ import toast from "components/toast";
 import { initIconTooltips } from "components/tooltip";
 import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
-import intentHandler, {
+import {
 	processPendingIntents,
 	startPluginGracePeriod,
-} from "handlers/intent";
+} from "handlers/incomingFiles";
+import intentHandler from "handlers/intent";
 import keyboardHandler, { keydownState } from "handlers/keyboard";
 import quickToolsInit from "handlers/quickToolsInit";
 import installSwipeBack from "handlers/swipeBack";
@@ -790,7 +791,10 @@ async function loadApp() {
 	editorManager.on("file-loaded", onFileUpdate);
 	navigator.app.overrideButton("menubutton", true);
 	system.setIntentHandler(intentHandler, intentHandler.onError);
-	system.getIntent(intentHandler, intentHandler.onError);
+	system.getIntent(
+		(intent) => intentHandler(intent, { isLaunch: true }),
+		intentHandler.onError,
+	);
 	settings.on("update:openFileListPos", () => {
 		setMainMenu();
 		setFileMenu();

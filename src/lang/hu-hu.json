@@ -95,7 +95,7 @@
 	"theme": "Téma",
 	"title-listfiles": "Fájlok listázása",
 	"unable to delete file": "Nem lehet törölni a fájlt",
-	"document plugin required": "Telepítse vagy engedélyezze a Docs Workspace bővítményt a bővítmények közül, majd nyissa meg újra a dokumentumot.",
+	"document plugin required": "A(z) {name} megnyílik, amint telepít vagy engedélyez hozzá egy bővítményt.",
 	"shared files unavailable": "Ezeket a fájlokat nem sikerült megnyitni. Lehet, hogy nem támogatottak, vagy már nem érhetők el. Próbálja meg újra megosztani őket.",
 	"invalid shared file": "Érvénytelen megosztott fájl",
 	"unable to open file": "Nem lehet megnyitni a fájlt",

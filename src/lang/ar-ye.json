@@ -96,7 +96,7 @@
 	"theme": "السمة",
 	"title-listfiles": "سرد الملفات",
 	"unable to delete file": "عذراً، فشل حذف الملف",
-	"document plugin required": "ثبّت Docs Workspace أو فعّله من قسم الإضافات، ثم أعد فتح المستند.",
+	"document plugin required": "سيُفتح {name} بمجرد تثبيت إضافة تدعمه أو تفعيلها.",
 	"shared files unavailable": "تعذّر فتح هذه الملفات. قد تكون غير مدعومة أو لم يعد الوصول إليها ممكنًا. حاول مشاركتها مرة أخرى.",
 	"invalid shared file": "ملف مشارَك غير صالح",
 	"unable to open file": "عذراً، فشل فتح الملف",

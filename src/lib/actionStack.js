@@ -6,6 +6,7 @@ const stack = [];
 let mark = null;
 let onCloseAppCallback;
 let freeze = false;
+const unfreezeWaiters = [];
 
 export default {
 	/**
@@ -30,6 +31,13 @@ export default {
 		onCloseAppCallback = cb;
 	},
 	/**
+	 * Removes the steps inside a page, such as opened folders, from the top
+	 * without going through them.
+	 */
+	dropSteps() {
+		while (stack[stack.length - 1]?.isStep) stack.pop();
+	},
+	/**
 	 * Copy of actionStack for window
 	 * @deprecated
 	 */
@@ -50,6 +58,7 @@ export default {
 	 * @param {object} fun
 	 * @param {string} fun.id
 	 * @param {Function} fun.action
+	 * @param {boolean} [fun.isStep] A step inside a page, which closing the page can skip
 	 * @param {() => void} [fun.onClear] Synchronous cleanup on bulk removal; must not return a Promise.
 	 */
 	push(fun) {
@@ -161,5 +170,14 @@ export default {
 	},
 	unfreeze() {
 		freeze = false;
+		for (const resolve of unfreezeWaiters.splice(0)) resolve();
+	},
+	/**
+	 * Resolves once pop works again, for example after a loading dialog closes.
+	 * @returns {Promise<void>}
+	 */
+	whenUnfrozen() {
+		if (!freeze) return Promise.resolve();
+		return new Promise((resolve) => unfreezeWaiters.push(resolve));
 	},
 };

@@ -95,7 +95,7 @@
 	"theme": "Tema",
 	"title-listfiles": "Daftar berkas",
 	"unable to delete file": "Tidak dapat menghapus berkas",
-	"document plugin required": "Pasang atau aktifkan Docs Workspace di Plugin, lalu buka kembali dokumen.",
+	"document plugin required": "{name} akan terbuka setelah Anda memasang atau mengaktifkan plugin untuknya.",
 	"shared files unavailable": "Berkas-berkas ini tidak dapat dibuka. Formatnya mungkin tidak didukung atau berkas sudah tidak dapat diakses. Coba bagikan kembali.",
 	"invalid shared file": "Berkas yang dibagikan tidak valid",
 	"unable to open file": "Maaf, tidak dapat membuka berkas",

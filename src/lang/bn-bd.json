@@ -95,7 +95,7 @@
 	"theme": "থীম",
 	"title-listfiles": "ফাইল তালিকাভুক্ত করুন",
 	"unable to delete file": "ডিলেট করতে অসমর্থ",
-	"document plugin required": "প্লাগইন বিভাগ থেকে Docs Workspace ইনস্টল বা সক্রিয় করুন, তারপর নথিটি আবার খুলুন।",
+	"document plugin required": "{name} এর জন্য একটি প্লাগইন ইনস্টল বা সক্রিয় করলেই এটি খুলে যাবে।",
 	"shared files unavailable": "এই ফাইলগুলো খোলা যায়নি। এগুলো সমর্থিত নাও হতে পারে অথবা আর অ্যাক্সেসযোগ্য নেই। আবার শেয়ার করার চেষ্টা করুন।",
 	"invalid shared file": "শেয়ার করা ফাইলটি অবৈধ",
 	"unable to open file": "দুঃখিত, ফাইলটি খুলতে ব্যার্থ",

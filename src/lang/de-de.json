@@ -95,7 +95,7 @@
 	"theme": "Design",
 	"title-listfiles": "Dateienliste",
 	"unable to delete file": "Löschen der Datei nicht möglich",
-	"document plugin required": "Installiere oder aktiviere Docs Workspace unter Plugins und öffne das Dokument anschließend erneut.",
+	"document plugin required": "{name} wird geöffnet, sobald du ein passendes Plugin installierst oder aktivierst.",
 	"shared files unavailable": "Diese Dateien konnten nicht geöffnet werden. Sie werden möglicherweise nicht unterstützt oder sind nicht mehr zugänglich. Versuche, sie erneut zu teilen.",
 	"invalid shared file": "Ungültige geteilte Datei",
 	"unable to open file": "Datei konnte nicht geöffnet werden",
