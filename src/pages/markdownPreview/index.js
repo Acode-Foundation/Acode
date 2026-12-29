@@ -1,12 +1,12 @@
 import "./style.scss";
 
-import fsOperation from "fileSystem";
 import { getDocText } from "cm/editorUtils";
 import Page from "components/page";
 import DOMPurify from "dompurify";
 import actionStack from "lib/actionStack";
 import openFile from "lib/openFile";
 import { highlightCodeBlock, initHighlighting } from "utils/codeHighlight";
+import loadLocalImages from "./localImages";
 import {
 	getMarkdownBaseUri,
 	hasMathContent,
@@ -14,6 +14,7 @@ import {
 	isMarkdownPath,
 	renderMarkdown,
 	resolveMarkdownTarget,
+	splitLinkTarget,
 } from "./renderer";
 
 let previewController = null;
@@ -93,15 +94,6 @@ async function copyText(text) {
 	throw new Error("Clipboard API unavailable");
 }
 
-async function fileToObjectUrl(file) {
-	const fs = fsOperation(file);
-	const fileInfo = await fs.stat();
-	const binData = await fs.readFile();
-	return URL.createObjectURL(
-		new Blob([binData], { type: fileInfo.mime || "application/octet-stream" }),
-	);
-}
-
 function revokeObjectUrls(urls) {
 	urls.forEach((url) => {
 		try {
@@ -110,46 +102,6 @@ function revokeObjectUrls(urls) {
 			console.warn("Failed to revoke object URL", error);
 		}
 	});
-}
-
-async function resolveRenderedImages(container, file) {
-	const baseUri = getMarkdownBaseUri(file);
-	const objectUrls = [];
-	const images = Array.from(container.querySelectorAll("img[src]"));
-
-	images.forEach((image) => {
-		const src = image.getAttribute("src");
-		if (!src || src.startsWith("data:") || src.startsWith("blob:")) return;
-		if (src.startsWith("#") || isExternalLink(src)) return;
-		if (!image.hasAttribute("data-markdown-local-src")) {
-			image.setAttribute(
-				"data-markdown-local-src",
-				resolveMarkdownTarget(src, baseUri),
-			);
-		}
-	});
-
-	await Promise.all(
-		images.map(async (image) => {
-			const resolvedPath = image.getAttribute("data-markdown-local-src");
-			if (!resolvedPath) return;
-
-			try {
-				const objectUrl = await fileToObjectUrl(resolvedPath);
-
-				image.setAttribute("src", objectUrl);
-				image.setAttribute("data-source-uri", resolvedPath);
-				image.setAttribute("loading", "lazy");
-				image.setAttribute("decoding", "async");
-				image.classList.add("markdown-image");
-				objectUrls.push(objectUrl);
-			} catch (error) {
-				console.warn("Failed to resolve markdown image:", resolvedPath, error);
-			}
-		}),
-	);
-
-	return objectUrls;
 }
 
 function createMarkdownPreview(file) {
@@ -231,11 +183,10 @@ function createMarkdownPreview(file) {
 			return;
 		}
 
-		const hashIndex = resolvedHref.indexOf("#");
-		const targetPath =
-			hashIndex === -1 ? resolvedHref : resolvedHref.slice(0, hashIndex);
-		const targetHash =
-			hashIndex === -1 ? "" : resolvedHref.slice(hashIndex + 1);
+		// A resolved path may itself contain "#", so the hash comes from the href.
+		const { hash } = splitLinkTarget(originalHref);
+		const targetPath = resolvedHref.slice(0, resolvedHref.length - hash.length);
+		const targetHash = hash.slice(1);
 
 		if (!targetPath && targetHash) {
 			scrollToHash(targetHash);
@@ -403,7 +354,7 @@ function createMarkdownPreview(file) {
 			ADD_TAGS: ["eq", "eqn"],
 		});
 
-		const objectUrls = await resolveRenderedImages(
+		const objectUrls = await loadLocalImages(
 			previewState.content,
 			previewState.file,
 		);
