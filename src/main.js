@@ -67,6 +67,7 @@ import fileIcons from "lib/fileIcons";
 import { initFileList } from "lib/fileList";
 import fonts from "lib/fonts";
 import lang from "lib/lang";
+import { startPurchaseLinking } from "lib/linkPurchases";
 import loadPlugins from "lib/loadPlugins";
 import lockPaidTheme from "lib/lockPaidTheme";
 import Logger from "lib/logger";
@@ -531,6 +532,7 @@ async function onAppRendered(proPurchaseCheck) {
 		console.error("Error checking login status:", error);
 	}
 
+	startPurchaseLinking();
 	startSettingsSync();
 	fetchPromotions();
 	startAd();

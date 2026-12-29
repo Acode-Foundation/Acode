@@ -188,3 +188,11 @@ test("falls back to the account request when the sign-in state is unreadable", a
 	await expect(auth.getLoggedInUser()).resolves.toEqual({ id: 7 });
 	expect(request).toHaveBeenCalledOnce();
 });
+
+test("signing out forgets which purchases were linked, so that the next login asks again", async () => {
+	localStorage.linked_purchases = '{"userId":7,"answers":{"token":"taken"}}';
+	request.mockResolvedValue(new Response("{}"));
+	exec.mockImplementation((resolve) => resolve());
+	expect(await auth.logout()).toBe(true);
+	expect(localStorage.linked_purchases).toBeUndefined();
+});

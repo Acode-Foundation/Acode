@@ -6,10 +6,12 @@ import helpers from "utils/helpers";
 import auth from "./auth";
 import config from "./config";
 import customTab from "./customTab";
+import linkPurchases from "./linkPurchases";
 import proEvents from "./proEvents";
+import PRO_PRODUCT_ID from "./proProductId";
 import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "./startAd";
 
-export const PRO_PRODUCT_ID = "acode_pro_new";
+export { PRO_PRODUCT_ID };
 
 const proListeners = new Set();
 let activePurchase = null;
@@ -193,6 +195,7 @@ export async function restorePurchases() {
 		} catch (error) {
 			console.warn("Unable to cache Pro purchase", error);
 		}
+		linkPurchases();
 	}
 	return purchases;
 }

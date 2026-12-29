@@ -24,6 +24,7 @@ vi.mock("utils/helpers", () => ({
 }));
 vi.mock("lib/auth", () => ({ default: mocks.auth }));
 vi.mock("lib/config", () => ({ default: mocks.config }));
+vi.mock("lib/linkPurchases", () => ({ default: vi.fn() }));
 vi.mock("lib/customTab", () => ({ default: mocks.customTab }));
 vi.mock("lib/proEvents", () => ({
 	default: {

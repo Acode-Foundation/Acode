@@ -28,6 +28,7 @@ vi.mock("lib/platform", () => ({ default: mocks.platform }));
 vi.mock("lib/config", () => ({
 	default: { HAS_PRO: false, API_BASE: "https://example.test/api" },
 }));
+vi.mock("lib/linkPurchases", () => ({ default: vi.fn() }));
 vi.mock("lib/customTab", () => ({ default: vi.fn(async () => {}) }));
 vi.mock("lib/startAd", () => ({
 	BANNER_SUPPRESSION_REASON: {},

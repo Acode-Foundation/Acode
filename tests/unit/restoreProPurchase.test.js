@@ -13,6 +13,7 @@ vi.mock("dialogs/loader", () => ({
 }));
 vi.mock("lib/auth", () => ({ default: {} }));
 vi.mock("lib/config", () => ({ default: mocks.config }));
+vi.mock("lib/linkPurchases", () => ({ default: vi.fn() }));
 vi.mock("lib/customTab", () => ({ default: vi.fn() }));
 vi.mock("lib/startAd", () => ({
 	BANNER_SUPPRESSION_REASON: { PRO: "pro" },
@@ -21,6 +22,7 @@ vi.mock("lib/startAd", () => ({
 vi.mock("utils/helpers", () => ({ default: { error: mocks.error } }));
 
 import loader from "dialogs/loader";
+import linkPurchases from "lib/linkPurchases";
 import restoreProPurchase from "lib/restoreProPurchase";
 
 const pro = {
@@ -54,6 +56,7 @@ it.each([
 	await restoreProPurchase();
 	expect(mocks.toast).toHaveBeenCalledExactlyOnceWith(message);
 	expect(mocks.config.HAS_PRO).toBe(hasPro);
+	expect(linkPurchases).toHaveBeenCalledTimes(hasPro ? 1 : 0);
 	expect(loader.destroy).toHaveBeenCalledOnce();
 });
 

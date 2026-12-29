@@ -82,10 +82,16 @@ export default function setup() {
 		addPurchaseUpdatedListener: vi.fn(),
 		purchase: vi.fn(),
 	});
+	const { default: queryPurchases } = loadSourceModule(
+		"src/lib/queryPurchases.js",
+		{},
+		{ ...globals, iap: f.iap },
+	);
 	const recovery = loadSourceModule(
 		"src/pages/sponsor/recovery.js",
 		{
 			"dialogs/dialog": vi.fn(),
+			"lib/queryPurchases": queryPurchases,
 			"utils/helpers": { error: f.error },
 			"./pending": f.pending,
 			"./purchases": f.createProcessor,
