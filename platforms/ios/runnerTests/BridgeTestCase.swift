@@ -18,7 +18,8 @@ class BridgeTestCase: XCTestCase {
 
     // Dialogs and pages left by a failed test would break its retries and every later test.
     override func tearDown() async throws {
-        guard testRun?.hasSucceeded == false else { return }
+        // hasSucceeded stays false until the run stops, which is after tearDown.
+        guard let testRun, testRun.totalFailureCount > 0 else { return }
         let webView = try await appWebView()
         let controller = try webViewController(for: webView)
         if controller.presentedViewController != nil {
