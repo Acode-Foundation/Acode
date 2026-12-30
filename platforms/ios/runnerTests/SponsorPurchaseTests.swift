@@ -17,7 +17,8 @@ final class SponsorPurchaseTests: BridgeTestCase {
         let webView = try await appWebView()
         let scripts = webView.configuration.userContentController
         self.scripts = scripts
-        originalScripts = scripts.userScripts
+        // WebKit's bridged array changes when scripts are removed; materialize a snapshot.
+        originalScripts = scripts.userScripts.map { $0 }
         // The app protects fetch after startup, and the iOS transport rewrites API URLs.
         scripts.addUserScript(WKUserScript(source: """
             window.sponsorRequests=[];window.sponsorReject=true;window.sponsorFailureStatus=503;
@@ -39,7 +40,7 @@ final class SponsorPurchaseTests: BridgeTestCase {
         _ = try await editorWebView()
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         scripts?.removeAllUserScripts()
         for script in originalScripts { scripts?.addUserScript(script) }
         scripts = nil
@@ -47,6 +48,9 @@ final class SponsorPurchaseTests: BridgeTestCase {
         session?.clearTransactions()
         session?.resetToDefaultState()
         session = nil
+        // The sponsor pages and the replaced fetch last until the page reloads.
+        try await reloadWebView(try await appWebView())
+        try await super.tearDown()
     }
 
     func testSponsorPurchaseRetriesRegistrationBeforeFinishingAndCanBeBoughtAgain() async throws {
