@@ -4040,7 +4040,7 @@ async function EditorManager($header, $body) {
 	});
 
 	manager.on(["file-loaded", "file-load-error"], (file) => {
-		if (!file || file.type !== "editor") return;
+		if (!file || file.type !== "editor" || file.__cmSessionReady) return;
 		const pane = getFilePane(file);
 		if (pane?.activeFile?.id === file.id) {
 			applyFileToPaneEditor(file, pane);

@@ -493,12 +493,22 @@ async function onAppRendered(proPurchaseCheck) {
 
 		// Re-emit events for active file after plugins are loaded
 		const { activeFile } = editorManager;
+		const mode = activeFile?.currentMode;
+		const loader = activeFile?.currentLanguageExtension;
 		for (const file of editorManager.files) {
 			if (file?.type === "editor") {
 				file.setMode();
 			}
 		}
-		editorManager.reapplyActiveFile();
+		if (
+			mode !== activeFile?.currentMode ||
+			loader !== activeFile?.currentLanguageExtension
+		) {
+			editorManager.reapplyActiveFile();
+		} else if (activeFile?.type === "editor" && activeFile.loaded) {
+			editorManager.editor.setTheme(settings.value.editorTheme);
+			editorManager.restartLsp();
+		}
 		if (activeFile?.uri) {
 			if (activeFile.loaded && !activeFile.loading) {
 				editorManager.emit("file-loaded", activeFile);
