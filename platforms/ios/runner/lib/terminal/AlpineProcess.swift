@@ -22,7 +22,7 @@ final class AlpineProcess {
         self.background = background
     }
 
-    /// Language servers stream raw output; they serve the editor and can pause with it.
+    /// Language servers run in the background or stream raw output; they serve the editor and can pause with it.
     var isUserCommand: Bool { !background && rawOutput == nil }
 
     var info: [String: Any] {
