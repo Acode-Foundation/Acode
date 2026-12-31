@@ -122,7 +122,7 @@ async function saveFile(
 	try {
 		if (isSaveAs || newUrl) {
 			// if save as or new file
-			const fileUri = Url.join(newUrl, file.filename);
+			const fileUri = Url.joinName(newUrl, file.filename);
 			fileOnDevice = fsOperation(fileUri);
 
 			const exists = await fileOnDevice.exists();
@@ -283,7 +283,7 @@ async function saveFile(
 	}
 
 	async function check(url, filename) {
-		const pathname = Url.join(url, filename);
+		const pathname = Url.joinName(url, filename);
 
 		const fs = fsOperation(pathname);
 		if (!(await fs.exists())) return filename;

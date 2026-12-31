@@ -19,6 +19,7 @@ final class SSHConnection {
     private var socket: Int32 = -1
     private var deadline = Date.distantFuture
     private var closed = false
+    private(set) var closingChannels: [OpaquePointer] = []
 
     init(cancellation: SSHCancellation) throws {
         guard Self.initialized == 0, let session = libssh2_session_init_ex(nil, nil, nil, nil) else { throw SecretFailure("Could not initialize SSH") }
@@ -117,6 +118,25 @@ final class SSHConnection {
             do { try wait() }
             catch { if socket >= 0 { shutdown(socket, SHUT_RDWR) } }
         }
+    }
+
+    /// Closes a channel without waiting for the server to confirm it, which can take as
+    /// long as its command runs. Later calls free it, or libssh2 does with the session.
+    func release(_ channel: OpaquePointer) {
+        guard !closed else { return }
+        closingChannels.append(channel)
+        begin()
+        closingChannels = closingChannels.filter { !isFreed($0) }
+    }
+
+    private func isFreed(_ channel: OpaquePointer) -> Bool {
+        let result = try? integer {
+            let result = Int(libssh2_channel_free(channel))
+            // Nothing else can be sent until the whole close message is.
+            let isSending = libssh2_session_block_directions(session) & LIBSSH2_SESSION_BLOCK_OUTBOUND != 0
+            return result == LIBSSH2_ERROR_EAGAIN && !isSending ? 1 : result
+        }
+        return result.map { $0 != 1 } ?? false
     }
 
     func close() {

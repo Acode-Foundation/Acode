@@ -933,7 +933,7 @@ export default class EditorFile {
 		this.#emit("rename", event);
 		if (event.defaultPrevented) return;
 
-		this.uri = Url.join(value, this.filename);
+		this.uri = Url.joinName(value, this.filename);
 		this.readOnly = false;
 	}
 

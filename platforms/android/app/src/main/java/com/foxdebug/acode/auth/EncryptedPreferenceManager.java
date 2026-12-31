@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKeys;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.util.Map;
 
 public class EncryptedPreferenceManager {
     private final SharedPreferences sharedPreferences;
@@ -64,6 +65,10 @@ public class EncryptedPreferenceManager {
 
     public String getString(String key, String defaultValue) {
         return sharedPreferences.getString(key, defaultValue);
+    }
+
+    public Map<String, ?> getAll() {
+        return sharedPreferences.getAll();
     }
 
     public void setInt(String key, int value) {

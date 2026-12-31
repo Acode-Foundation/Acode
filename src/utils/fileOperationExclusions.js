@@ -14,7 +14,10 @@ export function isExcludedFileOperationPath(url, patterns = []) {
 	if (!url || !Array.isArray(patterns) || !patterns.length) return false;
 
 	const parsedUrl = Url.parse(url).url;
-	const pathname = Url.pathname(parsedUrl) || parsedUrl;
+	const pathname = Url.unescapeName(
+		parsedUrl,
+		Url.pathname(parsedUrl) || parsedUrl,
+	);
 	const normalizedPath = pathname.replace(/\\/g, "/").replace(/\/+$/, "");
 	const relativePath = normalizedPath.replace(/^\/+/, "");
 	const candidates = [

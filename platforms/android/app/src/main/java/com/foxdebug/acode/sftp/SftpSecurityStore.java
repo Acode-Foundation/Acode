@@ -50,7 +50,10 @@ final class SftpSecurityStore {
   }
 
   synchronized void deleteProfile(String profileID) {
-    if (isProfileID(profileID)) profiles.removeSync(profileID);
+    if (!isProfileID(profileID)) return;
+    String endpoint = endpoint(profiles.getString(profileID, null));
+    profiles.removeSync(profileID);
+    if (endpoint != null && !isEndpointUsed(endpoint)) knownHosts.removeSync(endpoint);
   }
 
   synchronized JSONObject getKnownHost(String host) throws JSONException {
@@ -70,6 +73,32 @@ final class SftpSecurityStore {
     record.put("publicKey", publicKey);
     if (!knownHosts.setStringSync(host, record.toString())) {
       throw new JSONException("Could not persist trusted SSH host");
+    }
+  }
+
+  static String endpoint(String hostname, int port) {
+    return hostname + ":" + port;
+  }
+
+  private boolean isEndpointUsed(String endpoint) {
+    try {
+      for (Object profile : profiles.getAll().values()) {
+        if (endpoint.equals(endpoint((String) profile))) return true;
+      }
+      return false;
+    } catch (SecurityException e) {
+      // A profile that can't be decrypted may still use it.
+      return true;
+    }
+  }
+
+  private static String endpoint(String storedProfile) {
+    if (storedProfile == null) return null;
+    try {
+      JSONObject profile = new JSONObject(storedProfile);
+      return endpoint(profile.getString("hostname"), profile.optInt("port", 22));
+    } catch (JSONException e) {
+      return null;
     }
   }
 }
