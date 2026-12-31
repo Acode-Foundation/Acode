@@ -10,14 +10,15 @@ import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * Watches files the way Android does: a file has one watch per process, which belongs to
- * the observer that started last and ends when any of its observers stops.
+ * the observer that started last and ends when any of its observers stops. A later watch
+ * of the file gets a new descriptor, so stopping an ended one does nothing.
  */
 @Implements(FileObserver::class)
 class ShadowInotify {
     @RealObject
     private lateinit var observer: FileObserver
     private lateinit var path: String
-    private var watchedFile: Any? = null
+    private var descriptor: Int? = null
 
     @Implementation
     protected fun __constructor__(path: String, mask: Int) {
@@ -31,39 +32,48 @@ class ShadowInotify {
 
     @Implementation
     protected fun startWatching() {
-        if (watchedFile != null || !File(path).exists()) return
-        watchedFile = identify(File(path)).also { observers[it] = observer }
+        if (descriptor != null || !File(path).exists()) return
+        descriptor = descriptors.getOrPut(identify(File(path))) { nextDescriptor++ }
+            .also { observers[it] = observer }
     }
 
     @Implementation
     protected fun stopWatching() {
-        val stoppedFile = watchedFile ?: return
-        watchedFile = null
-        observers.remove(stoppedFile)?.onEvent(IGNORED, null)
+        val stopped = descriptor ?: return
+        descriptor = null
+        descriptors.values.remove(stopped)
+        observers.remove(stopped)?.onEvent(IGNORED, null)
     }
 
     companion object {
         private const val IGNORED = 0x8000
-        private val observers = mutableMapOf<Any, FileObserver>()
+        private val descriptors = mutableMapOf<Any, Int>()
+        private val observers = mutableMapOf<Int, FileObserver>()
+        private var nextDescriptor = 1
 
         val watchCount: Int
             get() = observers.size
 
-        fun reset() = observers.clear()
-
-        fun modify(file: File) {
-            observers[identify(file)]?.onEvent(FileObserver.MODIFY, null)
+        fun reset() {
+            descriptors.clear()
+            observers.clear()
         }
 
-        fun move(file: File, target: File) {
+        fun modify(file: File) {
+            observers[descriptors[identify(file)]]?.onEvent(FileObserver.MODIFY, null)
+        }
+
+        /** Android reports a move from another thread, so the app may run [beforeEvent] first. */
+        fun move(file: File, target: File, beforeEvent: () -> Unit = {}) {
             Files.move(file.toPath(), target.toPath())
-            observers[identify(target)]?.onEvent(FileObserver.MOVE_SELF, null)
+            beforeEvent()
+            observers[descriptors[identify(target)]]?.onEvent(FileObserver.MOVE_SELF, null)
         }
 
         fun delete(file: File) {
-            val watchedFile = identify(file)
+            val deleted = descriptors.remove(identify(file))
             Files.delete(file.toPath())
-            observers.remove(watchedFile)?.onEvent(FileObserver.DELETE_SELF, null)
+            observers.remove(deleted)?.onEvent(FileObserver.DELETE_SELF, null)
         }
 
         private fun identify(file: File): Any =

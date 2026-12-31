@@ -120,6 +120,37 @@ class FileWatchTest {
     }
 
     @Test
+    fun keepsWatchingAMovedFileThatIsWatchedBeforeTheMoveIsReported() {
+        val moved = File(folder.root, "moved.json")
+        watch("before")
+        lateinit var movedListener: Listener
+        ShadowInotify.move(file, moved) { movedListener = watch("moved", moved) }
+
+        assertKeepsReporting(moved, movedListener)
+        file.createNewFile()
+        watch("new")
+        assertKeepsReporting(moved, movedListener)
+    }
+
+    @Test
+    fun keepsWatchingAMovedFileThatIsWatchedWhileTheMoveIsReported() {
+        val moved = File(folder.root, "moved.json")
+        lateinit var movedListener: Listener
+        watch("before", listener = Listener { movedListener = watch("moved", moved) })
+        ShadowInotify.move(file, moved)
+
+        assertKeepsReporting(moved, movedListener)
+    }
+
+    @Test
+    fun ignoresAWatchRequestedByAClosedPage() {
+        val listener = Listener()
+        view.bridge!!.reset()
+        watch("late", listener = listener)
+        assertEquals(0, ShadowInotify.watchCount)
+    }
+
+    @Test
     fun keepsWatchingWhenAnOlderAppInstanceCloses() {
         val olderSdcard = SDcard()
         val older = watch("older", service = olderSdcard)
@@ -145,8 +176,18 @@ class FileWatchTest {
         assertEquals(listOf(Payload.Status.ERROR.ordinal), listener.statuses)
     }
 
-    private fun watch(id: String, target: File = file, service: SDcard = sdcard): Listener {
-        val listener = Listener()
+    private fun assertKeepsReporting(target: File, listener: Listener) {
+        val reported = listener.statuses.size
+        ShadowInotify.modify(target)
+        assertEquals(reported + 1, listener.statuses.size)
+    }
+
+    private fun watch(
+        id: String,
+        target: File = file,
+        service: SDcard = sdcard,
+        listener: Listener = Listener(),
+    ): Listener {
         val args = JSONArray().put(Uri.fromFile(target).toString()).put(id)
         service.execute("watch file", args, listener)
         return listener
@@ -156,13 +197,14 @@ class FileWatchTest {
         sdcard.execute("unwatch file", JSONArray().put(id), Listener())
     }
 
-    private inner class Listener : Callback(1, view) {
+    private inner class Listener(private val onChange: () -> Unit = {}) : Callback(1, view) {
         val statuses = mutableListOf<Int>()
 
         override fun sendPayload(payload: Payload) {
             if (isFinished) return
             statuses += payload.getStatus()
             super.sendPayload(payload)
+            onChange()
         }
     }
 

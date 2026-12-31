@@ -17,6 +17,8 @@ class FileWatchers {
         val path = file.canonicalPath
         synchronized(watchedFiles) {
             unwatch(id)
+            // The page may have closed since, and nothing would stop its watch anymore.
+            if (!listener.isPageOpen) return
             val watchedFile = watchedFiles.getOrPut(path) { WatchedFile(path) }
             watches[id] = Watch(watchedFile, listener)
             watchedFile.listeners.add(listener)
@@ -38,11 +40,10 @@ class FileWatchers {
     fun clear() {
         synchronized(watchedFiles) { watches.keys.toList().forEach(::unwatch) }
     }
-
-    private companion object {
-        val watchedFiles = mutableMapOf<String, WatchedFile>()
-    }
 }
+
+/** The files watched in this process, by path. It is also the lock for their observers. */
+private val watchedFiles = mutableMapOf<String, WatchedFile>()
 
 private data class Watch(val watchedFile: WatchedFile, val listener: Callback)
 
@@ -55,7 +56,6 @@ private class WatchedFile(val path: String) : FileObserver(path, WATCHED_EVENTS)
     val listeners = CopyOnWriteArraySet<Callback>()
 
     /** Android watches the file itself, not its path, so a new file at the path needs a new watch. */
-    @Synchronized
     fun refresh() {
         stopWatching()
         if (listeners.isNotEmpty()) startWatching()
@@ -67,7 +67,14 @@ private class WatchedFile(val path: String) : FileObserver(path, WATCHED_EVENTS)
         for (listener in listeners) {
             listener.sendPayload(Payload(Payload.Status.OK).apply { keepCallback = true })
         }
-        // Keeping the moved file's watch would take it from those who watch its new path.
-        if (event and MOVE_SELF != 0) refresh()
+        if (event and MOVE_SELF != 0) releaseMovedFile()
+    }
+
+    /**
+     * The file's new path may already be watched, by an observer that has the same watch
+     * and loses it here. Which one that is isn't known, so all start again.
+     */
+    private fun releaseMovedFile() {
+        synchronized(watchedFiles) { watchedFiles.values.forEach(WatchedFile::refresh) }
     }
 }
