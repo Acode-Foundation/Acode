@@ -109,7 +109,7 @@ jobs:
           java-version: '26'
           cache: gradle
           cache-read-only: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
           package-manager-cache: false
@@ -148,7 +148,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
           package-manager-cache: false
