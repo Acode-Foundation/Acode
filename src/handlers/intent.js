@@ -47,7 +47,8 @@ export default async function HandleIntent(
 			if (module === "plugin" && action === "install") {
 				const { default: Plugin } = await import("pages/plugin");
 
-				if (!value || !/^([a-z0-9\.]+)$/.test(value)) {
+				// The rule for ids that the plugin store checks when a plugin is published.
+				if (!value || !/^[a-z][a-z0-9._]{3,49}$/.test(value)) {
 					return;
 				}
 

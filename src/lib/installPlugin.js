@@ -460,8 +460,11 @@ async function resolveDep(manifest, install) {
 	let product;
 	let isPaid = false;
 
-	isPaid = manifest.price > 0;
-	if (platform.pluginPurchases) {
+	// The server groups the digits, as in "9,666.68".
+	isPaid = Number.parseFloat(manifest.price) > 0;
+	// Free plugins count as owned too. What is linked to the account needs no purchase on this device.
+	const accountOwned = isPaid && manifest.owned;
+	if (platform.pluginPurchases && !accountOwned) {
 		[product] = await helpers.promisify(iap.getProducts, [manifest.sku]);
 		if (product) {
 			const purchase = await getPurchase(product.productId);
@@ -469,7 +472,6 @@ async function resolveDep(manifest, install) {
 		}
 	}
 
-	const accountOwned = !platform.pluginPurchases && manifest.owned;
 	if (isPaid && !purchaseToken && !accountOwned) {
 		if (!platform.pluginPurchases)
 			throw new Error(strings["product not available"]);

@@ -1,3 +1,4 @@
+import * as proProductId from "lib/proProductId";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
@@ -27,6 +28,7 @@ function setup({ hasPro, cached = false }) {
 			},
 			"./config": { __esModule: true, default: config },
 			"./platform": { __esModule: true, default: { isIOS: false } },
+			"./proProductId": proProductId,
 			"./removeAds": { enablePro },
 		},
 		{
@@ -55,11 +57,9 @@ function setup({ hasPro, cached = false }) {
 		storage,
 		enablePro,
 		check: verifyProPurchase(true, logger),
-		answer: async (owned) => {
+		answer: async (owned, productId = "acode_pro_new") => {
 			while (!answer) await Promise.resolve();
-			answer(
-				owned ? [{ purchaseState: 1, productIds: ["acode_pro_new"] }] : [],
-			);
+			answer(owned ? [{ purchaseState: 1, productIds: [productId] }] : []);
 			await vi.advanceTimersByTimeAsync(0);
 		},
 		fail: async () => {
@@ -81,6 +81,21 @@ it("applies a purchase that arrives after the timeout, including notifying the a
 	expect(f.config.HAS_PRO).toBe(true);
 	expect(f.enablePro).toHaveBeenCalledOnce();
 	expect(f.storage.get("acode_pro")).toBe("true");
+});
+
+it("keeps Pro for owners of the original product", async () => {
+	const f = setup({ hasPro: false });
+	await f.answer(true, "acode_pro");
+	await f.check;
+	expect(f.config.HAS_PRO).toBe(true);
+	expect(f.storage.get("acode_pro")).toBe("true");
+});
+
+it("does not take another product for Pro", async () => {
+	const f = setup({ hasPro: false });
+	await f.answer(true, "acode_pro_theme");
+	await f.check;
+	expect(f.config.HAS_PRO).toBe(false);
 });
 
 it("clears a revoked cached purchase even when the result is late", async () => {

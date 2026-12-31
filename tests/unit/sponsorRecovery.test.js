@@ -247,10 +247,16 @@ function setup(packageName = "app.acode", available = true) {
 		addPurchaseUpdatedListener: vi.fn(),
 		purchase: vi.fn(),
 	});
+	const { default: queryPurchases } = loadSourceModule(
+		"src/lib/queryPurchases.js",
+		{},
+		{ setTimeout, clearTimeout, iap: fixture.iap },
+	);
 	const service = loadSourceModule(
 		"src/pages/sponsor/recovery.js",
 		{
 			"dialogs/dialog": dialog,
+			"lib/queryPurchases": queryPurchases,
 			"utils/helpers": { error: fixture.error },
 			"./pending": fixture.pending,
 			"./purchases": fixture.createProcessor,

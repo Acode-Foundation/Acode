@@ -196,7 +196,33 @@ it("lets go of its dependencies when it is cancelled", async () => {
 	expect(fixture.isNeededByInstall("nested")).toBe(false);
 });
 
-async function setup({ installedNestedVersion } = {}) {
+it.each([
+	100,
+	"9,666.68",
+])("doesn't sell a dependency for %s that is linked to the account", async (price) => {
+	const fixture = await setup({
+		platformId: "android",
+		nested: { price, sku: "nested", owned: true },
+	});
+	await fixture.install("file:///parent.zip");
+	expect(fixture.purchase).not.toHaveBeenCalled();
+	expect(fixture.downloads).toEqual(["nested", "direct"]);
+});
+
+it.each([
+	100,
+	"9,666.68",
+])("sells a dependency for %s that nobody bought yet", async (price) => {
+	const fixture = await setup({
+		platformId: "android",
+		nested: { price, sku: "nested", owned: false },
+	});
+	await expect(fixture.install("file:///parent.zip")).rejects.toBe("cancelled");
+	expect(fixture.purchase).toHaveBeenCalledWith("nested");
+	expect(fixture.downloads).toEqual([]);
+});
+
+async function setup({ installedNestedVersion, platformId, nested } = {}) {
 	const manifests = {
 		direct: {
 			id: "direct",
@@ -212,6 +238,7 @@ async function setup({ installedNestedVersion } = {}) {
 			main: "main.js",
 			version: "1.0.0",
 			price: 0,
+			...nested,
 		},
 	};
 	const pluginZip = async (manifest) => {
@@ -266,16 +293,36 @@ async function setup({ installedNestedVersion } = {}) {
 	};
 	const confirm = vi.fn(async () => true);
 	const loaded = vi.fn();
+	const purchase = vi.fn();
 	const {
 		installPlugin: install,
 		getActiveInstall,
 		isNeededByInstall,
 		onPluginInstalled,
 	} = loadPluginInstaller({
+		platformId,
 		fileSystem: fsOperation,
 		confirm,
 		loadPlugin: loaded,
 		isVersionGreater: (a, b) => a > b,
+		helpers: {
+			checkAPIStatus: async () => true,
+			promisify: (action, ...args) =>
+				new Promise((resolve, reject) =>
+					action(...args.flat(), resolve, reject),
+				),
+		},
+		globals: {
+			iap: {
+				getProducts: (id, resolve) => resolve([{ productId: id }]),
+				getPurchases: (resolve) => resolve([]),
+				setPurchaseUpdatedListener() {},
+				purchase(id, _resolve, reject) {
+					purchase(id);
+					reject("cancelled");
+				},
+			},
+		},
 	});
 	const onDownload = (listener) => {
 		notifyDownload = listener;
@@ -290,5 +337,6 @@ async function setup({ installedNestedVersion } = {}) {
 		loaded,
 		onDownload,
 		onPluginInstalled,
+		purchase,
 	};
 }

@@ -1,10 +1,12 @@
 import alert from "dialogs/alert";
 import purchaseListener from "handlers/purchase";
+import linkPurchases from "lib/linkPurchases";
 import { watchPurchase } from "lib/purchaseWatch";
 import helpers from "utils/helpers";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("dialogs/alert", () => ({ default: vi.fn() }));
+vi.mock("lib/linkPurchases", () => ({ default: vi.fn() }));
 vi.mock("lib/purchaseWatch", () => ({ watchPurchase: vi.fn() }));
 vi.mock("utils/helpers", () => ({
 	default: {
@@ -125,4 +127,23 @@ test("passes on the store's error code, which says what went wrong", () => {
 	expect(onerror).toHaveBeenCalledExactlyOnceWith(12);
 	fail(1);
 	expect(onerror).toHaveBeenLastCalledWith(iap.USER_CANCELED);
+});
+
+test.each([
+	["is saved", () => Promise.resolve()],
+	["can't be saved", () => Promise.reject(new Error("Offline"))],
+])("links the purchase to the account once its order %s", async (_name, saveOrder) => {
+	let finish;
+	onpurchase.mockReturnValue(
+		new Promise((resolve) => {
+			finish = resolve;
+		}).then(saveOrder),
+	);
+	const bought = { ...purchase, isAcknowledged: true };
+	receive([bought]);
+	expect(linkPurchases).not.toHaveBeenCalled();
+	finish();
+	await vi.waitFor(() =>
+		expect(linkPurchases).toHaveBeenCalledExactlyOnceWith(bought),
+	);
 });

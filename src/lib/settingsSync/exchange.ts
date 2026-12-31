@@ -1,4 +1,5 @@
 import auth from "lib/auth";
+import linkPurchases, { finishLinking } from "lib/linkPurchases";
 import api, {
 	type AccountCopy,
 	type DocumentChanges,
@@ -139,8 +140,14 @@ export async function getUser(refresh = false) {
 	return user;
 }
 
+/** @param refresh Whether the user asked for it, so that nothing is answered from memory */
 export async function getProUser(refresh = false) {
-	const user = await getUser(refresh);
+	let user = await getUser(refresh);
+	if (!user.acode_pro) {
+		// Pro from a store may not have reached the account yet, for example right after the login.
+		await (refresh ? linkPurchases() : finishLinking());
+		user = await getUser();
+	}
 	if (!user.acode_pro)
 		throw new RequestError(403, { error: "Not a Pro account" });
 	return user;

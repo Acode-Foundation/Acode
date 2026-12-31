@@ -74,13 +74,10 @@ export default function ProPage({ theme } = {}) {
 						)}
 					/>
 					<Benefit icon="stars" text={strings["pro benefit icon"]} />
-					{/* Pro bought in a store isn't linked to the account, which sync needs. */}
-					{!usesStore && (
-						<Benefit
-							icon="cloud_uploadbackup"
-							text={strings["pro benefit sync"]}
-						/>
-					)}
+					<Benefit
+						icon="cloud_uploadbackup"
+						text={strings["pro benefit sync"]}
+					/>
 					<Benefit icon="favorite" text={strings["pro benefit open source"]} />
 				</ul>
 			</div>

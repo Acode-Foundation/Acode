@@ -1,4 +1,5 @@
 import config from "./config";
+import answers from "./linkPurchases/answers";
 
 /**
  * @typedef {object} User
@@ -104,6 +105,8 @@ class AuthService {
 
 		loggedInUser = null;
 		localStorage.removeItem(CACHE_USER_KEY);
+		// The next login asks again, also if Android closes the app meanwhile.
+		answers.forget();
 
 		try {
 			await this.#exec("logout");

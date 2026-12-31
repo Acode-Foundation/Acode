@@ -24,6 +24,7 @@ vi.mock("utils/helpers", () => ({
 }));
 vi.mock("lib/auth", () => ({ default: mocks.auth }));
 vi.mock("lib/config", () => ({ default: mocks.config }));
+vi.mock("lib/linkPurchases", () => ({ default: vi.fn() }));
 vi.mock("lib/customTab", () => ({ default: mocks.customTab }));
 vi.mock("lib/proEvents", () => ({
 	default: {
@@ -141,6 +142,20 @@ describe("shared Pro purchase flow", () => {
 		purchaseError(iap.USER_CANCELED);
 		await expect(retry).resolves.toBe(false);
 		expect(mocks.loader.destroy).toHaveBeenCalledTimes(2);
+	});
+	it("grants Pro to owners of the original product instead of selling it again", async () => {
+		iap.getPurchases.mockImplementation((ok) =>
+			ok([
+				{
+					productIds: ["acode_pro"],
+					purchaseState: 1,
+					isAcknowledged: true,
+				},
+			]),
+		);
+		await removeAds();
+		expect(mocks.config.HAS_PRO).toBe(true);
+		expect(iap.purchase).not.toHaveBeenCalled();
 	});
 	it("ignores updates for other products before granting the requested Pro purchase", async () => {
 		const pending = removeAds();

@@ -9,11 +9,15 @@ const ACCOUNT = { id: 7, acode_pro: 1 };
 let server;
 let account;
 let devices;
+let linkPurchases;
+let finishLinking;
 
 beforeEach(() => {
 	server = createSyncServer(ACCOUNT.id);
 	account = ACCOUNT;
 	devices = [];
+	linkPurchases = vi.fn();
+	finishLinking = vi.fn();
 	vi.stubGlobal("fetch", server.fetch);
 	vi.stubGlobal("window", new EventTarget());
 	vi.stubGlobal("document", new EventTarget());
@@ -717,6 +721,53 @@ it("needs a signed-in account with Pro, and never mixes accounts", async () => {
 	expect(server.requests).toHaveLength(length);
 });
 
+it("links Pro from a store to the account first", async () => {
+	const phone = await createDevice();
+	account = { id: 7, acode_pro: 0 };
+	linkPurchases.mockImplementation(async () => {
+		account = ACCOUNT;
+	});
+	await phone.enable();
+	expect(phone.sync.status.state).toBe("synced");
+
+	await phone.enable();
+	expect(linkPurchases).toHaveBeenCalledOnce();
+});
+
+it("waits for Pro from a store at a later sync, without asking for it again", async () => {
+	const phone = await createDevice();
+	await phone.enable();
+	account = { id: 7, acode_pro: 0 };
+	finishLinking.mockImplementation(async () => {
+		account = ACCOUNT;
+	});
+	await phone.run(() => phone.sync.sync());
+	expect(finishLinking).toHaveBeenCalledOnce();
+	expect(linkPurchases).not.toHaveBeenCalled();
+	expect(phone.sync.status.state).toBe("synced");
+});
+
+it.each([
+	["turned off", "disable"],
+	["deleted", "erase"],
+])("stays off when it is %s while Pro is being linked", async (_name, action) => {
+	const phone = await createDevice({ settings: { tabSize: 8 } });
+	account = { id: 7, acode_pro: 0 };
+	let finish;
+	linkPurchases.mockReturnValue(
+		new Promise((resolve) => {
+			finish = resolve;
+		}),
+	);
+	const enabled = phone.enable();
+	await vi.waitFor(() => expect(linkPurchases).toHaveBeenCalledOnce());
+	const stopped = phone.run(() => phone.sync[action]());
+	account = ACCOUNT;
+	finish();
+	await Promise.all([enabled, stopped]);
+	expect(phone.sync.status.state).toBe("off");
+});
+
 it.each([
 	["reads the account", "GET"],
 	["sends changes", "PATCH"],
@@ -806,6 +857,10 @@ async function createDevice({
 	vi.doMock("lib/auth", () => ({
 		default: { getLoggedInUser: async () => account },
 		loginEvents: { addListener: vi.fn() },
+	}));
+	vi.doMock("lib/linkPurchases", () => ({
+		default: linkPurchases,
+		finishLinking,
 	}));
 	vi.doMock("lib/reloadSettings", () => ({
 		applyChangedSettings: vi.fn(async () => {}),

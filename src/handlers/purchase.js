@@ -1,4 +1,5 @@
 import alert from "dialogs/alert";
+import linkPurchases from "lib/linkPurchases";
 import { watchPurchase } from "lib/purchaseWatch";
 import helpers from "utils/helpers";
 
@@ -83,6 +84,8 @@ export default function purchaseListener(
 			window.log("error", error);
 			onerror?.(error);
 		}
+		// Only now, because the server reads from a plugin's order which plugin was bought.
+		linkPurchases(purchase);
 	}
 
 	function watch({ purchaseToken }, pending) {
