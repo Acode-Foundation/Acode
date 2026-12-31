@@ -1,7 +1,6 @@
 package com.foxdebug.acode.sdcard
 
 import android.net.Uri
-import android.os.FileObserver
 import com.foxdebug.acode.MainActivity
 import com.foxdebug.acode.runtime.Callback
 import com.foxdebug.acode.runtime.Payload
@@ -54,8 +53,8 @@ class FileWatchTest {
         val reload = watch("reload")
         val sync = watch("sync")
 
-        ShadowInotify.send(file, FileObserver.MODIFY)
-        ShadowInotify.send(file, FileObserver.MODIFY)
+        ShadowInotify.modify(file)
+        ShadowInotify.modify(file)
 
         assertEquals(listOf(OK, OK), reload.statuses)
         assertEquals(listOf(OK, OK), sync.statuses)
@@ -67,7 +66,7 @@ class FileWatchTest {
         val sync = watch("sync")
 
         unwatch("sync")
-        ShadowInotify.send(file, FileObserver.MODIFY)
+        ShadowInotify.modify(file)
         assertEquals(listOf(OK), reload.statuses)
         assertEquals(emptyList<Int>(), sync.statuses)
 
@@ -83,7 +82,7 @@ class FileWatchTest {
         val direct = watch("direct")
         val linked = watch("linked", link)
 
-        ShadowInotify.send(file, FileObserver.MODIFY)
+        ShadowInotify.modify(file)
 
         assertEquals(listOf(OK), direct.statuses)
         assertEquals(listOf(OK), linked.statuses)
@@ -92,15 +91,45 @@ class FileWatchTest {
     @Test
     fun watchesTheFileThatReplacedAWatchedOne() {
         val first = watch("first")
-        file.delete()
-        ShadowInotify.send(file, FileObserver.DELETE_SELF)
+        ShadowInotify.delete(file)
         file.createNewFile()
         val second = watch("second")
 
-        ShadowInotify.send(file, FileObserver.MODIFY)
+        ShadowInotify.modify(file)
 
         assertEquals(listOf(OK, OK), first.statuses)
         assertEquals(listOf(OK), second.statuses)
+    }
+
+    @Test
+    fun keepsWatchingAMovedFileWhenItsOldPathIsWatchedAgain() {
+        val moved = File(folder.root, "moved.json")
+        watch("before")
+        ShadowInotify.move(file, moved)
+        val movedListener = watch("moved", moved)
+        file.createNewFile()
+        val newListener = watch("new")
+
+        ShadowInotify.modify(moved)
+        assertEquals(listOf(OK), movedListener.statuses)
+        assertEquals(emptyList<Int>(), newListener.statuses)
+
+        ShadowInotify.modify(file)
+        assertEquals(listOf(OK), movedListener.statuses)
+        assertEquals(listOf(OK), newListener.statuses)
+    }
+
+    @Test
+    fun keepsWatchingWhenAnOlderAppInstanceCloses() {
+        val olderSdcard = SDcard()
+        val older = watch("older", service = olderSdcard)
+        val current = watch("current")
+
+        olderSdcard.onDestroy()
+        ShadowInotify.modify(file)
+
+        assertEquals(emptyList<Int>(), older.statuses)
+        assertEquals(listOf(OK), current.statuses)
     }
 
     @Test
@@ -116,10 +145,10 @@ class FileWatchTest {
         assertEquals(listOf(Payload.Status.ERROR.ordinal), listener.statuses)
     }
 
-    private fun watch(id: String, target: File = file): Listener {
+    private fun watch(id: String, target: File = file, service: SDcard = sdcard): Listener {
         val listener = Listener()
         val args = JSONArray().put(Uri.fromFile(target).toString()).put(id)
-        sdcard.execute("watch file", args, listener)
+        service.execute("watch file", args, listener)
         return listener
     }
 

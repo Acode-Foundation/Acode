@@ -5,6 +5,8 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * Watches files the way Android does: a file has one watch per process, which belongs to
@@ -15,7 +17,7 @@ class ShadowInotify {
     @RealObject
     private lateinit var observer: FileObserver
     private lateinit var path: String
-    private var watchedFile: String? = null
+    private var watchedFile: Any? = null
 
     @Implementation
     protected fun __constructor__(path: String, mask: Int) {
@@ -42,19 +44,29 @@ class ShadowInotify {
 
     companion object {
         private const val IGNORED = 0x8000
-        private val observers = mutableMapOf<String, FileObserver>()
+        private val observers = mutableMapOf<Any, FileObserver>()
 
         val watchCount: Int
             get() = observers.size
 
         fun reset() = observers.clear()
 
-        fun send(file: File, event: Int) {
-            val watchedFile = identify(file)
-            observers[watchedFile]?.onEvent(event, null)
-            if (event == FileObserver.DELETE_SELF) observers.remove(watchedFile)
+        fun modify(file: File) {
+            observers[identify(file)]?.onEvent(FileObserver.MODIFY, null)
         }
 
-        private fun identify(file: File): String = file.canonicalPath
+        fun move(file: File, target: File) {
+            Files.move(file.toPath(), target.toPath())
+            observers[identify(target)]?.onEvent(FileObserver.MOVE_SELF, null)
+        }
+
+        fun delete(file: File) {
+            val watchedFile = identify(file)
+            Files.delete(file.toPath())
+            observers.remove(watchedFile)?.onEvent(FileObserver.DELETE_SELF, null)
+        }
+
+        private fun identify(file: File): Any =
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java).fileKey()
     }
 }
