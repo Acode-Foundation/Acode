@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { createRequire } from "node:module";
+import { EditorState } from "@codemirror/state";
+import { EditorView, keymap, runScopeHandlers } from "@codemirror/view";
+import { toCodeMirrorKey } from "cm/keyBindingUtils";
 import tag from "html-tag-js";
+import defaultKeyBindings from "lib/keyBindings";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
@@ -8,11 +12,15 @@ createRequire(import.meta.url)("html-tag-js/polyfill");
 const platform = vi.hoisted(() => ({ isIOS: false }));
 vi.mock("lib/platform", () => ({ default: platform }));
 
-const commands = vi.hoisted(() => ({ list: [] }));
+const commands = vi.hoisted(() => ({ list: [], update: null }));
 vi.mock("cm/commandRegistry", () => ({
 	getCommandKeyBindings: () => commands.list,
+	updateKeyBindings: (getChanges) => commands.update(getChanges),
 }));
+vi.mock("utils/helpers", () => ({ default: { error: vi.fn() } }));
+vi.mock("pages/keyBindings/shortcutRecorder", () => ({ default: vi.fn() }));
 
+import bindingActions from "pages/keyBindings/bindingActions";
 import getBindings, {
 	assignShortcut,
 	createSearch,
@@ -89,10 +97,41 @@ describe("shortcuts", () => {
 		platform.isIOS = true;
 		try {
 			expect(stringifyShortcut([readStroke(command)])).toBe("Ctrl-S");
-			expect(readStroke(option)).toMatchObject({ alt: true, key: "ß" });
+			const shortcut = stringifyShortcut([readStroke(option)]);
+			expect(shortcut).toBe("Alt-ß");
+			expect(formatShortcut(shortcut)).toBe("Alt+ß");
+			expect(toCodeMirrorKey(shortcut)).toBe("Alt-ß");
 		} finally {
 			platform.isIOS = false;
 		}
+	});
+
+	it.each([
+		["s", 83, false, "Ctrl-K S"],
+		["S", 83, true, "Ctrl-K Shift-S"],
+		["/", 191, false, "Ctrl-K /"],
+		["?", 191, true, "Ctrl-K ?"],
+		["ы", 83, false, "Ctrl-K ы"],
+		["Ы", 83, true, "Ctrl-K Ы"],
+	])("records a second key %s that runs in the editor", (...args) => {
+		const [key, keyCode, shiftKey, expected] = args;
+		const event = { key, keyCode, shiftKey };
+		const shortcut = stringifyShortcut([
+			...parseShortcut("Ctrl-K"),
+			readStroke({ ctrlKey: false, altKey: false, metaKey: false, ...event }),
+		]);
+		expect(shortcut).toBe(expected);
+
+		const run = vi.fn(() => true);
+		const extensions = keymap.of([{ key: toCodeMirrorKey(shortcut), run }]);
+		const view = new EditorView({ state: EditorState.create({ extensions }) });
+		const press = (init) =>
+			runScopeHandlers(view, new KeyboardEvent("keydown", init), "editor");
+		const isMac = /Mac/.test(navigator.platform);
+		press({ key: "k", keyCode: 75, ctrlKey: !isMac, metaKey: isMac });
+		press(event);
+		expect(run).toHaveBeenCalledOnce();
+		view.destroy();
 	});
 
 	it("ignores modifiers and keys that touch keyboards don't name", () => {
@@ -180,9 +219,53 @@ describe("binding list", () => {
 		expect(assignShortcut(bindings, "palette", "F6")).toEqual({
 			palette: "Ctrl-Shift-P|F1|F6",
 		});
-		const { palette, save } = byName(bindings);
-		expect(withoutShortcut(palette, "F1")).toBe("Ctrl-Shift-P");
-		expect(withoutShortcut(save, "Ctrl-S")).toBeNull();
+		expect(withoutShortcut(bindings, "palette", "F1")).toEqual({
+			palette: "Ctrl-Shift-P",
+		});
+		expect(withoutShortcut(bindings, "save", "Ctrl-S")).toEqual({ save: null });
+		expect(withoutShortcut(bindings, "removed", "Ctrl-S")).toEqual({});
+	});
+
+	it("marks two spellings of one key press as a conflict", () => {
+		commands.list = [
+			command("comment", "Toggle comment", ["Ctrl-Shift-/"]),
+			command("help", "Help", ["Ctrl-?"]),
+			command("zoom", "Zoom", ["Ctrl-+", "Ctrl-="]),
+		];
+		const { comment, help, zoom } = byName(getBindings());
+		expect(comment.shortcuts).toEqual([
+			{ key: "Ctrl-Shift-/", runsInstead: "Help", alsoUsedBy: [] },
+		]);
+		expect(help.shortcuts).toEqual([
+			{ key: "Ctrl-?", runsInstead: null, alsoUsedBy: ["Toggle comment"] },
+		]);
+		expect(zoom.hasConflict).toBe(false);
+	});
+
+	it("has no conflicts between the default shortcuts", () => {
+		commands.list = Object.entries(defaultKeyBindings).map(([name, binding]) =>
+			command(name, name, binding.key?.split("|") ?? []),
+		);
+		const conflicts = getBindings().filter(({ hasConflict }) => hasConflict);
+		expect(conflicts.map(({ name }) => name)).toEqual([]);
+	});
+
+	it("removes shortcuts quickly one after another", async () => {
+		commands.list = [command("fold", "Fold", ["F1", "F2"])];
+		let saved = Promise.resolve();
+		commands.update = (getChanges) => {
+			saved = saved.then(() => {
+				const keys = getChanges().fold?.split("|") ?? [];
+				commands.list = [command("fold", "Fold", keys)];
+			});
+			return saved;
+		};
+		const [shown] = getBindings();
+		const actions = bindingActions(vi.fn());
+		actions.remove(shown, "F1");
+		actions.remove(shown, "F2");
+		await saved;
+		expect(getBindings()[0].shortcuts).toEqual([]);
 	});
 
 	it.each([
@@ -272,6 +355,23 @@ describe("shortcut recorder", () => {
 		await expect(result).resolves.toBe("Ctrl-K S");
 	});
 
+	it("keeps Shift only for the key it was pressed with", async () => {
+		const result = recorder({
+			title: "Fold",
+			confirmText: "Save",
+			shortcut: "Ctrl-K",
+		});
+		document.querySelector(".second-key").click();
+		press({ key: "S", keyCode: 83, shiftKey: true });
+		expect(shown()).toBe("CtrlKShiftS");
+		press({ key: "a", keyCode: 65 });
+		expect(shown()).toBe("CtrlKA");
+		document.querySelector('[data-modifier="shift"]').click();
+		press({ key: "b", keyCode: 66 });
+		confirmButton().click();
+		await expect(result).resolves.toBe("Ctrl-K Shift-B");
+	});
+
 	it("returns nothing when it is cancelled", async () => {
 		const result = recorder({ title: "Fold", confirmText: "Save" });
 		press({ key: "Escape", keyCode: 27 });
@@ -298,7 +398,7 @@ describe("shortcut recorder", () => {
 	}
 
 	function shown() {
-		return document.querySelector(".strokes").textContent.trim();
+		return document.querySelector(".strokes").textContent.replace(/\s/g, "");
 	}
 });
 

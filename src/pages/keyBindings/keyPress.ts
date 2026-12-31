@@ -41,12 +41,13 @@ export function readStroke(event: KeyboardEvent): Stroke | null {
 	if (Array.from(key).length > 1) return { ctrl, alt, shift, key };
 
 	const baseKey = getBaseKey(keyCode);
-	// Option types another character on Apple keyboards, and it is matched by that.
-	if (platform.isIOS && alt && !ctrl) {
-		return { ctrl, alt, shift: false, key: getSafeKey(key) };
-	}
 	if (/^[a-z]$/i.test(key)) {
 		return { ctrl, alt, shift, key: key.toLowerCase() };
+	}
+	// Without Ctrl or Alt a key is matched only by the character it types. So is
+	// Option on Apple keyboards, where it types another character.
+	if (!ctrl && (!alt || platform.isIOS)) {
+		return { ctrl, alt, ...getSafeKey(key) };
 	}
 	if (baseKey && (alt || key.charCodeAt(0) > 127)) {
 		return { ctrl, alt, shift, key: baseKey };
@@ -66,7 +67,7 @@ export function readTypedKey(text: string): Partial<Stroke> | null {
 	const character = Array.from(text).pop();
 	if (!character) return null;
 	if (character === " ") return { key: "Space" };
-	if (character === "|") return { key: "\\", shift: true };
+	if (character === "|") return getSafeKey(character);
 	return { key: character.toLowerCase() };
 }
 
@@ -78,6 +79,6 @@ function getBaseKey(keyCode: number): string | null {
 }
 
 /** "|" separates shortcuts in the key bindings file. */
-function getSafeKey(key: string): string {
-	return key === "|" ? "\\" : key.toLowerCase();
+function getSafeKey(key: string): Pick<Stroke, "key" | "shift"> {
+	return key === "|" ? { key: "\\", shift: true } : { key, shift: false };
 }

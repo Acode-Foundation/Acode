@@ -33,10 +33,7 @@ export default function keyBindingsView(): KeyBindingsView {
 	let filter: Filter = "all";
 	let frame = 0;
 	const list = bindingListView({
-		...bindingActions(
-			() => bindings,
-			(name) => list.focus(name),
-		),
+		...bindingActions((name) => list.focus(name)),
 		toggle,
 	});
 

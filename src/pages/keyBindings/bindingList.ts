@@ -2,6 +2,7 @@ import {
 	type CommandKeyBinding,
 	getCommandKeyBindings,
 } from "cm/commandRegistry";
+import getLostShortcuts from "./lostShortcuts";
 import {
 	formatShortcut,
 	getStrokeLabels,
@@ -30,6 +31,9 @@ export interface Binding {
 	shortcuts: BindingShortcut[];
 }
 
+/** Command name to its new shortcuts, separated by "|" */
+export type ShortcutChanges = Record<string, string | null>;
+
 export interface ShortcutUser {
 	name: string;
 	title: string;
@@ -42,22 +46,18 @@ export default function getBindings(): Binding[] {
 	const titles = new Map(
 		commands.map(({ name, description }) => [name, getTitle(description)]),
 	);
-	const losers = commands.flatMap(({ name, shortcuts }) =>
-		shortcuts
-			.filter(({ shadowedBy }) => shadowedBy)
-			.map(({ key, shadowedBy }) => ({ name, key, shadowedBy })),
-	);
+	const lostShortcuts = getLostShortcuts(commands);
 
 	return commands
 		.map((command) => {
-			const shortcuts = command.shortcuts.map(({ key, shadowedBy }) => ({
+			const shortcuts = command.shortcuts.map(({ key }) => ({
 				key,
-				runsInstead: (shadowedBy && titles.get(shadowedBy)) || null,
-				alsoUsedBy: losers
+				runsInstead: getRunsInstead(command.name, key),
+				alsoUsedBy: lostShortcuts
 					.filter(
-						(loser) =>
-							loser.shadowedBy === command.name &&
-							shortcutsCollide(loser.key, key),
+						(lost) =>
+							lost.shadowedBy === command.name &&
+							shortcutsCollide(lost.key, key),
 					)
 					.map(({ name }) => titles.get(name) ?? name),
 			}));
@@ -75,6 +75,13 @@ export default function getBindings(): Binding[] {
 			};
 		})
 		.sort((left, right) => left.title.localeCompare(right.title));
+
+	function getRunsInstead(name: string, key: string): string | null {
+		const lost = lostShortcuts.find(
+			(shortcut) => shortcut.name === name && shortcut.key === key,
+		);
+		return (lost && titles.get(lost.shadowedBy)) ?? null;
+	}
 }
 
 /**
@@ -86,8 +93,8 @@ export function assignShortcut(
 	name: string,
 	key: string,
 	replacedKey?: string,
-): Record<string, string | null> {
-	const changes: Record<string, string | null> = {};
+): ShortcutChanges {
+	const changes: ShortcutChanges = {};
 	for (const binding of bindings) {
 		const kept = binding.shortcuts.filter(
 			(shortcut) => !shortcutsCollide(shortcut.key, key),
@@ -116,12 +123,16 @@ export function assignShortcut(
 	return changes;
 }
 
-/** The command's remaining shortcuts */
+/** The change that takes a shortcut from a command */
 export function withoutShortcut(
-	{ shortcuts }: Binding,
+	bindings: Binding[],
+	name: string,
 	key: string,
-): string | null {
-	return joinKeys(shortcuts.filter((shortcut) => shortcut.key !== key));
+): ShortcutChanges {
+	const binding = bindings.find((candidate) => candidate.name === name);
+	if (!binding) return {};
+	const kept = binding.shortcuts.filter((shortcut) => shortcut.key !== key);
+	return { [name]: joinKeys(kept) };
 }
 
 /** The other commands' shortcuts that can't work next to this one. */

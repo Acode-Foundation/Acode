@@ -1793,13 +1793,14 @@ export function onKeyBindingsChange(listener) {
 
 /**
  * Change the shortcuts of some commands, on disk and in every open editor.
- * @param {Record<string, string | null>} changes Command name to its new keys,
- * separated by "|". A command given its default keys is no longer customized.
+ * @param {() => Record<string, string | null>} getChanges Command name to its
+ * new keys, separated by "|". It is called once earlier changes are applied. A
+ * command given its default keys is no longer customized.
  */
-export function updateKeyBindings(changes) {
+export function updateKeyBindings(getChanges) {
 	return saveKeyBindings(() => {
 		const bindings = { ...resolvedKeyBindings };
-		for (const [name, key] of Object.entries(changes)) {
+		for (const [name, key] of Object.entries(getChanges())) {
 			if (keyBindings[name]) {
 				bindings[name] = { ...(bindings[name] ?? keyBindings[name]), key };
 				continue;

@@ -91,12 +91,7 @@ export function parseShortcut(shortcut: string): Stroke[] {
 export function stringifyShortcut(strokes: Stroke[]): string {
 	return strokes
 		.map(({ ctrl, alt, shift, key }) =>
-			[
-				ctrl && "Ctrl",
-				alt && "Alt",
-				shift && "Shift",
-				key.length === 1 ? key.toUpperCase() : key,
-			]
+			[ctrl && "Ctrl", alt && "Alt", shift && "Shift", capitalize(key)]
 				.filter(Boolean)
 				.join("-"),
 		)
@@ -111,7 +106,7 @@ export function getStrokeLabels(stroke: Stroke): string[] {
 }
 
 export function getKeyLabel(key: string): string {
-	return KEY_LABELS[key] ?? (key.length === 1 ? key.toUpperCase() : key);
+	return KEY_LABELS[key] ?? capitalize(key);
 }
 
 export function formatShortcut(shortcut: string): string {
@@ -133,6 +128,11 @@ export function shortcutsCollide(left: string, right: string): boolean {
 	);
 }
 
+/** Whether it names a key by the symbol it types with Shift, like Ctrl-? */
+export function hasShiftedSymbol(shortcut: string): boolean {
+	return parseShortcut(shortcut).some(({ key }) => key in UNSHIFTED_KEYS);
+}
+
 /** Whether two "|" separated lists hold the same shortcuts, in any order. */
 export function hasSameShortcuts(
 	left: string | null,
@@ -148,6 +148,11 @@ function toComparableList(shortcuts: string | null): string {
 		.filter(Boolean)
 		.sort()
 		.join("|");
+}
+
+/** Other characters are matched exactly, and "ß" would even become "SS". */
+function capitalize(key: string): string {
+	return /^[a-z]$/.test(key) ? key.toUpperCase() : key;
 }
 
 /** Ctrl-? and Ctrl-Shift-/ are the same key press. */

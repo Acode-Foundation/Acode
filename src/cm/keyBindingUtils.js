@@ -120,6 +120,10 @@ function toCodeMirrorKeyStroke(stroke) {
 	const orderedModifiers = MODIFIER_ORDER.filter((modifier) =>
 		modifiers.has(modifier),
 	);
+	// CodeMirror matches a letter typed with only Shift in its uppercase form.
+	if (orderedModifiers.join() === "Shift" && /^[a-z]$/.test(key)) {
+		key = key.toUpperCase();
+	}
 	return orderedModifiers.length ? `${orderedModifiers.join("-")}-${key}` : key;
 }
 

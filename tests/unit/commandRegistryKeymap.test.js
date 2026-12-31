@@ -224,10 +224,10 @@ it("saves edited shortcuts and tells its own writes from outside ones", async ()
 	const onChange = vi.fn();
 	const stopListening = registry.onKeyBindingsChange(onChange);
 
-	await registry.updateKeyBindings({
+	await registry.updateKeyBindings(() => ({
 		toggleSidebar: "Ctrl-Alt-B",
 		plugin: "F7",
-	});
+	}));
 	expect(file.content.toggleSidebar.key).toBe("Ctrl-Alt-B");
 	expect(file.content.toggleSidebar.description).toBe("toggleSidebar");
 	expect(file.content.plugin).toEqual({ key: "F7", editorOnly: true });
@@ -242,13 +242,13 @@ it("saves edited shortcuts and tells its own writes from outside ones", async ()
 
 	stopListening();
 	onChange.mockClear();
-	await registry.updateKeyBindings({ plugin: "F6" });
+	await registry.updateKeyBindings(() => ({ plugin: "F6" }));
 	expect(onChange).not.toHaveBeenCalled();
 	expect(file.content.toggleSidebar.key).toBe("Ctrl-Alt-B");
-	await registry.updateKeyBindings({ plugin: "F5" });
+	await registry.updateKeyBindings(() => ({ plugin: "F5" }));
 	expect(file.content).not.toHaveProperty("plugin");
 
-	await registry.updateKeyBindings({ toggleSidebar: null });
+	await registry.updateKeyBindings(() => ({ toggleSidebar: null }));
 	await registry.restoreDefaultKeyBindings();
 	expect(file.content.toggleSidebar.key).toBe("Ctrl-B");
 });
@@ -259,18 +259,18 @@ it("keeps the shortcuts in use when saving them fails", async () => {
 	});
 	file.error = new Error("Disk full");
 	await expect(
-		registry.updateKeyBindings({ toggleSidebar: null }),
+		registry.updateKeyBindings(() => ({ toggleSidebar: null })),
 	).rejects.toThrow("Disk full");
 	expect(registry.getResolvedKeyBindings().toggleSidebar.key).toBe("Ctrl-B");
 
 	file.error = null;
-	await registry.updateKeyBindings({ toggleSidebar: null });
+	await registry.updateKeyBindings(() => ({ toggleSidebar: null }));
 	expect(registry.getResolvedKeyBindings().toggleSidebar.key).toBeNull();
 });
 
 it("lists every command with the shortcuts it lost", async () => {
 	const { registry } = await loadRegistryWithFile({ toggleSidebar: "Ctrl-B" });
-	await registry.updateKeyBindings({ plugin: "Ctrl-B|F7" });
+	await registry.updateKeyBindings(() => ({ plugin: "Ctrl-B|F7" }));
 	const plugin = registry
 		.getCommandKeyBindings()
 		.find(({ name }) => name === "plugin");

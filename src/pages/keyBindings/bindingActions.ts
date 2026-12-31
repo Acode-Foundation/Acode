@@ -1,9 +1,10 @@
 import { updateKeyBindings } from "cm/commandRegistry";
 import helpers from "utils/helpers";
-import {
+import getBindings, {
 	assignShortcut,
 	type Binding,
 	getUsers,
+	type ShortcutChanges,
 	withoutShortcut,
 } from "./bindingList";
 import type { BindingActions } from "./bindingRow";
@@ -12,21 +13,19 @@ import { formatShortcut } from "./shortcuts";
 
 /**
  * The ways to change a command's shortcuts, saved right away
- * @param getBindings The bindings as they are now
  * @param focus Returns to a command after its dialog closes
  */
 export default function bindingActions(
-	getBindings: () => Binding[],
 	focus: (name: string) => void,
 ): Omit<BindingActions, "toggle"> {
 	return {
 		add: (binding) => record(binding),
 		edit: (binding, key) => record(binding, key),
-		remove: (binding, key) =>
-			save({ [binding.name]: withoutShortcut(binding, key) }),
+		remove: ({ name }, key) =>
+			save((bindings) => withoutShortcut(bindings, name, key)),
 		claim: ({ name }, key) =>
-			save(assignShortcut(getBindings(), name, key, key)),
-		reset: ({ name, defaultKey }) => save({ [name]: defaultKey }),
+			save((bindings) => assignShortcut(bindings, name, key, key)),
+		reset: ({ name, defaultKey }) => save(() => ({ [name]: defaultKey })),
 	};
 
 	async function record(
@@ -43,13 +42,17 @@ export default function bindingActions(
 				),
 		});
 		focus(name);
-		if (key) save(assignShortcut(getBindings(), name, key, replacedKey));
+		if (!key) return;
+		save((bindings) => assignShortcut(bindings, name, key, replacedKey));
 	}
 }
 
-async function save(changes: Record<string, string | null>): Promise<void> {
+/** The list on screen can be older than a change that is still being saved. */
+async function save(
+	getChanges: (bindings: Binding[]) => ShortcutChanges,
+): Promise<void> {
 	try {
-		await updateKeyBindings(changes);
+		await updateKeyBindings(() => getChanges(getBindings()));
 	} catch (error) {
 		helpers.error(error as Error);
 	}

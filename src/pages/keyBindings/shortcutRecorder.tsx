@@ -6,6 +6,7 @@ import {
 	getKeyLabel,
 	isTypingStroke,
 	MODIFIERS,
+	type Modifier,
 	parseShortcut,
 	SPECIAL_KEYS,
 	type Stroke,
@@ -34,6 +35,7 @@ export default function shortcutRecorder({
 	return new Promise((resolve) => {
 		let strokes = shortcut ? parseShortcut(shortcut) : [EMPTY_STROKE];
 		let activeIndex = 0;
+		let isShiftPressed = false;
 		let isClosed = false;
 		const $input = (
 			<input
@@ -53,7 +55,7 @@ export default function shortcutRecorder({
 			<button
 				type="button"
 				data-modifier={modifier}
-				onclick={() => edit({ [modifier]: !strokes[activeIndex][modifier] })}
+				onclick={() => toggleModifier(modifier)}
 			>
 				{label}
 			</button>
@@ -144,8 +146,15 @@ export default function shortcutRecorder({
 			if (!stroke) return;
 			event.preventDefault();
 			if (event.repeat) return;
+			if (!isTypingStroke(stroke)) {
+				isShiftPressed = false;
+				edit(stroke);
+				return;
+			}
 			// A plain key joins the modifiers that were tapped.
-			edit(isTypingStroke(stroke) ? { key: stroke.key } : stroke);
+			const isShiftTapped = strokes[activeIndex].shift && !isShiftPressed;
+			isShiftPressed = stroke.shift && !isShiftTapped;
+			edit({ key: stroke.key, shift: stroke.shift || isShiftTapped });
 		}
 
 		function recordTyping(event: Event): void {
@@ -165,13 +174,20 @@ export default function shortcutRecorder({
 			update();
 		}
 
+		function toggleModifier(modifier: Modifier): void {
+			isShiftPressed = false;
+			edit({ [modifier]: !strokes[activeIndex][modifier] });
+		}
+
 		function clear(): void {
+			isShiftPressed = false;
 			$input.value = "";
 			edit(EMPTY_STROKE);
 		}
 
 		function select(index: number): void {
 			activeIndex = index;
+			isShiftPressed = false;
 			update();
 		}
 
