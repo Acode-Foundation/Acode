@@ -78,6 +78,7 @@ import {
 import { foldAllCodeBlocks, unfoldAllCodeBlocks } from "cm/foldingCommands";
 import {
 	canonicalizeKeyBinding,
+	canStartChord,
 	keyBindingsConflict,
 	toCodeMirrorKey,
 } from "cm/keyBindingUtils";
@@ -91,6 +92,7 @@ import keyBindings, {
 } from "lib/keyBindings";
 import platform from "lib/platform";
 import settings from "lib/settings";
+import areEqual from "utils/areEqual";
 import Url from "utils/Url";
 
 const commandKeymapCompartment = new Compartment();
@@ -398,6 +400,7 @@ function registerCoreCommands() {
 		readOnly: true,
 		requiresView: false,
 		run() {
+			if (isPageActive()) return false;
 			acode.exec("rename");
 			return true;
 		},
@@ -476,6 +479,7 @@ function registerCoreCommands() {
 		readOnly: true,
 		requiresView: false,
 		run() {
+			if (isPageActive()) return false;
 			acode.exec("goto");
 			return true;
 		},
@@ -555,6 +559,7 @@ function registerCoreCommands() {
 		readOnly: true,
 		requiresView: false,
 		run() {
+			if (isPageActive()) return false;
 			acode.exec("syntax");
 			return true;
 		},
@@ -1518,6 +1523,10 @@ async function openInAppBrowserCommand() {
 	return true;
 }
 
+function isPageActive() {
+	return editorManager.activeFile?.type === "page";
+}
+
 function adjustFontSize(delta) {
 	const current = settings?.value?.fontSize || "12px";
 	const numeric = Number.parseInt(current, 10) || 12;
@@ -1540,7 +1549,16 @@ function parseKeyString(keyString) {
 	return String(keyString)
 		.split("|")
 		.map((combo) => combo.trim())
-		.filter(Boolean);
+		.filter((combo) => toCodeMirrorKey(combo))
+		.filter(isFirstSpelling);
+}
+
+/** Ctrl-J and Cmd-J are the same key press here. */
+function isFirstSpelling(combo, index, combos) {
+	const key = canonicalizeKeyBinding(combo);
+	return (
+		combos.findIndex((other) => canonicalizeKeyBinding(other) === key) === index
+	);
 }
 
 function hasOwnBindingOverride(name) {
@@ -1607,7 +1625,8 @@ function rebuildKeymap() {
 		const combos = parseKeyString(keySource);
 		combos.forEach((combo) => {
 			const cmKey = toCodeMirrorKey(combo);
-			if (!cmKey) return;
+			const [firstKey, secondKey] = cmKey.split(" ");
+			if (secondKey && !canStartChord(firstKey)) return;
 			candidates.push({
 				name,
 				key: cmKey,
@@ -1671,6 +1690,9 @@ function rebuildKeymap() {
 			key: candidate.key,
 			run: (view) => executeCommand(candidate.name, view),
 			preventDefault: true,
+			scope: commandMap.get(candidate.name).requiresView
+				? "editor"
+				: "editor app",
 		});
 	}
 
@@ -1811,9 +1833,9 @@ export function updateKeyBindings(getChanges) {
 				continue;
 			}
 			bindings[name] = {
-				...bindings[name],
+				...(bindings[name] ??
+					(command && { editorOnly: isEditorOnly(command) })),
 				key,
-				...(command ? { editorOnly: isEditorOnly(command) } : {}),
 			};
 		}
 		return bindings;
@@ -1832,10 +1854,12 @@ export function restoreDefaultKeyBindings() {
 export async function isKeyBindingFileChanged() {
 	await keyBindingsSaved;
 	try {
-		const bindings = await fsOperation(KEYBINDING_FILE).readFile("json");
-		return JSON.stringify(bindings) !== JSON.stringify(resolvedKeyBindings);
-	} catch {
-		return true;
+		return !areEqual(await readKeyBindings(), resolvedKeyBindings);
+	} catch (error) {
+		// The shortcuts in use stay, and the file is left for the user to correct.
+		console.error("Failed to read the key bindings file:", error);
+		toast?.(strings["backup invalid keybindings"]);
+		return false;
 	}
 }
 
@@ -1849,11 +1873,13 @@ export function getCommandKeymapExtension() {
 	return commandKeymapCompartment.of(cachedKeymapExtension);
 }
 
-export async function setKeyBindings(view) {
-	await loadCustomKeyBindings();
-	rebuildKeymap();
-	applyKeymapToViews(view);
-	return getKeyBindingConflicts();
+export function setKeyBindings(view) {
+	return queueKeyBindingTask(async () => {
+		await loadCustomKeyBindings();
+		rebuildKeymap();
+		applyKeymapToViews(view);
+		return getKeyBindingConflicts();
+	});
 }
 
 function applyKeymapToViews(view) {
@@ -1869,15 +1895,42 @@ function applyKeymapToViews(view) {
 }
 
 function saveKeyBindings(getBindings) {
-	const save = keyBindingsSaved.then(async () => {
+	return queueKeyBindingTask(async () => {
+		await applyOutsideChanges();
 		const bindings = getBindings();
 		await writeKeyBindings(bindings);
 		resolvedKeyBindings = bindings;
 		rebuildKeymap();
 		applyKeymapToViews();
 	});
-	keyBindingsSaved = save.catch(() => {});
-	return save;
+}
+
+/** Loads and saves run one at a time, so that none undoes another. */
+function queueKeyBindingTask(task) {
+	const result = keyBindingsSaved.then(task);
+	keyBindingsSaved = result.catch(() => {});
+	return result;
+}
+
+/** Settings sync or the user can have written the file since it was loaded. */
+async function applyOutsideChanges() {
+	try {
+		const bindings = await readKeyBindings();
+		if (areEqual(bindings, resolvedKeyBindings)) return;
+		resolvedKeyBindings = bindings;
+		rebuildKeymap();
+		applyKeymapToViews();
+	} catch (error) {
+		console.error("Saving the key bindings in use instead:", error);
+	}
+}
+
+async function readKeyBindings() {
+	const bindings = await fsOperation(KEYBINDING_FILE).readFile("json");
+	if (!bindings || typeof bindings !== "object" || Array.isArray(bindings)) {
+		throw new TypeError("Key bindings must be a JSON object");
+	}
+	return bindings;
 }
 
 async function writeKeyBindings(bindings) {
@@ -1892,7 +1945,8 @@ async function writeKeyBindings(bindings) {
 }
 
 function getDefaultKey({ name, defaultKey }) {
-	return keyBindings[name] ? keyBindings[name].key : defaultKey;
+	const key = keyBindings[name] ? keyBindings[name].key : defaultKey;
+	return parseKeyString(key).join("|") || null;
 }
 
 function isEditorOnly({ name, requiresView }) {
@@ -1903,15 +1957,7 @@ async function loadCustomKeyBindings() {
 	try {
 		const bindingsFile = fsOperation(KEYBINDING_FILE);
 		if (await bindingsFile.exists()) {
-			const bindings = await bindingsFile.readFile("json");
-			if (
-				!bindings ||
-				typeof bindings !== "object" ||
-				Array.isArray(bindings)
-			) {
-				throw new TypeError("Key bindings must be a JSON object");
-			}
-
+			const bindings = await readKeyBindings();
 			let updated = false;
 			Object.keys(keyBindings).forEach((key) => {
 				if (!(key in bindings)) {
@@ -1921,7 +1967,7 @@ async function loadCustomKeyBindings() {
 			});
 			resolvedKeyBindings = bindings;
 			if (updated) {
-				bindingsFile
+				await bindingsFile
 					.writeFile(JSON.stringify(bindings, undefined, 2))
 					.catch((error) => {
 						window.log?.("error", "Failed to back-fill new key bindings!");
@@ -1929,11 +1975,11 @@ async function loadCustomKeyBindings() {
 					});
 			}
 		} else {
-			throw new Error("Key binding file not found");
+			await resetKeyBindings();
+			resolvedKeyBindings = keyBindings;
 		}
 	} catch (error) {
-		await resetKeyBindings();
-		resolvedKeyBindings = keyBindings;
+		console.error("Failed to load key bindings:", error);
 	}
 }
 

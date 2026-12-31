@@ -650,7 +650,7 @@
 	"settings-info-app-floating-button": "Mostrar el botón flotante que abre las herramientas rápidas.",
 	"settings-info-app-font-manager": "Instala, administra o quita fuentes de la aplicación.",
 	"settings-info-app-fullscreen": "Esconde la barra de estado al usar Acode.",
-	"settings-info-app-keybindings": "Edita las combinaciones de teclas o reinicia los atajos del editor.",
+	"settings-info-app-keybindings": "Consulta, cambia y restablece los atajos de teclado.",
 	"settings-info-app-keyboard-mode": "Elige cómo se comporta el teclado al escribir.",
 	"settings-info-app-language": "Elige el lenguaje de la aplicación y las etiquetas traducidas.",
 	"settings-info-app-open-file-list-position": "Elige dónde aparece la lista de archivos activos.",

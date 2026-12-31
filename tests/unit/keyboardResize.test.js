@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { EditorState } from "@codemirror/state";
+import { keymap } from "@codemirror/view";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -102,6 +104,137 @@ it("sends the start events when the configuration arrives after the resize", asy
 	]);
 });
 
+it("keeps shortcuts typed in a tab page's input out of the hidden editor", async () => {
+	const { default: keyboard } = await import("handlers/keyboard");
+	const editor = document.createElement("div");
+	const onEditorKey = vi.fn();
+	editor.addEventListener("keydown", onEditorKey);
+	const state = EditorState.create();
+	vi.stubGlobal("editorManager", { editor: { contentDOM: editor, state } });
+	const page = document.createElement("div");
+	const input = document.createElement("input");
+	const press = (target) =>
+		keyboard({
+			target: page,
+			composedPath: () => [target],
+			key: "x",
+			ctrlKey: true,
+		});
+
+	press(input);
+	expect(onEditorKey).not.toHaveBeenCalled();
+	press(page);
+	expect(onEditorKey).toHaveBeenCalledOnce();
+});
+
+it("forwards which key was pressed to the editor", async () => {
+	const { default: keyboard } = await import("handlers/keyboard");
+	const contentDOM = document.createElement("div");
+	const onEditorKey = vi.fn();
+	contentDOM.addEventListener("keydown", onEditorKey);
+	vi.stubGlobal("editorManager", { editor: { contentDOM } });
+	const target = document.createElement("button");
+	keyboard({
+		target,
+		composedPath: () => [target],
+		key: "(",
+		keyCode: 57,
+		altKey: true,
+		shiftKey: true,
+	});
+	expect(onEditorKey.mock.calls[0][0].keyCode).toBe(57);
+});
+
+it("runs function keys pressed outside the editor", async () => {
+	const { default: keyboard } = await import("handlers/keyboard");
+	const toggleMenu = vi.fn(() => true);
+	const formatCode = vi.fn(() => true);
+	const state = EditorState.create({
+		extensions: keymap.of([
+			{ key: "F3", run: toggleMenu, scope: "editor app" },
+			{ key: "F2", run: formatCode },
+		]),
+	});
+	const contentDOM = document.createElement("div");
+	const onEditorKey = vi.fn();
+	contentDOM.addEventListener("keydown", onEditorKey);
+	const activeFile = { type: "editor" };
+	vi.stubGlobal("editorManager", { activeFile, editor: { contentDOM, state } });
+	const button = document.createElement("button");
+	const press = (key) =>
+		keyboard({
+			target: button,
+			composedPath: () => [button],
+			preventDefault() {},
+			key,
+		});
+
+	press("F2");
+	expect(onEditorKey.mock.calls[0][0].key).toBe("F2");
+
+	// The hidden editor must not get it.
+	activeFile.type = "page";
+	press("F2");
+	press("F3");
+	expect(formatCode).not.toHaveBeenCalled();
+	expect(toggleMenu).toHaveBeenCalledOnce();
+	expect(onEditorKey).toHaveBeenCalledOnce();
+});
+
+it("runs app shortcuts typed in a tab page's input, and nothing else", async () => {
+	const { default: keyboard } = await import("handlers/keyboard");
+	const save = vi.fn(() => true);
+	const cut = vi.fn(() => true);
+	const state = EditorState.create({
+		extensions: keymap.of([
+			{ key: "Ctrl-s", run: save, scope: "editor app" },
+			{ key: "Ctrl-x", run: cut },
+		]),
+	});
+	const contentDOM = document.createElement("div");
+	vi.stubGlobal("editorManager", { editor: { contentDOM, state } });
+	const input = document.createElement("input");
+	const page = document.createElement("div");
+	const press = (key, target) => {
+		const event = new KeyboardEvent("keydown", {
+			key,
+			ctrlKey: true,
+			cancelable: true,
+		});
+		Object.defineProperties(event, {
+			target: { value: target },
+			composedPath: { value: () => [input, target] },
+		});
+		keyboard(event);
+		return event.defaultPrevented;
+	};
+
+	expect(press("s", page)).toBe(true);
+	expect(save).toHaveBeenCalledOnce();
+	expect(press("x", page)).toBe(false);
+	expect(cut).not.toHaveBeenCalled();
+	// Dialogs and the sidebar are outside a shadow root.
+	expect(press("s", input)).toBe(false);
+	expect(save).toHaveBeenCalledOnce();
+});
+
+it("doesn't repeat a shortcut from a widget's shadow root in the editor", async () => {
+	const { default: keyboard } = await import("handlers/keyboard");
+	const contentDOM = document.createElement("div");
+	const widget = document.createElement("div");
+	contentDOM.append(widget);
+	const onEditorKey = vi.fn();
+	contentDOM.addEventListener("keydown", onEditorKey);
+	vi.stubGlobal("editorManager", { editor: { contentDOM } });
+	keyboard({
+		target: widget,
+		composedPath: () => [document.createElement("button"), widget, contentDOM],
+		key: "s",
+		ctrlKey: true,
+	});
+	expect(onEditorKey).not.toHaveBeenCalled();
+});
+
 async function lateResize(height, configuration) {
 	vi.stubGlobal("innerHeight", height);
 	const { promise, resolve } = Promise.withResolvers();
@@ -120,25 +253,3 @@ async function resize(height, configuration) {
 	await mocks.resize.get("resizeStart")();
 	await mocks.resize.get("resize")();
 }
-
-it("keeps shortcuts typed in a tab page's input out of the hidden editor", async () => {
-	const { default: keyboard } = await import("handlers/keyboard");
-	const editor = document.createElement("div");
-	const onEditorKey = vi.fn();
-	editor.addEventListener("keydown", onEditorKey);
-	vi.stubGlobal("editorManager", { editor: { contentDOM: editor } });
-	const page = document.createElement("div");
-	const input = document.createElement("input");
-	const press = (target) =>
-		keyboard({
-			target: page,
-			composedPath: () => [target],
-			key: "x",
-			ctrlKey: true,
-		});
-
-	press(input);
-	expect(onEditorKey).not.toHaveBeenCalled();
-	press(page);
-	expect(onEditorKey).toHaveBeenCalledOnce();
-});

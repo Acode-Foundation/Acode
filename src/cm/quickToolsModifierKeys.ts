@@ -105,10 +105,14 @@ export function getShortcutAlternatives(
 	keyString: string | null | undefined,
 ): string[] {
 	if (!keyString) return [];
-	return String(keyString)
-		.split("|")
-		.map(normalizeShortcutCombo)
-		.filter((combo): combo is string => Boolean(combo));
+	return (
+		String(keyString)
+			.split("|")
+			// Quick tools send one key press at a time, so they can't match a chord.
+			.filter((combo) => !/\s/.test(combo.trim()))
+			.map(normalizeShortcutCombo)
+			.filter((combo): combo is string => Boolean(combo))
+	);
 }
 
 export function normalizeShortcutCombo(combo: string): string | null {

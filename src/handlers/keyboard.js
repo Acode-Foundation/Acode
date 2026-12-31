@@ -1,3 +1,4 @@
+import { runScopeHandlers } from "@codemirror/view";
 import platform from "lib/platform";
 import { setBannerKeyboardVisible } from "lib/startAd";
 import {
@@ -56,15 +57,27 @@ export const keydownState = {
  */
 export default function keyboardHandler(e) {
 	// Inside a tab page's shadow DOM, e.target is the page instead of the input.
-	const $target = e.composedPath?.()[0] ?? e.target;
-	const { key, ctrlKey, shiftKey, altKey, metaKey } = e;
+	const path = e.composedPath();
+	const [$target] = path;
+	const { key, keyCode, ctrlKey, shiftKey, altKey, metaKey } = e;
+	const hasModifier = ctrlKey || shiftKey || altKey || metaKey;
+	const isFunctionKey = !hasModifier && /^F\d+$/.test(key);
 
 	if (shouldIgnoreEditorShortcutTarget($target)) {
 		keydownState.esc = key === "Escape";
+		const isInTabPage = $target !== e.target;
+		if (isInTabPage && (ctrlKey || altKey || metaKey || isFunctionKey)) {
+			runAppShortcut(e);
+		}
 		return;
 	}
 
-	if (!ctrlKey && !shiftKey && !altKey && !metaKey) return;
+	if (isFunctionKey && window.editorManager?.activeFile?.type !== "editor") {
+		// The hidden editor must not get keys pressed in another tab.
+		runAppShortcut(e);
+		return;
+	}
+	if (!hasModifier && !isFunctionKey) return;
 	if (["Control", "Alt", "Meta", "Shift"].includes(key)) return;
 
 	const target = window.editorManager?.editor?.contentDOM;
@@ -72,16 +85,28 @@ export default function keyboardHandler(e) {
 
 	// Physical keyboard events already reaching CodeMirror should not be
 	// re-dispatched from the document listener.
-	if ($target === target || (target.contains?.($target) ?? false)) return;
+	if (path.includes(target)) return;
 
 	const event = KeyboardEvent("keydown", {
 		key,
+		keyCode,
 		ctrlKey,
 		shiftKey,
 		altKey,
 		metaKey,
 	});
 	target?.dispatchEvent?.(event);
+}
+
+/**
+ * Runs a shortcut that doesn't need the editor, such as save or close tab, from
+ * an input of a tab page. The others stay with the input.
+ * @param {KeyboardEvent} e
+ */
+function runAppShortcut(e) {
+	const editor = window.editorManager?.editor;
+	if (!editor || e.defaultPrevented) return;
+	if (runScopeHandlers(editor, e, "app")) e.preventDefault();
 }
 
 /**

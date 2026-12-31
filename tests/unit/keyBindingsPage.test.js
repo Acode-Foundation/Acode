@@ -72,8 +72,19 @@ describe("shortcuts", () => {
 		],
 		[
 			"pipe",
-			{ key: "|", keyCode: 226, ctrlKey: true, shiftKey: true },
+			{ key: "|", keyCode: 220, ctrlKey: true, shiftKey: true },
 			"Ctrl-Shift-\\",
+		],
+		["pipe without Shift", { key: "|", keyCode: 192, ctrlKey: true }, "Ctrl-`"],
+		[
+			"symbol that needs Shift only on another layout",
+			{ key: "/", keyCode: 55, ctrlKey: true, shiftKey: true },
+			"Ctrl-/",
+		],
+		[
+			"digit that needs Shift on another layout",
+			{ key: "1", keyCode: 49, ctrlKey: true, shiftKey: true },
+			"Ctrl-1",
 		],
 		["other script", { key: "ы", keyCode: 83, ctrlKey: true }, "Ctrl-S"],
 		["space", { key: " ", keyCode: 32, ctrlKey: true }, "Ctrl-Space"],
@@ -141,6 +152,8 @@ describe("shortcuts", () => {
 		expect(readTypedKey("ab")).toEqual({ key: "b" });
 		expect(readTypedKey("|")).toEqual({ key: "\\", shift: true });
 		expect(readTypedKey("")).toBeNull();
+		expect(readTypedKey("\u3000")).toBeNull();
+		expect(readStroke({ key: "\u00a0", altKey: true })).toBeNull();
 	});
 
 	it("finds shortcuts that can't work together", () => {
@@ -279,6 +292,21 @@ describe("binding list", () => {
 	])("searches for %s", (query, count) => {
 		expect(getBindings().filter(createSearch(query))).toHaveLength(count);
 	});
+
+	it("finds a shortcut by any spelling of its key press", () => {
+		commands.list = [
+			command("zoom", "Zoom", ["Ctrl-+", "Ctrl-="]),
+			command("comment", "Toggle comment", ["Ctrl-Shift-/"]),
+			command("chord", "Chord", ["Ctrl-? Ctrl-Up"]),
+		];
+		const find = (shortcut) =>
+			getBindings()
+				.filter(createSearch(`"${formatShortcut(shortcut)}"`))
+				.map(({ name }) => name);
+		expect(find("Ctrl-Shift-=")).toEqual(["zoom"]);
+		expect(find("Ctrl-?")).toEqual(["chord", "comment"]);
+		expect(find("Ctrl-Shift-/ Ctrl-Up")).toEqual(["chord"]);
+	});
 });
 
 describe("shortcut recorder", () => {
@@ -355,6 +383,17 @@ describe("shortcut recorder", () => {
 		await expect(result).resolves.toBe("Ctrl-K S");
 	});
 
+	it("offers no second key after a key of the editor", async () => {
+		const result = recorder({ title: "Fold", confirmText: "Save" });
+		press({ key: " ", keyCode: 32, ctrlKey: true });
+		expect(document.querySelector(".second-key").disabled).toBe(true);
+		expect(confirmButton().disabled).toBe(false);
+		press({ key: "k", keyCode: 75, ctrlKey: true });
+		expect(document.querySelector(".second-key").disabled).toBe(false);
+		confirmButton().click();
+		await expect(result).resolves.toBe("Ctrl-K");
+	});
+
 	it("keeps Shift only for the key it was pressed with", async () => {
 		const result = recorder({
 			title: "Fold",
@@ -370,6 +409,37 @@ describe("shortcut recorder", () => {
 		press({ key: "b", keyCode: 66 });
 		confirmButton().click();
 		await expect(result).resolves.toBe("Ctrl-K Shift-B");
+	});
+
+	it("keeps modifiers only for the key they were pressed with", async () => {
+		const result = recorder({
+			title: "Fold",
+			confirmText: "Save",
+			shortcut: "Ctrl-K",
+		});
+		document.querySelector(".second-key").click();
+		press({ key: "S", keyCode: 83, ctrlKey: true, shiftKey: true });
+		expect(shown()).toBe("CtrlKCtrlShiftS");
+		press({ key: "u", keyCode: 85 });
+		expect(shown()).toBe("CtrlKU");
+		press({ key: "s", keyCode: 83, altKey: true });
+		type("u");
+		expect(shown()).toBe("CtrlKU");
+		document.querySelector('[data-modifier="alt"]').click();
+		press({ key: "b", keyCode: 66 });
+		confirmButton().click();
+		await expect(result).resolves.toBe("Ctrl-K Alt-B");
+	});
+
+	it("keeps the modifiers of the shortcut it opened with", async () => {
+		const result = recorder({
+			title: "Fold",
+			confirmText: "Save",
+			shortcut: "Ctrl-Shift-P",
+		});
+		press({ key: "u", keyCode: 85 });
+		confirmButton().click();
+		await expect(result).resolves.toBe("Ctrl-Shift-U");
 	});
 
 	it("returns nothing when it is cancelled", async () => {

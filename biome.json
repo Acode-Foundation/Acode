@@ -41,6 +41,7 @@
 		"includes": [
 			"src/**/*.js",
 			"src/**/*.ts",
+			"src/**/*.tsx",
 			"dev/**/*.js",
 			"src/lang/**/*.json",
 			"tests/**",

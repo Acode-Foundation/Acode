@@ -1,7 +1,9 @@
 import {
 	canonicalizeKeyBinding,
+	canStartChord,
 	keyBindingsConflict,
 	toCodeMirrorKey,
+	UNSHIFTED_KEYS,
 } from "cm/keyBindingUtils";
 import platform from "lib/platform";
 
@@ -23,30 +25,6 @@ const KEY_LABELS: Record<string, string> = {
 	Insert: "Ins",
 	PageDown: "PgDn",
 	PageUp: "PgUp",
-};
-/** What the symbols typed with Shift are on a US keyboard */
-export const UNSHIFTED_KEYS: Record<string, string> = {
-	"!": "1",
-	"@": "2",
-	"#": "3",
-	$: "4",
-	"%": "5",
-	"^": "6",
-	"&": "7",
-	"*": "8",
-	"(": "9",
-	")": "0",
-	_: "-",
-	"+": "=",
-	"{": "[",
-	"}": "]",
-	"|": "\\",
-	":": ";",
-	'"': "'",
-	"<": ",",
-	">": ".",
-	"?": "/",
-	"~": "`",
 };
 export const MODIFIERS: [Modifier, string][] = [
 	["ctrl", CTRL_LABEL],
@@ -115,9 +93,24 @@ export function formatShortcut(shortcut: string): string {
 		.join(" ");
 }
 
+/** Its label, the same for Ctrl-? and Ctrl-Shift-/. Also reads such a label. */
+export function toComparableLabel(shortcut: string): string {
+	const keys = shortcut.replaceAll(CTRL_LABEL, "Ctrl");
+	return formatShortcut(unshiftSymbols(keys)).toLowerCase();
+}
+
 /** Whether pressing it types text, so it can't start a shortcut. */
 export function isTypingStroke({ ctrl, alt, key }: Stroke): boolean {
-	return !ctrl && !alt && (key.length === 1 || key === "Space");
+	return !ctrl && !alt && (Array.from(key).length === 1 || key === "Space");
+}
+
+/** Whether a second key press can follow it */
+export function canTakeSecondKey(stroke: Stroke): boolean {
+	return (
+		Boolean(stroke.key) &&
+		!isTypingStroke(stroke) &&
+		canStartChord(stringifyShortcut([stroke]))
+	);
 }
 
 /** Whether both can't work together, as the same or as the start of the other. */

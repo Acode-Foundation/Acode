@@ -1,7 +1,6 @@
 import fsOperation from "fileSystem";
 import settingsPage from "components/settingsPage";
 import loader from "dialogs/loader";
-import actionStack from "lib/actionStack";
 import config from "lib/config";
 import fileIcons from "lib/fileIcons";
 import fonts from "lib/fonts";
@@ -11,6 +10,7 @@ import settingEffects from "lib/settingEffects";
 import appSettings from "lib/settings";
 import FontManager from "pages/fontManager";
 import QuickToolsSettings from "pages/quickTools";
+import closePages from "utils/closePages";
 import encodings, { getEncoding } from "utils/encodings";
 import helpers from "utils/helpers";
 import { isPlayStoreInstall } from "utils/installSource";
@@ -443,8 +443,7 @@ export default function otherSettings() {
 	async function callback(key, value) {
 		switch (key) {
 			case "keybindings":
-				actionStack.pop(2);
-				acode.exec("key-bindings");
+				if (await closePages()) acode.exec("key-bindings");
 				return;
 
 			case "quickToolsSettings":

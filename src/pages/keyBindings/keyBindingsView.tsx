@@ -104,8 +104,11 @@ export default function keyBindingsView(): KeyBindingsView {
 			[strings["key-bindings:reset-all"], "reset-all"],
 		],
 		onselect: (action) => {
-			if (action === "open-file") openFile(KEYBINDING_FILE, { render: true });
-			else resetAll();
+			if (action === "open-file") {
+				openFile(KEYBINDING_FILE, { render: true, encoding: "UTF-8" });
+			} else {
+				resetAll();
+			}
 		},
 	});
 	const stopListening = onKeyBindingsChange(scheduleRefresh);

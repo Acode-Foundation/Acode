@@ -3,6 +3,7 @@ import restoreTheme from "lib/restoreTheme";
 import { readStroke, readTypedKey } from "./keyPress";
 import { strokeKeys } from "./shortcutKeys";
 import {
+	canTakeSecondKey,
 	getKeyLabel,
 	isTypingStroke,
 	MODIFIERS,
@@ -35,14 +36,14 @@ export default function shortcutRecorder({
 	return new Promise((resolve) => {
 		let strokes = shortcut ? parseShortcut(shortcut) : [EMPTY_STROKE];
 		let activeIndex = 0;
-		let isShiftPressed = false;
+		let tapped = strokes[0];
 		let isClosed = false;
 		const $input = (
 			<input
 				type="text"
 				autocomplete="off"
 				autocapitalize="none"
-				autocorrect="off"
+				attr-autocorrect="off"
 				spellcheck={false}
 				enterKeyHint="done"
 				aria-label={strings["key-bindings:press-keys"]}
@@ -113,7 +114,7 @@ export default function shortcutRecorder({
 		);
 		const $mask = <span className="mask" onclick={cancel}></span>;
 
-		// Tapping a button must not close the on-screen keyboard.
+		// The input gets the key presses, so it has to keep the focus.
 		$box.addEventListener("mousedown", keepFocus);
 		actionStack.push({ id: ACTION_ID, action: cancel });
 		document.body.append($box, $mask);
@@ -127,7 +128,7 @@ export default function shortcutRecorder({
 			if (isPlain && key === "Tab") return;
 			if (isPlain && key === "Enter") {
 				event.preventDefault();
-				confirm();
+				if (!event.repeat) confirm();
 				return;
 			}
 			if (isPlain && key === "Escape") {
@@ -147,14 +148,12 @@ export default function shortcutRecorder({
 			event.preventDefault();
 			if (event.repeat) return;
 			if (!isTypingStroke(stroke)) {
-				isShiftPressed = false;
+				tapped = EMPTY_STROKE;
 				edit(stroke);
 				return;
 			}
-			// A plain key joins the modifiers that were tapped.
-			const isShiftTapped = strokes[activeIndex].shift && !isShiftPressed;
-			isShiftPressed = stroke.shift && !isShiftTapped;
-			edit({ key: stroke.key, shift: stroke.shift || isShiftTapped });
+			// A plain key joins the modifiers that were tapped or already set.
+			edit({ ...tapped, key: stroke.key, shift: stroke.shift || tapped.shift });
 		}
 
 		function recordTyping(event: Event): void {
@@ -164,7 +163,7 @@ export default function shortcutRecorder({
 				return;
 			}
 			const typedKey = readTypedKey(data || $input.value);
-			if (typedKey) edit(typedKey);
+			if (typedKey) edit({ ...tapped, ...typedKey });
 		}
 
 		function edit(changes: Partial<Stroke>): void {
@@ -175,19 +174,19 @@ export default function shortcutRecorder({
 		}
 
 		function toggleModifier(modifier: Modifier): void {
-			isShiftPressed = false;
 			edit({ [modifier]: !strokes[activeIndex][modifier] });
+			tapped = strokes[activeIndex];
 		}
 
 		function clear(): void {
-			isShiftPressed = false;
+			tapped = EMPTY_STROKE;
 			$input.value = "";
 			edit(EMPTY_STROKE);
 		}
 
 		function select(index: number): void {
+			if (index !== activeIndex) tapped = strokes[index];
 			activeIndex = index;
-			isShiftPressed = false;
 			update();
 		}
 
@@ -215,7 +214,8 @@ export default function shortcutRecorder({
 				strokes.length > 1
 					? strings["key-bindings:remove-second-key"]
 					: strings["key-bindings:add-second-key"];
-			$secondKey.disabled = strokes.length === 1 && !canStart(strokes[0]);
+			$secondKey.disabled =
+				strokes.length === 1 && !canTakeSecondKey(strokes[0]);
 
 			const users = isComplete() ? getUsers(stringifyShortcut(strokes)) : [];
 			$noteText.textContent = getNote(users);
@@ -251,7 +251,9 @@ export default function shortcutRecorder({
 		}
 
 		function isComplete(): boolean {
-			return canStart(strokes[0]) && strokes.every(({ key }) => Boolean(key));
+			const [first, second] = strokes;
+			if (!second) return canStart(first);
+			return canTakeSecondKey(first) && canEnd(second);
 		}
 
 		function confirm(): void {
@@ -281,6 +283,13 @@ function canStart(stroke: Stroke): boolean {
 	return Boolean(stroke.key) && !isTypingStroke(stroke);
 }
 
+/** Without Ctrl or Alt, Shift is already part of the symbol that a key types. */
+function canEnd(stroke: Stroke): boolean {
+	const isLetter = /^(?:[a-z]|Space)$/i.test(stroke.key);
+	const isTypedSymbol = isTypingStroke(stroke) && !isLetter;
+	return Boolean(stroke.key) && !(stroke.shift && isTypedSymbol);
+}
+
 function keepFocus(event: MouseEvent): void {
-	if ((event.target as Element).closest("button")) event.preventDefault();
+	event.preventDefault();
 }

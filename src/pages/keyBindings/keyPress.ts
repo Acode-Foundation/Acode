@@ -1,19 +1,7 @@
+import { getBaseKey, UNSHIFTED_KEYS } from "cm/keyBindingUtils";
 import platform from "lib/platform";
-import { type Stroke, UNSHIFTED_KEYS } from "./shortcuts";
+import type { Stroke } from "./shortcuts";
 
-const PUNCTUATION_KEY_CODES: Record<number, string> = {
-	186: ";",
-	187: "=",
-	188: ",",
-	189: "-",
-	190: ".",
-	191: "/",
-	192: "`",
-	219: "[",
-	220: "\\",
-	221: "]",
-	222: "'",
-};
 const IGNORED_KEYS = new Set([
 	"Alt",
 	"AltGraph",
@@ -38,6 +26,7 @@ export function readStroke(event: KeyboardEvent): Stroke | null {
 	if (!key || IGNORED_KEYS.has(key)) return null;
 	const ctrl = event.ctrlKey || (platform.isIOS && event.metaKey);
 	if (key === " ") return { ctrl, alt, shift, key: "Space" };
+	if (!key.trim()) return null;
 	if (Array.from(key).length > 1) return { ctrl, alt, shift, key };
 
 	const baseKey = getBaseKey(keyCode);
@@ -52,14 +41,12 @@ export function readStroke(event: KeyboardEvent): Stroke | null {
 	if (baseKey && (alt || key.charCodeAt(0) > 127)) {
 		return { ctrl, alt, shift, key: baseKey };
 	}
-	if (shift && UNSHIFTED_KEYS[key]) {
-		// Other layouts put these on different keys, so they are saved as typed.
-		if (UNSHIFTED_KEYS[key] === baseKey || key === "|") {
-			return { ctrl, alt, shift, key: UNSHIFTED_KEYS[key] };
-		}
-		return { ctrl, alt, shift: false, key };
+	if (key === "|" || (shift && UNSHIFTED_KEYS[key] === baseKey)) {
+		return baseKey ? { ctrl, alt, shift, key: baseKey } : null;
 	}
-	return { ctrl, alt, shift, key };
+	// Shift is part of the symbol, except with Cmd on Apple keyboards.
+	const isCommand = platform.isIOS && event.metaKey && !event.ctrlKey;
+	return { ctrl, alt, shift: shift && isCommand, key };
 }
 
 /** The key to save for a character typed on a touch keyboard. */
@@ -67,15 +54,9 @@ export function readTypedKey(text: string): Partial<Stroke> | null {
 	const character = Array.from(text).pop();
 	if (!character) return null;
 	if (character === " ") return { key: "Space" };
+	if (!character.trim()) return null;
 	if (character === "|") return getSafeKey(character);
 	return { key: character.toLowerCase() };
-}
-
-function getBaseKey(keyCode: number): string | null {
-	if (PUNCTUATION_KEY_CODES[keyCode]) return PUNCTUATION_KEY_CODES[keyCode];
-	const isLetterOrDigit =
-		(keyCode >= 48 && keyCode <= 57) || (keyCode >= 65 && keyCode <= 90);
-	return isLetterOrDigit ? String.fromCharCode(keyCode).toLowerCase() : null;
 }
 
 /** "|" separates shortcuts in the key bindings file. */

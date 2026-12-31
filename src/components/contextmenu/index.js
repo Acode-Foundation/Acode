@@ -293,6 +293,7 @@ export default function Contextmenu(content, options) {
 	}
 
 	function destroy() {
+		if ($el.parentElement) actionStack.remove("main-menu");
 		$el.removeEventListener("keydown", onMenuKeydown);
 		$el.remove();
 		$mask.remove();

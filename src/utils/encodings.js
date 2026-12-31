@@ -192,7 +192,7 @@ export async function decode(buffer, charset) {
 	let isJson = false;
 
 	if (charset === "json") {
-		charset = null;
+		charset = UTF8;
 		isJson = true;
 	}
 

@@ -650,7 +650,7 @@
 	"settings-info-app-floating-button": "Lebegő gyorsműveletgomb megjelenítése.",
 	"settings-info-app-font-manager": "Betűtípusok telepítése, kezelése vagy eltávolítása az alkalmazásból.",
 	"settings-info-app-fullscreen": "Rendszerszintű állapotsor elrejtése az Acode használatakor.",
-	"settings-info-app-keybindings": "A billentyűparancs-fájl szerkesztése vagy a gyorsbillentyűk alaphelyzetbe állítása.",
+	"settings-info-app-keybindings": "Billentyűparancsok megtekintése, módosítása és alaphelyzetbe állítása.",
 	"settings-info-app-keyboard-mode": "Válassza ki, hogyan viselkedjen a szoftveres billentyűzet szerkesztéskor.",
 	"settings-info-app-language": "Válassza ki az alkalmazás nyelvét és a lefordított feliratokat.",
 	"settings-info-app-open-file-list-position": "Válassza ki, hol jelenjen meg az aktív fájlok listája.",

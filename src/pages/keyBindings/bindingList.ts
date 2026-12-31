@@ -4,11 +4,11 @@ import {
 } from "cm/commandRegistry";
 import getLostShortcuts from "./lostShortcuts";
 import {
-	formatShortcut,
 	getStrokeLabels,
 	hasSameShortcuts,
 	parseShortcut,
 	shortcutsCollide,
+	toComparableLabel,
 } from "./shortcuts";
 
 export type BindingGroup = "app" | "editor" | "plugins";
@@ -94,6 +94,7 @@ export function assignShortcut(
 	key: string,
 	replacedKey?: string,
 ): ShortcutChanges {
+	if (!bindings.some((binding) => binding.name === name)) return {};
 	const changes: ShortcutChanges = {};
 	for (const binding of bindings) {
 		const kept = binding.shortcuts.filter(
@@ -101,7 +102,7 @@ export function assignShortcut(
 		);
 		if (binding.name !== name) {
 			if (kept.length < binding.shortcuts.length) {
-				changes[binding.name] = joinKeys(kept);
+				changes[binding.name] = getChangedKeys(binding, kept);
 			}
 			continue;
 		}
@@ -118,7 +119,7 @@ export function assignShortcut(
 						shortcut.key === replacedKey ? { key } : shortcut,
 					)
 			: [...kept, { key }];
-		changes[name] = joinKeys(assigned);
+		changes[name] = getChangedKeys(binding, assigned);
 	}
 	return changes;
 }
@@ -132,7 +133,7 @@ export function withoutShortcut(
 	const binding = bindings.find((candidate) => candidate.name === name);
 	if (!binding) return {};
 	const kept = binding.shortcuts.filter((shortcut) => shortcut.key !== key);
-	return { [name]: joinKeys(kept) };
+	return { [name]: getChangedKeys(binding, kept) };
 }
 
 /** The other commands' shortcuts that can't work next to this one. */
@@ -155,16 +156,16 @@ export function getUsers(
  * A shortcut in quotes matches only itself and what it starts.
  */
 export function createSearch(query: string): (binding: Binding) => boolean {
-	const search = query.trim().toLowerCase();
-	const [, exactShortcut] = search.match(/^"(.+)"$/) ?? [];
+	const [, exactShortcut] = query.trim().match(/^"(.+)"$/) ?? [];
 	if (exactShortcut) {
+		const label = `${toComparableLabel(exactShortcut)} `;
 		return ({ shortcuts }) =>
 			shortcuts.some(({ key }) =>
-				`${formatShortcut(key).toLowerCase()} `.startsWith(`${exactShortcut} `),
+				`${toComparableLabel(key)} `.startsWith(label),
 			);
 	}
 
-	const words = search.split(/\s+/).filter(Boolean);
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
 	return ({ name, title, shortcuts }) => {
 		const text = `${title} ${name}`.toLowerCase();
 		return words.every((word) => {
@@ -180,6 +181,15 @@ export function createSearch(query: string): (binding: Binding) => boolean {
 			});
 		});
 	};
+}
+
+/** The default keys are given as they are, however they were entered again. */
+function getChangedKeys(
+	{ defaultKey }: Binding,
+	shortcuts: { key: string }[],
+): string | null {
+	const keys = joinKeys(shortcuts);
+	return hasSameShortcuts(keys, defaultKey) ? defaultKey : keys;
 }
 
 function joinKeys(shortcuts: { key: string }[]): string | null {

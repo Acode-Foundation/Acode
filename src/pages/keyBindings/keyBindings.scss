@@ -39,7 +39,8 @@ $subtle-surface: rgba(127, 127, 127, 0.14);
 }
 
 .shortcut-keys {
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
 }
 
 .stroke kbd {
@@ -287,7 +288,7 @@ $subtle-surface: rgba(127, 127, 127, 0.14);
       align-items: center;
       justify-content: space-between;
       min-width: 0;
-      height: 44px;
+      min-height: 44px;
       padding: 0 4px 0 10px;
       border-radius: 8px;
       background: $subtle-surface;
@@ -360,7 +361,7 @@ $subtle-surface: rgba(127, 127, 127, 0.14);
   }
 }
 
-.shortcut-recorder {
+.prompt.shortcut-recorder {
   max-width: min(400px, calc(100vw - 24px));
   color: var(--popup-text-color);
 

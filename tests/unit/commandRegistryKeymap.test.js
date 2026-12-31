@@ -1,8 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
-async function loadRegistry(overrides = {}) {
+async function loadRegistry(overrides = {}, globals = {}) {
 	const keyBindingUtils = await import("cm/keyBindingUtils");
+	const { default: areEqual } = await import("utils/areEqual");
 	const stubs = Object.fromEntries(
 		[
 			"fileSystem",
@@ -14,7 +15,6 @@ async function loadRegistry(overrides = {}) {
 			"cm/foldAwareLineCommands",
 			"cm/foldingCommands",
 			"cm/lsp/clientLoader",
-			"components/toast",
 			"dialogs/prompt",
 			"handlers/quickTools",
 			"lib/platform",
@@ -39,6 +39,10 @@ async function loadRegistry(overrides = {}) {
 			},
 			"@codemirror/view": { keymap: { of: (bindings) => ({ bindings }) } },
 			"cm/keyBindingUtils": keyBindingUtils,
+			"components/toast": vi.fn(),
+			// The registry runs in its own realm, where objects have another constructor.
+			"utils/areEqual": (first, second) =>
+				areEqual(structuredClone(first), structuredClone(second)),
 			"lib/keyBindings": {
 				__esModule: true,
 				default: {},
@@ -47,7 +51,12 @@ async function loadRegistry(overrides = {}) {
 			},
 			...overrides,
 		},
-		{ editorManager: {}, KEYBINDING_FILE: "bindings.json" },
+		{
+			editorManager: {},
+			KEYBINDING_FILE: "bindings.json",
+			strings: {},
+			...globals,
+		},
 	);
 }
 
@@ -55,6 +64,25 @@ const appliedKeys = (view, call) =>
 	view.dispatch.mock.calls[call][0].effects.reconfigure.bindings.map(
 		(binding) => binding.key,
 	);
+
+it.each([
+	["renameFile", "rename"],
+	["gotoline", "goto"],
+	["modeSelect", "syntax"],
+])("runs %s for a file, but not for a page", async (name, action) => {
+	const exec = vi.fn();
+	const activeFile = { type: "page" };
+	const { executeCommand } = await loadRegistry(
+		{},
+		{ acode: { exec }, editorManager: { activeFile } },
+	);
+	expect(executeCommand(name)).toBe(false);
+	expect(exec).not.toHaveBeenCalled();
+
+	activeFile.type = "editor";
+	expect(executeCommand(name)).toBe(true);
+	expect(exec).toHaveBeenCalledExactlyOnceWith(action);
+});
 
 it("applies a burst of command registrations to the editor once, keeping reads current", async () => {
 	const registry = await loadRegistry();
@@ -268,6 +296,41 @@ it("keeps the shortcuts in use when saving them fails", async () => {
 	expect(registry.getResolvedKeyBindings().toggleSidebar.key).toBeNull();
 });
 
+it("keeps what something else wrote to the file", async () => {
+	const { registry, file } = await loadRegistryWithFile({
+		toggleSidebar: "Ctrl-B",
+	});
+	await registry.restoreDefaultKeyBindings();
+	file.content = { ...file.content, plugin: { key: "F9" } };
+
+	await registry.updateKeyBindings(() => ({ toggleSidebar: null }));
+	expect(file.content.toggleSidebar.key).toBeNull();
+	expect(file.content.plugin.key).toBe("F9");
+	expect(registry.getResolvedKeyBindings().plugin.key).toBe("F9");
+});
+
+it("keeps the shortcuts in use and the file while it can't be read", async () => {
+	const { registry, file } = await loadRegistryWithFile({
+		toggleSidebar: "Ctrl-B",
+	});
+	await registry.updateKeyBindings(() => ({ toggleSidebar: "F9" }));
+	file.readError = new SyntaxError("Unexpected end of JSON input");
+
+	expect(await registry.isKeyBindingFileChanged()).toBe(false);
+	await registry.setKeyBindings();
+	expect(registry.getResolvedKeyBindings().toggleSidebar.key).toBe("F9");
+	expect(file.content.toggleSidebar.key).toBe("F9");
+});
+
+it("keeps where a plugin's shortcut works when its keys change", async () => {
+	const { registry, file } = await loadRegistryWithFile({
+		toggleSidebar: "Ctrl-B",
+	});
+	file.content = { plugin: { key: "Ctrl-Alt-R" } };
+	await registry.updateKeyBindings(() => ({ plugin: "Ctrl-Alt-R|F7" }));
+	expect(file.content.plugin).toEqual({ key: "Ctrl-Alt-R|F7" });
+});
+
 it("lists every command with the shortcuts it lost", async () => {
 	const { registry } = await loadRegistryWithFile({ toggleSidebar: "Ctrl-B" });
 	await registry.updateKeyBindings(() => ({ plugin: "Ctrl-B|F7" }));
@@ -285,6 +348,37 @@ it("lists every command with the shortcuts it lost", async () => {
 			{ key: "F7", shadowedBy: null },
 		],
 	});
+});
+
+it("leaves out a chord that starts with a key of the editor", async () => {
+	const { registry } = await loadRegistryWithFile({ toggleSidebar: "Ctrl-B" });
+	const getKeys = () =>
+		registry.getCommandKeymapExtension().bindings.map(({ key }) => key);
+	await registry.updateKeyBindings(() => ({ toggleSidebar: "Escape C|F7" }));
+	expect(getKeys()).toContain("F7");
+	expect(getKeys()).not.toContain("Escape c");
+	await registry.updateKeyBindings(() => ({ toggleSidebar: "Ctrl-K C" }));
+	expect(getKeys()).toContain("Mod-k c");
+});
+
+it("lists a shortcut once that a plugin repeats for each platform", async () => {
+	const { registry, file } = await loadRegistryWithFile({ saveFile: "Ctrl-S" });
+	registry.registerExternalCommand({
+		name: "plugin",
+		exec() {},
+		bindKey: { win: "Ctrl-Alt-J", linux: "Ctrl-Alt-J", mac: "Cmd-Alt-J" },
+	});
+	await registry.updateKeyBindings(() => ({ saveFile: "Ctrl-S|Cmd-S" }));
+	const list = Object.fromEntries(
+		registry.getCommandKeyBindings().map((command) => [command.name, command]),
+	);
+	expect(list.plugin.defaultKey).toBe("Ctrl-Alt-J");
+	expect(list.plugin.shortcuts.map(({ key }) => key)).toEqual(["Ctrl-Alt-J"]);
+	expect(list.saveFile.shortcuts.map(({ key }) => key)).toEqual(["Ctrl-S"]);
+
+	await registry.updateKeyBindings(() => ({ plugin: null }));
+	await registry.updateKeyBindings(() => ({ plugin: list.plugin.defaultKey }));
+	expect(file.content).not.toHaveProperty("plugin");
 });
 
 async function loadRegistryWithFile(keys) {
@@ -305,7 +399,10 @@ async function loadRegistryWithFile(keys) {
 		},
 		fileSystem: () => ({
 			exists: async () => true,
-			readFile: async () => structuredClone(file.content),
+			async readFile() {
+				if (file.readError) throw file.readError;
+				return structuredClone(file.content);
+			},
 			async writeFile(content) {
 				if (file.error) throw file.error;
 				file.content = JSON.parse(content);
