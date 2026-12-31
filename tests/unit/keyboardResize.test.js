@@ -1,13 +1,21 @@
 // @vitest-environment happy-dom
 import { EditorState } from "@codemirror/state";
-import { keymap } from "@codemirror/view";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { EditorView, keymap } from "@codemirror/view";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
 	configuration: vi.fn(),
 	banner: vi.fn(),
 	platform: { isIOS: true },
 	resize: new Map(),
+	shortcuts: [],
+}));
+vi.mock("cm/commandRegistry", () => ({
+	getCommandKeyBindings: () =>
+		mocks.shortcuts.map((key) => ({
+			name: key,
+			shortcuts: [{ key, shadowedBy: null }],
+		})),
 }));
 vi.mock("lib/platform", () => ({ default: mocks.platform }));
 vi.mock("lib/startAd", () => ({ setBannerKeyboardVisible: mocks.banner }));
@@ -27,6 +35,7 @@ beforeEach(async () => {
 	vi.resetModules();
 	vi.clearAllMocks();
 	mocks.resize.clear();
+	mocks.shortcuts = [];
 	mocks.platform.isIOS = true;
 	vi.stubGlobal("innerHeight", 1000);
 	const listeners = vi.spyOn(document, "addEventListener");
@@ -216,6 +225,78 @@ it("runs app shortcuts typed in a tab page's input, and nothing else", async () 
 	// Dialogs and the sidebar are outside a shadow root.
 	expect(press("s", input)).toBe(false);
 	expect(save).toHaveBeenCalledOnce();
+});
+
+describe("shortcuts of two key presses", () => {
+	const open = vi.fn(() => true);
+	const type = vi.fn(() => true);
+	let press;
+	let page;
+	let view;
+
+	beforeEach(async () => {
+		vi.useFakeTimers();
+		mocks.platform.isIOS = false;
+		mocks.shortcuts = ["Ctrl-K S", "Ctrl-B"];
+		const { default: keyboard } = await import("handlers/keyboard");
+		const scope = "editor app";
+		view = new EditorView({
+			state: EditorState.create({
+				extensions: keymap.of([
+					{ key: "Ctrl-k s", run: open, scope },
+					{ key: "Ctrl-b", run: () => true, scope },
+					{ key: "s", run: type },
+				]),
+			}),
+		});
+		vi.stubGlobal("editorManager", {
+			activeFile: { type: "page" },
+			editor: view,
+		});
+		page = document.createElement("div");
+		press = (from, key, init) => {
+			const event = new KeyboardEvent("keydown", {
+				key,
+				cancelable: true,
+				...init,
+			});
+			Object.defineProperties(event, {
+				target: { value: page },
+				composedPath: { value: () => [from, page] },
+			});
+			keyboard(event);
+			return event.defaultPrevented;
+		};
+	});
+
+	afterEach(() => {
+		view.destroy();
+		vi.useRealTimers();
+	});
+
+	it.each(["input", "button"])("finish with a plain key in a %s", (tag) => {
+		const target = document.createElement(tag);
+		press(target, "k", { ctrlKey: true });
+		press(target, "Shift", { shiftKey: true });
+		expect(press(target, "s")).toBe(true);
+		expect(open).toHaveBeenCalledOnce();
+
+		expect(press(target, "s")).toBe(false);
+		expect(open).toHaveBeenCalledOnce();
+		expect(type).not.toHaveBeenCalled();
+	});
+
+	it.each(["input", "button"])("leave other keys to a %s", (tag) => {
+		const target = document.createElement(tag);
+		press(target, "b", { ctrlKey: true });
+		expect(press(target, "s")).toBe(false);
+
+		press(target, "k", { ctrlKey: true });
+		vi.advanceTimersByTime(4001);
+		expect(press(target, "s")).toBe(false);
+		expect(open).not.toHaveBeenCalled();
+		expect(type).not.toHaveBeenCalled();
+	});
 });
 
 it("doesn't repeat a shortcut from a widget's shadow root in the editor", async () => {

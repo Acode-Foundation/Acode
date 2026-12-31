@@ -22,14 +22,20 @@ vi.mock("cm/commandRegistry", () => ({
 		})),
 }));
 
+vi.mock("lib/platform", () => ({ default: { isIOS: false } }));
+
 const view = {};
 const ctrl = { ctrlKey: true };
 
 beforeEach(() => {
 	vi.useFakeTimers();
+	vi.stubGlobal("editorManager", { activeFile: { id: "first" } });
 	executeCommand.mockClear();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
 
 it.each([
 	["s", ctrl, "openKeyBindings"],
@@ -55,6 +61,10 @@ it("leaves other key presses alone", () => {
 
 	startChord(view, "k", ctrl);
 	expect(finishChord({}, "u", {})).toBe(false);
+
+	startChord(view, "k", ctrl);
+	editorManager.activeFile = { id: "second" };
+	expect(finishChord(view, "u")).toBe(false);
 
 	startChord(view, "k", ctrl);
 	vi.advanceTimersByTime(4001);

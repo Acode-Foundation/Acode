@@ -1,4 +1,5 @@
 import { runScopeHandlers } from "@codemirror/view";
+import { CHORD_TIMEOUT, isChordStart } from "cm/chordShortcuts";
 import platform from "lib/platform";
 import { setBannerKeyboardVisible } from "lib/startAd";
 import {
@@ -28,6 +29,8 @@ let escResetTimeout = null;
 let softKeyboardHeight = 0;
 let windowHeight = window.innerHeight;
 let currentWindowHeight = windowHeight;
+/** When a key press outside the editor started a shortcut of two */
+let chordStartedAt = Number.NEGATIVE_INFINITY;
 
 export const keydownState = {
 	/**
@@ -61,24 +64,28 @@ export default function keyboardHandler(e) {
 	const [$target] = path;
 	const { key, keyCode, ctrlKey, shiftKey, altKey, metaKey } = e;
 	const hasModifier = ctrlKey || shiftKey || altKey || metaKey;
+	const isModifierKey = ["Control", "Alt", "Meta", "Shift"].includes(key);
 	const isFunctionKey = !hasModifier && /^F\d+$/.test(key);
+	const isChordEnd =
+		!isModifierKey && Date.now() - chordStartedAt < CHORD_TIMEOUT;
+	if (!isModifierKey) chordStartedAt = Number.NEGATIVE_INFINITY;
 
 	if (shouldIgnoreEditorShortcutTarget($target)) {
 		keydownState.esc = key === "Escape";
 		const isInTabPage = $target !== e.target;
-		if (isInTabPage && (ctrlKey || altKey || metaKey || isFunctionKey)) {
-			runAppShortcut(e);
-		}
+		const isShortcut = ctrlKey || altKey || metaKey || isFunctionKey;
+		if (isInTabPage && (isShortcut || isChordEnd)) runAppShortcut(e);
 		return;
 	}
 
-	if (isFunctionKey && window.editorManager?.activeFile?.type !== "editor") {
+	const isOtherTab = window.editorManager?.activeFile?.type !== "editor";
+	if (isFunctionKey && !isChordEnd && isOtherTab) {
 		// The hidden editor must not get keys pressed in another tab.
 		runAppShortcut(e);
 		return;
 	}
-	if (!hasModifier && !isFunctionKey) return;
-	if (["Control", "Alt", "Meta", "Shift"].includes(key)) return;
+	if (!hasModifier && !isFunctionKey && !isChordEnd) return;
+	if (isModifierKey) return;
 
 	const target = window.editorManager?.editor?.contentDOM;
 	if (!target) return;
@@ -95,6 +102,8 @@ export default function keyboardHandler(e) {
 		altKey,
 		metaKey,
 	});
+	if (isChordStart(e)) chordStartedAt = Date.now();
+	if (isChordEnd) e.preventDefault();
 	target?.dispatchEvent?.(event);
 }
 
@@ -106,7 +115,10 @@ export default function keyboardHandler(e) {
 function runAppShortcut(e) {
 	const editor = window.editorManager?.editor;
 	if (!editor || e.defaultPrevented) return;
-	if (runScopeHandlers(editor, e, "app")) e.preventDefault();
+	const isStart = isChordStart(e);
+	if (!runScopeHandlers(editor, e, "app")) return;
+	if (isStart) chordStartedAt = Date.now();
+	e.preventDefault();
 }
 
 /**

@@ -159,6 +159,23 @@ export function getBaseKey(keyCode) {
 	return isLetterOrDigit ? String.fromCharCode(keyCode).toLowerCase() : null;
 }
 
+/**
+ * The names a key press can have, in the order CodeMirror tries them: Ctrl-? and
+ * then Ctrl-Shift-/ on a US keyboard.
+ * @param {KeyboardEvent} event
+ * @returns {{ key: string, shift: boolean }[]}
+ */
+export function getKeyPresses({ key: typedKey, keyCode, shiftKey: shift }) {
+	const key = typedKey.toLowerCase();
+	if (key.length > 1 || key === " ") return [{ key, shift }];
+
+	const isLetter = key !== key.toUpperCase();
+	return [
+		{ key, shift: shift && isLetter },
+		{ key: getBaseKey(keyCode) ?? key, shift },
+	];
+}
+
 function toCodeMirrorKeyStroke(stroke, index) {
 	const normalizedStroke = normalizeLegacyModifierSeparators(stroke);
 	const parts = normalizedStroke.endsWith("-")

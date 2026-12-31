@@ -1,4 +1,4 @@
-import { getBaseKey, UNSHIFTED_KEYS } from "cm/keyBindingUtils";
+import { getKeyPresses, UNSHIFTED_KEYS } from "cm/keyBindingUtils";
 
 /**
  * @typedef {object} TerminalShortcut
@@ -71,19 +71,4 @@ function parseCombo(combo) {
 	// Shift is already part of a symbol such as "?".
 	if (UNSHIFTED_KEYS[parsed.key]) parsed.shift = false;
 	return parsed;
-}
-
-/**
- * The names a key press can have, in the order CodeMirror tries them: Ctrl-? and
- * then Ctrl-Shift-/ on a US keyboard.
- */
-function getKeyPresses({ key: typedKey, keyCode, shiftKey: shift }) {
-	const key = typedKey.toLowerCase();
-	if (key.length > 1 || key === " ") return [{ key, shift }];
-
-	const isLetter = key !== key.toUpperCase();
-	return [
-		{ key, shift: shift && isLetter },
-		{ key: getBaseKey(keyCode) ?? key, shift },
-	];
 }
