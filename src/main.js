@@ -9,6 +9,7 @@ import "res/file-icons/style.css";
 import "styles/overrideAceStyle.scss";
 import "styles/wideScreen.scss";
 // Editor tabs use a shadow root that only links build/main.css.
+import "pages/keyBindings/keyBindings.scss";
 import "pages/welcome/welcome.scss";
 // Terminal code loads on demand; keep its styles in main.css as before.
 import "@xterm/xterm/css/xterm.css";
@@ -20,7 +21,7 @@ import "handlers/editorWorkaround";
 
 import fsOperation from "fileSystem";
 import sidebarApps from "sidebarApps";
-import { setKeyBindings } from "cm/commandRegistry";
+import { isKeyBindingFileChanged, setKeyBindings } from "cm/commandRegistry";
 import { hasConnectedServers } from "cm/lsp/connectionState";
 import {
 	getModeForPath,
@@ -815,6 +816,7 @@ async function loadApp() {
 		if (file.uri === settings.settingsFile) acode.exec("reload-settings");
 	});
 	sdcard.watchFile(KEYBINDING_FILE, async () => {
+		if (!(await isKeyBindingFileChanged())) return;
 		const conflicts = await setKeyBindings(editorManager.editor);
 		if (conflicts.length) {
 			const conflict = conflicts[0];

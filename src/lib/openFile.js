@@ -41,23 +41,23 @@ function preloadLanguageFor(filename) {
 
 /**
  * @typedef {object} FileOptions
- * @property {string} text
- * @property {{ row: number, column: number }} cursorPos
- * @property {boolean} render
- * @property {function} onsave
- * @property {string} encoding
- * @property {string} mode
- * @property {string} uri
- * @property {string} paneId
- * @property {boolean} persistInSession
- * @property {AbortSignal} signal Discard an obsolete open before activating its file.
- * @property {boolean} external Receive an Android file intent; report failures to the batch and require document handlers.
+ * @property {string} [text]
+ * @property {{ row: number, column: number }} [cursorPos]
+ * @property {boolean} [render]
+ * @property {function} [onsave]
+ * @property {string} [encoding]
+ * @property {string} [mode]
+ * @property {string} [uri]
+ * @property {string} [paneId]
+ * @property {boolean} [persistInSession]
+ * @property {AbortSignal} [signal] Discard an obsolete open before activating its file.
+ * @property {boolean} [external] Receive an Android file intent; report failures to the batch and require document handlers.
  */
 
 /**
  * Opens a editor file
- * @param {String & FileOptions} file
- * @param {FileOptions} options
+ * @param {string | FileOptions} file
+ * @param {FileOptions} [options]
  * @returns {Promise<false | void>} false when the user declines to open the file
  */
 

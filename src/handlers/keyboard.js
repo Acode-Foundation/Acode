@@ -55,7 +55,8 @@ export const keydownState = {
  * @param {KeyboardEvent} e
  */
 export default function keyboardHandler(e) {
-	const $target = e.target;
+	// Inside a tab page's shadow DOM, e.target is the page instead of the input.
+	const $target = e.composedPath?.()[0] ?? e.target;
 	const { key, ctrlKey, shiftKey, altKey, metaKey } = e;
 
 	if (shouldIgnoreEditorShortcutTarget($target)) {

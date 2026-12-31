@@ -39,6 +39,7 @@ import {
 	refreshCommandKeymap,
 	registerExternalCommand,
 	removeExternalCommand,
+	syncCommandKeymap,
 } from "cm/commandRegistry";
 import createEditorView, {
 	isCanvasRendererSupported,
@@ -3208,6 +3209,7 @@ async function EditorManager($header, $body) {
 		if (!forceRecreate && isReusableEditorState(file, extensionSignature)) {
 			const reusedState = getRawEditorState(file.session);
 			editor.setState(reusedState);
+			syncCommandKeymap(editor);
 			applyCurrentEditorOptions(file, { targetEditor: editor });
 			syncEmmetForFile(file, editor);
 

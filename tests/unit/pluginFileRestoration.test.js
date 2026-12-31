@@ -814,6 +814,7 @@ it.each([
 		getEditorExtensionSignature: () => "test",
 		getFileLanguageSignature: () => "text",
 		applyCurrentEditorOptions: vi.fn(),
+		syncCommandKeymap: vi.fn(),
 		shouldApplyLanguage: () => false,
 		restoreFileScrollPosition: vi.fn(),
 		scheduleLspForFile: vi.fn(),

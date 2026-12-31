@@ -19,6 +19,7 @@ export function loadSourceModule(relative, dependencies, globals = {}) {
 						"@babel/preset-env",
 						{ targets: { node: "current" }, modules: "commonjs" },
 					],
+					"@babel/preset-typescript",
 				],
 				plugins: [
 					"html-tag-js/jsx/syntax-parser.js",

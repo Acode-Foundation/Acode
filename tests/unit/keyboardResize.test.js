@@ -120,3 +120,25 @@ async function resize(height, configuration) {
 	await mocks.resize.get("resizeStart")();
 	await mocks.resize.get("resize")();
 }
+
+it("keeps shortcuts typed in a tab page's input out of the hidden editor", async () => {
+	const { default: keyboard } = await import("handlers/keyboard");
+	const editor = document.createElement("div");
+	const onEditorKey = vi.fn();
+	editor.addEventListener("keydown", onEditorKey);
+	vi.stubGlobal("editorManager", { editor: { contentDOM: editor } });
+	const page = document.createElement("div");
+	const input = document.createElement("input");
+	const press = (target) =>
+		keyboard({
+			target: page,
+			composedPath: () => [target],
+			key: "x",
+			ctrlKey: true,
+		});
+
+	press(input);
+	expect(onEditorKey).not.toHaveBeenCalled();
+	press(page);
+	expect(onEditorKey).toHaveBeenCalledOnce();
+});

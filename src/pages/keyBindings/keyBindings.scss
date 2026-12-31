@@ -1,0 +1,518 @@
+$hairline: 1px solid color-mix(in srgb, var(--border-color) 60%, transparent);
+$subtle-surface: rgba(127, 127, 127, 0.14);
+
+@mixin plain-button {
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+}
+
+@mixin toggle-button {
+  @include plain-button;
+
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: $subtle-surface;
+
+  &[aria-pressed="true"] {
+    color: var(--button-text-color);
+    background: var(--button-background-color);
+  }
+}
+
+.icon.keyboard::before {
+  content: "";
+  width: 1.2em;
+  height: 1.2em;
+  background: currentColor;
+  -webkit-mask: url(./keyboard.svg) center / contain no-repeat;
+  mask: url(./keyboard.svg) center / contain no-repeat;
+}
+
+.shortcut-keys,
+.stroke {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcut-keys {
+  gap: 10px;
+}
+
+.stroke kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 0.75rem;
+  line-height: 1;
+  white-space: nowrap;
+  background: $subtle-surface;
+  box-shadow: inset 0 -1px 0 rgba(127, 127, 127, 0.45);
+}
+
+#key-bindings {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: var(--secondary-text-color);
+  background: var(--secondary-color);
+
+  [hidden] {
+    display: none !important;
+  }
+
+  button {
+    @include plain-button;
+
+    &:focus-visible {
+      outline: 2px solid var(--active-color);
+      outline-offset: -2px;
+    }
+  }
+
+  .icon {
+    flex-shrink: 0;
+    color: inherit;
+  }
+
+  .toolbar,
+  .filters,
+  .binding-list {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 4px 6px 12px;
+
+    button.icon {
+      width: 40px;
+      height: 42px;
+      font-size: 1.2rem;
+    }
+  }
+
+  .search-field {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+    border-radius: 10px;
+    background: $subtle-surface;
+
+    &:focus-within {
+      box-shadow: inset 0 0 0 1px var(--active-color);
+    }
+
+    .search {
+      width: 38px;
+      font-size: 1.1rem;
+      opacity: 0.7;
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 42px;
+      border: none;
+      text-indent: 0;
+      background: none;
+    }
+
+    .clearclose {
+      font-size: 0.9rem;
+    }
+  }
+
+  .filters {
+    display: flex;
+    flex-shrink: 0;
+    gap: 8px;
+    padding: 4px 12px 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    button {
+      @include toggle-button;
+
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      font-size: 0.85rem;
+      white-space: nowrap;
+    }
+
+    .count {
+      font-size: 0.75rem;
+      opacity: 0.7;
+    }
+  }
+
+  .binding-list {
+    flex: 1;
+    min-height: 0;
+    padding: 0 12px calc(24px + var(--safe-area-bottom, 0px));
+    overflow-y: auto;
+  }
+
+  h2 {
+    margin: 14px 4px 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    opacity: 0.7;
+  }
+
+  .binding {
+    border-bottom: $hairline;
+
+    &.open {
+      margin: 6px 0;
+      border: $hairline;
+      border-radius: 10px;
+      background: color-mix(in srgb, $subtle-surface 50%, transparent);
+    }
+  }
+
+  .summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    padding: 8px 4px;
+    text-align: start;
+
+    .warningreport_problem {
+      width: 20px;
+      font-size: 1rem;
+      color: var(--error-text-color);
+    }
+
+    .more {
+      font-size: 0.75rem;
+      opacity: 0.7;
+    }
+  }
+
+  .open .summary {
+    padding: 8px 12px;
+    font-weight: 600;
+  }
+
+  .command {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .command-title {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 0.92rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .open .command-title {
+    -webkit-line-clamp: unset;
+  }
+
+  .changed {
+    flex-shrink: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--active-color);
+  }
+
+  .details {
+    padding: 0 12px 12px;
+
+    code {
+      display: block;
+      margin-top: 10px;
+      font-size: 0.72rem;
+      overflow-wrap: anywhere;
+      opacity: 0.6;
+      user-select: text;
+    }
+  }
+
+  .hint {
+    margin: 0;
+    padding: 6px 0;
+    font-size: 0.85rem;
+    opacity: 0.7;
+  }
+
+  .shortcut-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+
+    + .shortcut-line {
+      margin-top: 6px;
+    }
+
+    .change {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      justify-content: space-between;
+      min-width: 0;
+      height: 44px;
+      padding: 0 4px 0 10px;
+      border-radius: 8px;
+      background: $subtle-surface;
+
+      .icon {
+        width: 36px;
+      }
+    }
+
+    .icon {
+      width: 44px;
+      height: 44px;
+      font-size: 1.1rem;
+    }
+  }
+
+  .conflict {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+    font-size: 0.85rem;
+
+    .icon {
+      width: 24px;
+      height: auto;
+      color: var(--error-text-color);
+    }
+
+    .message {
+      flex: 1;
+    }
+
+    button {
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 8px;
+      color: var(--button-text-color);
+      background: var(--button-background-color);
+    }
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 0 14px 0 10px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      background: $subtle-surface;
+    }
+
+    .icon {
+      font-size: 1.1rem;
+    }
+  }
+
+  .empty {
+    padding: 48px 16px;
+    text-align: center;
+    opacity: 0.7;
+  }
+}
+
+.shortcut-recorder {
+  max-width: min(400px, calc(100vw - 24px));
+  color: var(--popup-text-color);
+
+  .title {
+    text-transform: none;
+  }
+
+  .recorder-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    padding: 8px 10px 0;
+    overflow-y: auto;
+
+    button {
+      @include plain-button;
+    }
+  }
+
+  .capture {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    min-height: 60px;
+    border-radius: 10px;
+    background: $subtle-surface;
+
+    &:focus-within {
+      box-shadow: inset 0 0 0 2px var(--active-color);
+    }
+
+    // Only takes the key presses. The strokes show what was pressed.
+    input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  .strokes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px;
+
+    button {
+      min-height: 40px;
+      padding: 0 8px;
+      border-radius: 8px;
+      opacity: 0.8;
+    }
+
+    button.active {
+      opacity: 1;
+
+      &:not(:only-child) {
+        box-shadow: inset 0 0 0 1px var(--popup-text-color);
+      }
+    }
+
+    kbd {
+      min-width: 30px;
+      height: 30px;
+      font-size: 0.9rem;
+    }
+  }
+
+  // Room for two lines, so the dialog doesn't move when a note appears.
+  .recorder-note {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 2.7em;
+    margin: 0;
+    font-size: 0.85rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+
+    .icon {
+      flex-shrink: 0;
+      font-size: 1.1rem;
+      color: var(--error-text-color);
+    }
+
+    [hidden] {
+      display: none;
+    }
+  }
+
+  .modifiers {
+    display: flex;
+    flex-shrink: 0;
+    gap: 8px;
+
+    button {
+      @include toggle-button;
+
+      flex: 1;
+      height: 42px;
+      font-size: 0.9rem;
+    }
+  }
+
+  .special-keys {
+    display: flex;
+    flex-shrink: 0;
+    gap: 6px;
+    margin: 0 -10px;
+    padding: 0 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    button {
+      @include toggle-button;
+
+      min-width: 42px;
+      height: 38px;
+      padding: 0 10px;
+      font-size: 0.82rem;
+    }
+  }
+
+  .recorder-body .second-key {
+    align-self: center;
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 0.85rem;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+
+    &:disabled {
+      opacity: 0.45;
+    }
+  }
+
+  .button-container {
+    flex-shrink: 0;
+    margin-top: 8px;
+  }
+}

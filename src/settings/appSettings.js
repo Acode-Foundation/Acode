@@ -1,14 +1,11 @@
 import fsOperation from "fileSystem";
-import { resetKeyBindings } from "cm/commandRegistry";
 import settingsPage from "components/settingsPage";
 import loader from "dialogs/loader";
-import select from "dialogs/select";
 import actionStack from "lib/actionStack";
 import config from "lib/config";
 import fileIcons from "lib/fileIcons";
 import fonts from "lib/fonts";
 import lang from "lib/lang";
-import openFile from "lib/openFile";
 import platform from "lib/platform";
 import settingEffects from "lib/settingEffects";
 import appSettings from "lib/settings";
@@ -445,21 +442,10 @@ export default function otherSettings() {
 
 	async function callback(key, value) {
 		switch (key) {
-			case "keybindings": {
-				value = await select(strings["key bindings"], [
-					["edit", strings.edit],
-					["reset", strings.reset],
-				]);
-				if (!value) return;
-
-				if (value === "edit") {
-					actionStack.pop(2);
-					openFile(KEYBINDING_FILE);
-				} else {
-					resetKeyBindings();
-				}
+			case "keybindings":
+				actionStack.pop(2);
+				acode.exec("key-bindings");
 				return;
-			}
 
 			case "quickToolsSettings":
 				QuickToolsSettings();
