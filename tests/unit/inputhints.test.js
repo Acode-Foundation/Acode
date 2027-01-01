@@ -184,6 +184,64 @@ describe("inputhints", () => {
 		expect($hints.isConnected).toBe(false);
 	});
 
+	it("shows hints that replace the list while typing as they are", () => {
+		let setHints;
+		const { $input, $hints } = openHints((callback) => {
+			setHints = callback;
+			callback(["origin"]);
+		});
+
+		type($input, "acode");
+		setHints([{ value: "0", text: "No repositories found" }]);
+		press($input, "ArrowDown");
+
+		expect($hints.textContent).toBe("No repositories found");
+	});
+
+	it("filters the first hints when they arrive after typing", () => {
+		let setHints;
+		const { $input, $hints } = openHints((callback) => {
+			setHints = callback;
+		});
+
+		type($input, "red");
+		setHints(["undo", "redo"]);
+
+		expect($hints.textContent).toBe("redo");
+	});
+
+	it("opens again for new hints when the input is still focused", () => {
+		let setHints;
+		const { $input, $hints, onSelect } = openHints((callback) => {
+			setHints = callback;
+			callback(["taken-name"]);
+		});
+
+		tap($hints.children[0]);
+		expect($hints.isConnected).toBe(false);
+		setHints(["other-name"]);
+
+		expect($hints.isConnected).toBe(true);
+		press($input, "Enter");
+		expect(onSelect).toHaveBeenLastCalledWith("other-name");
+	});
+
+	it("searches changed hints again when the same text is sent", async () => {
+		const hints = [{ value: "a", text: "Alpha" }];
+		const { $input, $hints } = openHints(hints);
+
+		type($input, "o");
+		press($input, "ArrowDown");
+		expect($hints.textContent).toBe("No result");
+		hints[0].text = "Omega";
+		hints.push({ value: "b", text: "Bravo" });
+		type($input, "o");
+
+		await vi.waitFor(() => {
+			expect($hints.textContent).toBe("OmegaBravo");
+		});
+	});
+
 	it("moves the active hint with the arrow keys", () => {
 		const { $input, $hints, onSelect } = openHints();
 
