@@ -129,6 +129,12 @@ describe("inputhints", () => {
 		await vi.waitFor(() => {
 			expect($hints.textContent).toBe("redo");
 		});
+
+		type($input, "def");
+
+		await vi.waitFor(() => {
+			expect($hints.textContent).toBe("No result");
+		});
 	});
 
 	it("selects a match of the typed text when Enter follows at once", () => {

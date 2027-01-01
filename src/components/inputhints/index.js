@@ -217,7 +217,8 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		const regexp = new RegExp(escapeRegExp(query), "i");
 		updateUlNow(
 			hints.filter(
-				(hint) => regexp.test(hint.value) || regexp.test(getSearchText(hint)),
+				(hint) =>
+					regexp.test(hint.value ?? "") || regexp.test(getSearchText(hint)),
 			),
 		);
 	}
