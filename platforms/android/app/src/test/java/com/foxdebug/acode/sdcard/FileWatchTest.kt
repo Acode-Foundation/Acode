@@ -102,6 +102,15 @@ class FileWatchTest {
     }
 
     @Test
+    fun keepsWatchingWhenAnotherFileIsRenamedOverIt() {
+        val listener = watch("reload")
+        ShadowInotify.replace(file, folder.newFile("saved.json"))
+        assertEquals(listOf(OK), listener.statuses)
+
+        assertKeepsReporting(file, listener)
+    }
+
+    @Test
     fun keepsWatchingAMovedFileWhenItsOldPathIsWatchedAgain() {
         val moved = File(folder.root, "moved.json")
         watch("before")

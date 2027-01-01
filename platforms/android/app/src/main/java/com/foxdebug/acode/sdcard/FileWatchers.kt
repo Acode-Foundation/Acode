@@ -68,6 +68,8 @@ private class WatchedFile(val path: String) : FileObserver(path, WATCHED_EVENTS)
             listener.sendPayload(Payload(Payload.Status.OK).apply { keepCallback = true })
         }
         if (event and MOVE_SELF != 0) releaseMovedFile()
+        // Many tools save by renaming a new file over the old one.
+        if (event and DELETE_SELF != 0) synchronized(watchedFiles) { refresh() }
     }
 
     /**

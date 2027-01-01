@@ -6,6 +6,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 
 /**
@@ -74,6 +75,12 @@ class ShadowInotify {
             val deleted = descriptors.remove(identify(file))
             Files.delete(file.toPath())
             observers.remove(deleted)?.onEvent(FileObserver.DELETE_SELF, null)
+        }
+
+        fun replace(file: File, replacement: File) {
+            val replaced = descriptors.remove(identify(file))
+            Files.move(replacement.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            observers.remove(replaced)?.onEvent(FileObserver.DELETE_SELF, null)
         }
 
         private fun identify(file: File): Any =
