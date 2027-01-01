@@ -23,11 +23,16 @@ describe("built-in PHP language server", () => {
 		const command = getInstallCommand(server);
 
 		expect(command).toContain(
-			"github.com/PHPantom-dev/phpantom_lsp/releases/latest/download/$ASSET",
+			"github.com/PHPantom-dev/phpantom_lsp/releases/download/1.1.0/$ASSET",
 		);
 		expect(command).toContain("phpantom_lsp-aarch64-unknown-linux-gnu.tar.gz");
 		expect(command).toContain("phpantom_lsp-x86_64-unknown-linux-gnu.tar.gz");
-		expect(command).toContain('tar -xzf "$TMP_DIR/$ASSET"');
+		expect(command.indexOf("sha256sum -c")).toBeGreaterThan(
+			command.indexOf("curl -fsSL"),
+		);
+		expect(command.indexOf("tar -xzf")).toBeGreaterThan(
+			command.indexOf("sha256sum -c"),
+		);
 		expect(command).not.toContain("unzip");
 		expect(getUninstallCommand(server)).toContain(
 			"/usr/local/bin/phpantom_lsp",
@@ -56,5 +61,7 @@ it("still unzips release archives that declare no type", () => {
 
 	expect(command).toContain("apk add --no-cache curl unzip");
 	expect(command).toContain('unzip -oq "$TMP_DIR/$ASSET"');
+	expect(command).toContain("releases/latest/download/$ASSET");
 	expect(command).not.toContain("tar -xzf");
+	expect(command).not.toContain("sha256sum");
 });

@@ -224,7 +224,11 @@ export interface LauncherInstallConfig {
 	global?: boolean;
 	breakSystemPackages?: boolean;
 	repo?: string;
+	/** Release tag to install. Defaults to the latest release. */
+	releaseTag?: string;
 	assetNames?: Record<string, string>;
+	/** SHA-256 of each asset, keyed by asset name. Installs fail on a mismatch. */
+	assetChecksums?: Record<string, string>;
 	archiveType?: InstallArchiveType;
 	extractFile?: string;
 	binaryPath?: string;

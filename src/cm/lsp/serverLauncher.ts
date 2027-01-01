@@ -3,7 +3,11 @@ import toast from "components/toast";
 import confirm from "dialogs/confirm";
 import loader from "dialogs/loader";
 import notificationManager from "lib/notificationManager";
-import { buildShellArchCase, normalizeArchiveType } from "./installerUtils";
+import {
+	buildShellArchCase,
+	normalizeArchiveType,
+	normalizeStringMap,
+} from "./installerUtils";
 import {
 	formatCommand,
 	quoteArg,
@@ -389,6 +393,11 @@ function normalizeInstallSpec(server: LspServerDefinition) {
 							.filter(([, value]) => Boolean(value)),
 					)
 				: {},
+		releaseTag:
+			typeof install.releaseTag === "string" && install.releaseTag.trim()
+				? install.releaseTag.trim()
+				: undefined,
+		assetChecksums: normalizeStringMap(install.assetChecksums),
 		archiveType: normalizeArchiveType(install.archiveType),
 		extractFile:
 			typeof install.extractFile === "string" && install.extractFile.trim()
@@ -525,24 +534,34 @@ function buildInstallCommand(
 				: null;
 		case "github-release": {
 			if (!spec.repo || !spec.binaryPath) return null;
-			const caseLines = buildShellArchCase(spec.assetNames, quoteArg);
+			const caseLines = buildShellArchCase(
+				spec.assetNames,
+				quoteArg,
+				spec.assetChecksums,
+			);
 			if (!caseLines) return null;
 			const archivePath = '"$TMP_DIR/$ASSET"';
 			const extractedFile = quoteArg(spec.extractFile || "luau-lsp");
 			const installTarget = quoteArg(spec.binaryPath);
-			const downloadUrl = `https://github.com/${spec.repo}/releases/latest/download/$ASSET`;
+			const release = spec.releaseTag
+				? `download/${encodeURIComponent(spec.releaseTag)}`
+				: "latest/download";
+			const downloadUrl = `https://github.com/${spec.repo}/releases/${release}/$ASSET`;
+			const packages = spec.archiveType === "zip" ? "curl unzip" : "curl";
+			const verify = spec.assetChecksums
+				? ` && echo "$SHA256  $TMP_DIR/$ASSET" | sha256sum -c -`
+				: "";
+			const download = `apk add --no-cache ${packages} && ARCH="$(uname -m)" && case "$ARCH" in\n${caseLines}\n\t*) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;\nesac && TMP_DIR="$(mktemp -d)" && cleanup() { rm -rf "$TMP_DIR"; } && trap cleanup EXIT && curl -fsSL "${downloadUrl}" -o ${archivePath}${verify}`;
 
 			if (spec.archiveType === "binary") {
-				return `apk add --no-cache curl && ARCH="$(uname -m)" && case "$ARCH" in\n${caseLines}\n\t*) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;\nesac && TMP_DIR="$(mktemp -d)" && cleanup() { rm -rf "$TMP_DIR"; } && trap cleanup EXIT && curl -fsSL "${downloadUrl}" -o ${archivePath} && install -Dm755 ${archivePath} ${installTarget}`;
+				return `${download} && install -Dm755 ${archivePath} ${installTarget}`;
 			}
 
-			const isTarball = spec.archiveType === "tar.gz";
-			const packages = isTarball ? "curl" : "curl unzip";
-			const extract = isTarball
-				? `tar -xzf ${archivePath} -C "$TMP_DIR"`
-				: `unzip -oq ${archivePath} -d "$TMP_DIR"`;
-
-			return `apk add --no-cache ${packages} && ARCH="$(uname -m)" && case "$ARCH" in\n${caseLines}\n\t*) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;\nesac && TMP_DIR="$(mktemp -d)" && cleanup() { rm -rf "$TMP_DIR"; } && trap cleanup EXIT && curl -fsSL "${downloadUrl}" -o ${archivePath} && ${extract} && install -Dm755 "$TMP_DIR"/${extractedFile} ${installTarget}`;
+			const extract =
+				spec.archiveType === "tar.gz"
+					? `tar -xzf ${archivePath} -C "$TMP_DIR"`
+					: `unzip -oq ${archivePath} -d "$TMP_DIR"`;
+			return `${download} && ${extract} && install -Dm755 "$TMP_DIR"/${extractedFile} ${installTarget}`;
 		}
 		case "manual":
 			return null;
