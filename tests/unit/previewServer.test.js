@@ -275,6 +275,12 @@ describe("preview server access", () => {
 				headers: { host: "127.0.0.1:8158", origin: "https://evil.test" },
 			}),
 		).toBe(403);
+		expect(
+			await send({
+				path: "/.env",
+				headers: { host: "127.0.0.1:8158", origin: "null" },
+			}),
+		).toBe(403);
 		expect(await send({ path: "/.env" })).toBe(403);
 	});
 });

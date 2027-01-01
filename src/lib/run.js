@@ -659,11 +659,7 @@ function isFromPreview(headers, port) {
 	const host = String(header("host") || "").toLowerCase();
 	const origin = String(header("origin") || "").toLowerCase();
 	if (!hosts.includes(host)) return false;
-	return (
-		!origin ||
-		origin === "null" ||
-		hosts.some((allowed) => origin === `http://${allowed}`)
-	);
+	return !origin || hosts.some((allowed) => origin === `http://${allowed}`);
 }
 
 export default run;
