@@ -9,7 +9,7 @@ import "./style.scss";
  * @returns {string}
  */
 export default function themeItem({ name, isDark, isCurrent }) {
-	const current = isCurrent ? '<span class="current">current</span>' : "";
+	const current = isCurrent ? '<span class="icon check"></span>' : "";
 	const type = isDark ? strings.dark : strings.light;
 	return `<div class="theme-item"><span>${name}</span>${current}<small>${type}</small></div>`;
 }

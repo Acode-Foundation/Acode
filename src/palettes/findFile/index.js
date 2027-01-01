@@ -5,6 +5,7 @@ import openFile from "lib/openFile";
 import { addedFolder } from "lib/openFolder";
 import recents from "lib/recents";
 import helpers from "utils/helpers";
+import paletteItem from "../paletteItem";
 
 /**
  * @typedef {import('components/inputhints').HintModification} HintModification
@@ -39,7 +40,7 @@ export default async function findFile() {
 		const recentFiles = new Set(recents.files);
 
 		editorManager.files.forEach((file) => {
-			const { uri, name } = file;
+			const { id, uri, name } = file;
 			if (!matchesQuery(query, name, uri)) return;
 			let { location = "" } = file;
 
@@ -48,7 +49,16 @@ export default async function findFile() {
 			}
 
 			if (uri) seen.add(uri);
-			list.push(hintItem({ name, path: location, url: uri }, recentFiles));
+			list.push(
+				hintItem(
+					{
+						name,
+						path: location || uri || strings["new file"],
+						url: uri || id,
+					},
+					recentFiles,
+				),
+			);
 		});
 
 		files().forEach((file) => {
@@ -82,8 +92,9 @@ export default async function findFile() {
 	}
 
 	function onselect(value) {
-		if (!value) return;
-		openFile(value);
+		const unsavedFile = editorManager.getFile(value, "id");
+		if (unsavedFile) unsavedFile.makeActive();
+		else openFile(value);
 	}
 }
 
@@ -104,16 +115,14 @@ function matchesQuery(query, ...values) {
  * @returns {{text: string, value: string}}
  */
 function hintItem({ name, path, url }, recentFiles = new Set(recents.files)) {
-	const recent = url && recentFiles.has(url);
-	let subText = (path || url) ?? strings["new file"];
-	if (subText.length > 50) {
-		subText = `...${subText.slice(-50)}`;
-	}
 	return {
-		text: `<div style="display: flex; flex-direction: column;">
-        <strong ${recent ? `data-str='${strings["recently used"]}'` : ""} style="font-size: 1rem;">${name}</strong>
-        <span style="font-size: 0.8rem; opacity: 0.8;">${subText}</span>
-      <div>`,
+		text: paletteItem({
+			title: name,
+			detail: path || url,
+			icon: helpers.getIconForFile(name),
+			badge: recentFiles.has(url) ? strings["recently used"] : "",
+			isPath: true,
+		}),
 		value: url,
 	};
 }

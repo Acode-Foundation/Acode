@@ -1,34 +1,58 @@
+@use "../../styles/mixins.scss";
+
 #palette {
   position: fixed;
-  top: 0;
+  top: 8px;
   left: 0;
   right: 0;
   margin: auto;
-  height: 40px;
-  width: 90vw;
+  height: 48px;
+  width: 92vw;
   max-width: 600px;
-  z-index: 99;
+  z-index: 999;
   display: flex;
   align-items: center;
-  background-color: inherit;
-  box-shadow: 0 0 4px black;
-  z-index: 999;
+  box-sizing: border-box;
+  border: solid 1px transparent;
+  border: solid 1px var(--popup-border-color);
+  border-bottom: solid 1px rgba(127, 127, 127, 0.3);
+  border-radius: 8px 8px 0 0;
+  @include mixins.floating-surface(var(--secondary-color));
+  color: rgb(37, 37, 37);
+  color: var(--secondary-text-color);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+  // Keeps the shadow off the list, which continues this panel.
+  clip-path: inset(-20px -20px 0 -20px);
 
   &~#hints {
-    width: 90vw;
     box-sizing: border-box;
-    z-index: 999;
+    border-top: none;
+    border-radius: 0 0 8px 8px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+    clip-path: inset(0 -20px -20px -20px);
   }
 
   &~.mask {
     opacity: 0.4;
     z-index: 998;
-    // pointer-events: none;
+  }
+
+  .icon {
+    // Plugins expect the input to be the first child.
+    order: -1;
+    flex-shrink: 0;
+    margin-inline-start: 12px;
+    font-size: 1.3rem;
+    opacity: 0.7;
   }
 
   input {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
     border: none;
-    color: var(--primary-text-color);
+    background-color: transparent;
+    color: inherit;
+    font-size: 1.1rem;
   }
 }
