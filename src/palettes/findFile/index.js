@@ -14,6 +14,8 @@ import paletteItem from "../paletteItem";
 
 /** Matches to collect before the rest of the native index is left out. */
 const ENOUGH_MATCHES = 100;
+/** Keeps a search fast in big folders. The likely matches are in the first pages. */
+const MAX_PAGES = 5;
 
 /**@type {HintModification} */
 let hintsModification;
@@ -107,16 +109,18 @@ async function queryNativeIndex(query, isOutdated) {
  */
 async function queryMatches(roots, query, isOutdated) {
 	const matches = [];
-	let page = { cursor: 0, hasMore: true };
-	while (page.hasMore && matches.length < ENOUGH_MATCHES && !isOutdated()) {
-		page = await fileIndex.query({
+	let cursor = 0;
+	for (let count = 0; count < MAX_PAGES && !isOutdated(); count++) {
+		const page = await fileIndex.query({
 			roots,
 			text: query,
 			fuzzy: true,
-			limit: page.cursor ? 1000 : 300,
-			cursor: page.cursor,
+			limit: cursor ? 1000 : 300,
+			cursor,
 		});
 		matches.push(...rankMatches(query, page.entries, getSearchFields));
+		if (!page.hasMore || matches.length >= ENOUGH_MATCHES) break;
+		cursor = page.cursor;
 	}
 	return matches;
 }

@@ -61,6 +61,14 @@ it("looks past pages of files that only have the letters far apart", async () =>
 	]);
 });
 
+it("looks at a limited number of pages", async () => {
+	const others = Array.from({ length: 9000 }, (_, i) => file(`xaxb${i}.txt`));
+	const { search, query } = setup({ indexed: others });
+
+	expect(await search("ab")).toEqual([]);
+	expect(query).toHaveBeenCalledTimes(5);
+});
+
 it("stops looking when the text changes or there are enough matches", async () => {
 	const matches = Array.from({ length: 900 }, (_, i) => file(`ab${i}.txt`));
 	const others = Array.from({ length: 900 }, (_, i) => file(`xaxb${i}.txt`));
