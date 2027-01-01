@@ -343,7 +343,7 @@ jobs:
       - name: Write checksums
         run: sha256sum -- *.apk | tee SHA256SUMS
       - name: Attest APK provenance
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: '*.apk'
       - name: Publish release
