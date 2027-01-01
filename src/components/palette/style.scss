@@ -38,6 +38,8 @@
   }
 
   .icon {
+    // Plugins expect the input to be the first child.
+    order: -1;
     flex-shrink: 0;
     margin-inline-start: 12px;
     font-size: 1.3rem;

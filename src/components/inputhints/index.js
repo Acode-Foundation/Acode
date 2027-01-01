@@ -41,9 +41,10 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	const $ul = <Ul />;
 	const LIMIT = 100;
 	const FILTER_DELAY = 100;
-	const searchTexts = new WeakMap();
+	const searchTexts = new Map();
 
 	let isOpen = false;
+	let hasHints = false;
 	let query = "";
 	let filterTimeout = 0;
 	let pages = 0;
@@ -174,7 +175,6 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	 * @this {HTMLInputElement}
 	 */
 	function oninput() {
-		if (this.value === query) return;
 		query = this.value;
 
 		if (options.dynamic && hintProvider) {
@@ -228,12 +228,12 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	function getSearchText(hint) {
 		if (typeof hint === "string") return hint;
 		if (hint.search !== undefined) return hint.search;
-		if (!searchTexts.has(hint)) {
+		if (!searchTexts.has(hint.text)) {
 			const $template = document.createElement("template");
 			$template.innerHTML = hint.text;
-			searchTexts.set(hint, $template.content.textContent);
+			searchTexts.set(hint.text, $template.content.textContent);
 		}
-		return searchTexts.get(hint);
+		return searchTexts.get(hint.text);
 	}
 
 	function onfocus() {
@@ -304,9 +304,14 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	 */
 	function setHints(list) {
 		hints = Array.isArray(list) ? list : [];
-		if (options.dynamic) updateUlNow(hints);
+		clearTimeout(filterTimeout);
+		filterTimeout = 0;
+		// Plugins replace the list while typing, with hints made for that text.
+		if (options.dynamic || hasHints) updateUlNow(hints);
 		else filterHints();
+		hasHints = true;
 		$ul.classList.remove("loading");
+		if (!isOpen && $input.matches(":focus")) onfocus();
 	}
 
 	function hintModification() {

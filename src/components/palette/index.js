@@ -78,8 +78,8 @@ export default function palette(
 	/**@type {HTMLDivElement} */
 	const $palette = (
 		<div id="palette">
-			<span className="icon search" />
 			{$input}
+			<span className="icon search" />
 		</div>
 	);
 
@@ -114,9 +114,6 @@ export default function palette(
 
 	// Focus input to show options
 	$input.focus();
-
-	// Trigger input event to show hints immediately
-	$input.dispatchEvent(new Event("input"));
 
 	// Add to action stack to remove on back button
 	actionStack.push({
