@@ -219,7 +219,6 @@ async function run(
 			reqPath += "index.html";
 		}
 
-		const ext = Url.extname(reqPath);
 		let url = null;
 
 		switch (reqPath) {
@@ -306,12 +305,17 @@ async function run(
 				return;
 			}
 
-			reqPath = await locateRequest(reqPath);
-
 			let url = activeFile.uri;
 			let file = activeFile.SAFMode === "single" ? activeFile : null;
 
 			if (pathName) {
+				const locatedPath = await locateRequest(reqPath);
+				if (!locatedPath && !Url.extname(reqPath)) {
+					error(reqId);
+					return;
+				}
+
+				reqPath = locatedPath ?? reqPath;
 				url = Url.join(pathName, reqPath);
 				file = editorManager.getFile(url, "uri");
 			} else if (!activeFile.uri && filename === reqPath) {
@@ -323,42 +327,7 @@ async function run(
 				return;
 			}
 
-			// Handle extensionless URLs (e.g., "about" -> "about.html" or "about/index.html")
-			if (!ext && pathName) {
-				// Try exact match first for extensionless files (LICENSE, README, etc.)
-				const exactUrl = Url.join(pathName, reqPath);
-				const exactFs = fsOperation(exactUrl);
-				if (await exactFs.exists()) {
-					sendFile(exactUrl, reqId);
-					return;
-				}
-
-				// Try path.html
-				const htmlUrl = Url.join(pathName, reqPath + ".html");
-				const htmlFile = editorManager.getFile(htmlUrl, "uri");
-				if (htmlFile?.loaded && htmlFile.isUnsaved) {
-					sendHTML(getDocText(htmlFile.session?.doc), reqId);
-					return;
-				}
-				const htmlFs = fsOperation(htmlUrl);
-				if (await htmlFs.exists()) {
-					sendFileContent(htmlUrl, reqId, MIMETYPE_HTML);
-					return;
-				}
-
-				// Try path/index.html
-				const indexUrl = Url.join(pathName, reqPath, "index.html");
-				const indexFs = fsOperation(indexUrl);
-				if (await indexFs.exists()) {
-					sendFileContent(indexUrl, reqId, MIMETYPE_HTML);
-					return;
-				}
-
-				error(reqId);
-				return;
-			}
-
-			switch (ext) {
+			switch (Url.extname(reqPath)) {
 				case ".htm":
 				case ".html":
 					if (!url || (file && file.loaded && file.isUnsaved)) {
@@ -411,37 +380,43 @@ async function run(
 	}
 
 	/**
-	 * Built sites link to their files from the root ("/assets/app.js"), so a
-	 * file missing from the served folder is looked up next to the page.
+	 * Finds the file a request points to. Built sites link to their files from
+	 * the root ("/assets/app.js"), so a file missing from the served folder is
+	 * looked up next to the page.
 	 * @param {string} reqPath
-	 * @returns {Promise<string>}
+	 * @returns {Promise<string|null>} null when there is no such file
 	 */
 	async function locateRequest(reqPath) {
-		if (!pageDirectory || reqPath.startsWith(pageDirectory)) return reqPath;
+		const isBesidePage = reqPath.startsWith(pageDirectory);
+		const exactPaths = isBesidePage
+			? [reqPath]
+			: [reqPath, pageDirectory + reqPath];
 
-		const pagePath = pageDirectory + reqPath;
-		try {
-			if (await isServable(reqPath)) return reqPath;
-			if (await isServable(pagePath)) return pagePath;
-		} catch (err) {
-			console.error(err);
+		if (Url.extname(reqPath)) {
+			return isBesidePage ? reqPath : findExisting(exactPaths);
 		}
-		return reqPath;
+
+		// exists() is also true for folders, so "about" comes after its pages.
+		const pagePaths = exactPaths.flatMap((path) => [
+			`${path}.html`,
+			`${path}/index.html`,
+		]);
+		return findExisting([...pagePaths, ...exactPaths]);
 	}
 
 	/**
-	 * @param {string} reqPath
-	 * @returns {Promise<boolean>}
+	 * @param {string[]} paths
+	 * @returns {Promise<string|null>}
 	 */
-	async function isServable(reqPath) {
-		const paths = Url.extname(reqPath)
-			? [reqPath]
-			: [reqPath, `${reqPath}.html`, `${reqPath}/index.html`];
-
+	async function findExisting(paths) {
 		for (const path of paths) {
-			if (await fsOperation(Url.join(pathName, path)).exists()) return true;
+			try {
+				if (await fsOperation(Url.join(pathName, path)).exists()) return path;
+			} catch (err) {
+				console.error(err);
+			}
 		}
-		return false;
+		return null;
 	}
 
 	function getConsoleThemeSnapshot() {

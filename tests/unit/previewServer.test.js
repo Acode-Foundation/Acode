@@ -9,7 +9,13 @@ vi.mock("fileSystem", () => ({
 	default: (url) => ({
 		exists: async () => {
 			if (disk.isOffline) throw new Error("Not connected");
-			return disk.files.has(url);
+			if ([...disk.files].some((file) => url.startsWith(`${file}/`))) {
+				throw new Error("Not a directory");
+			}
+			const [path] = url.split("?");
+			return [...disk.files].some(
+				(file) => file === url || file.startsWith(`${path}/`),
+			);
 		},
 		readFile: async () => {
 			if (!disk.files.has(url)) throw new Error(`Not found: ${url}`);
@@ -171,6 +177,21 @@ describe("preview request lookup", () => {
 		expect(await request("/about")).toBe("site/about.html");
 		expect(await request("/blog")).toBe("site/blog/index.html");
 		expect(await request("/contact")).toBe("contact.html");
+	});
+
+	it("does not serve a folder in place of a page", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		await preview("dist/page.html", [
+			"about/about.js",
+			"dist/about.html",
+			"dist/blog/index.html",
+			"LICENSE",
+		]);
+
+		expect(await request("/about")).toBe("dist/about.html");
+		expect(await request("blog")).toBe("dist/blog/index.html");
+		expect(await request("/LICENSE")).toBe("LICENSE");
+		expect(await request("/missing")).toBe(404);
 	});
 
 	it("escapes special characters in folder names", async () => {
