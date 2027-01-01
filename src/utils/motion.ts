@@ -69,9 +69,11 @@ export function stopAnimations(element: HTMLElement) {
 /**
  * Slides elements that the layout just moved from where they were, given as
  * the distance back. One that is still sliding continues without a jump.
+ * `end` stops them short of their place, for ones that leave the screen.
  */
 export function slideFrom(
 	distances: Map<HTMLElement, { x: number; y: number }>,
+	end?: Offset,
 ) {
 	const starts = [...distances]
 		.filter(([element]) => canAnimate(element))
@@ -82,7 +84,7 @@ export function slideFrom(
 	for (const { element, start } of starts) {
 		animate(
 			element,
-			{ transform: [toTransform(start), toTransform()] },
+			{ transform: [toTransform(start), toTransform(end)] },
 			GLIDE,
 		).then(() => clearStyles(element));
 	}

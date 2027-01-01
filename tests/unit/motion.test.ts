@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 
-import { animateCollapse } from "components/fileTree/animateToggle";
+import {
+	animateCollapse,
+	animateExpand,
+} from "components/fileTree/animateToggle";
 import {
 	animateChildrenLayout,
 	animateEntrance,
@@ -108,10 +111,7 @@ it("moves only the visible rows below a collapsed folder, at every level", () =>
 			<li id="uncle" data-top="90"></li>
 			<li id="offscreen" data-top="400"></li>
 		</ul>`;
-	for (const $row of document.querySelectorAll<HTMLElement>("[id]")) {
-		$row.getBoundingClientRect = () =>
-			new DOMRect(0, +$row.dataset.top!, 9, 30);
-	}
+	placeRows();
 	const $inner = document.getElementById("inner") as HTMLElement;
 	animateCollapse($inner, () => {
 		$inner.dataset.top = "-40";
@@ -123,11 +123,78 @@ it("moves only the visible rows below a collapsed folder, at every level", () =>
 	});
 });
 
+it("slides the rows that an expanded folder pushes off the screen", () => {
+	const { $folder, $content } = createExpandedFolder(150);
+	animateExpand($folder, $content);
+
+	expect(getSlides()).toEqual({
+		staying: [-150, 0],
+		leaving: [-150, 0],
+	});
+});
+
+it("slides rows out in step with a folder taller than the screen", () => {
+	const { $folder, $content } = createExpandedFolder(1000);
+	animateExpand($folder, $content);
+
+	expect(getSlides()).toEqual({
+		staying: [-1000, -800],
+		leaving: [-1000, -800],
+	});
+	expect(animate).toHaveBeenCalledWith(
+		$content,
+		{ clipPath: ["inset(0px 0px 1000px 0px)", "inset(0px 0px 800px 0px)"] },
+		expect.anything(),
+	);
+});
+
 /** Where each animated element starts. */
 function getAnimations() {
 	return Object.fromEntries(
 		animate.mock.calls.map(([$el, { transform }]) => [$el.id, transform[0]]),
 	);
+}
+
+/** The vertical start and end of each element that slides. */
+function getSlides() {
+	return Object.fromEntries(
+		animate.mock.calls
+			.filter(([, { transform }]) => transform)
+			.map(([$el, { transform }]) => [
+				$el.id,
+				transform.map((value: string) =>
+					Number.parseFloat(value.split(",")[1]),
+				),
+			]),
+	);
+}
+
+/** A folder on a 200px screen, with rows that were 30, 100 and 250px down. */
+function createExpandedFolder(height: number) {
+	vi.stubGlobal("innerHeight", 200);
+	document.body.innerHTML = `
+		<ul class="file-tree">
+			<div class="list collapsible" id="folder" data-top="0">
+				<ul class="file-tree" id="content" data-top="30"></ul>
+			</div>
+			<li id="staying" data-top="${height + 30}"></li>
+			<li id="leaving" data-top="${height + 100}"></li>
+			<li id="offscreen" data-top="${height + 250}"></li>
+		</ul>`;
+	placeRows();
+	const $content = document.getElementById("content") as HTMLElement;
+	Object.defineProperty($content, "offsetHeight", { value: height });
+	return {
+		$folder: document.getElementById("folder") as HTMLElement,
+		$content,
+	};
+}
+
+function placeRows() {
+	for (const $row of document.querySelectorAll<HTMLElement>("[id]")) {
+		$row.getBoundingClientRect = () =>
+			new DOMRect(0, +$row.dataset.top!, 9, 30);
+	}
 }
 
 function createRow(...ids: string[]) {
