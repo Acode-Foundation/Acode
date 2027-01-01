@@ -112,7 +112,13 @@ function setup() {
 	);
 	vm.runInNewContext(
 		managerSource.slice(registration.start, registration.end),
-		{ onProviderRegistered, manager, console },
+		{
+			onProviderRegistered,
+			manager,
+			console,
+			appSettings: settings,
+			checkFiles: (test) => checkFiles(test),
+		},
 	);
 	const toast = vi.fn(),
 		log = vi.fn();
@@ -129,6 +135,22 @@ function setup() {
 		isLargeFile: () => false,
 		isMemoryError: (error) => error.message.includes("OutOfMemoryError"),
 	};
+	const { default: checkFiles } = loadSourceModule(
+		"src/lib/checkFiles.js",
+		{
+			fileSystem: fs,
+			"@codemirror/state": { Text },
+			"dialogs/alert": vi.fn((_title, _message, onHide) => onHide()),
+			"dialogs/confirm": confirm,
+			"utils/eol": { detectEol },
+			"utils/helpers": helpers,
+		},
+		{
+			editorManager: manager,
+			window: { editorManager: manager },
+			strings: { "file has been deleted": "{file} deleted" },
+		},
+	);
 	const selectLocation = vi.fn(async () => ({
 		val: { url: "file:///export" },
 	}));
@@ -225,6 +247,8 @@ function setup() {
 	return {
 		AUTO_SAVE,
 		EditorFile,
+		checkFiles,
+		saveFile,
 		helpers,
 		settings,
 		confirm,
@@ -769,6 +793,65 @@ it("continues resume checks past unavailable, failing, and read-only HTTP provid
 	expect(f.manager.files.every((file) => file.tab)).toBe(true);
 });
 
+it("checks cached plugin tabs once their provider registers", async () => {
+	const f = setup();
+	f.settings.value.checkFiles = true;
+	const file = await restorePluginFile(f);
+	await f.checkFiles();
+	expect(file.eol).toBe("windows");
+
+	f.fs.extend((uri) => uri.startsWith("gh:"), f.remoteFactory);
+	await vi.waitFor(() => expect(file.eol).toBe("unix"));
+	expect(f.remoteFactory).toHaveBeenCalledOnce();
+	expect(f.confirm).not.toHaveBeenCalled();
+});
+
+it("leaves cached plugin tabs alone when file checks are off", async () => {
+	const f = setup();
+	const file = await restorePluginFile(f);
+	f.fs.extend((uri) => uri.startsWith("gh:"), f.remoteFactory);
+	await vi.runAllTimersAsync();
+	expect(f.remoteFactory).not.toHaveBeenCalled();
+	expect(file.eol).toBe("windows");
+});
+
+it("keeps a plugin tab's location when its new provider cannot find the file yet", async () => {
+	const f = setup();
+	f.settings.value.checkFiles = true;
+	const file = await restorePluginFile(f);
+	const exists = vi.fn(async () => false);
+	f.fs.extend(
+		(uri) => uri.startsWith("gh:"),
+		() => ({ ...f.remote, exists }),
+	);
+	await vi.waitFor(() => expect(exists).toHaveBeenCalled());
+	await vi.runAllTimersAsync();
+	expect(file.uri).toBe("gh://example/file.js");
+	expect(file.isUnsaved).toBe(false);
+});
+
+it("asks once when file checks overlap", async () => {
+	const f = setup();
+	const file = await restorePluginFile(f);
+	f.remote.readFile.mockResolvedValue("new text");
+	f.fs.extend((uri) => uri.startsWith("gh:"), f.remoteFactory);
+	let answer;
+	f.confirm.mockImplementation(
+		() =>
+			new Promise((resolve) => {
+				answer = resolve;
+			}),
+	);
+	const checks = [f.checkFiles(), f.checkFiles()];
+	await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+	await vi.runAllTimersAsync();
+	expect(f.confirm).toHaveBeenCalledOnce();
+	answer(false);
+	await Promise.all(checks);
+	expect(f.confirm).toHaveBeenCalledOnce();
+	expect(file.session.doc.toString()).toBe("one\ntwo\n");
+});
+
 it.each([
 	["windows", "one\ntwo\n", "unix"],
 	["unix", "one\r\ntwo\r\n", "windows"],
@@ -792,25 +875,9 @@ it.each([
 	]);
 	const [file] = f.manager.files;
 	expect(file.eol).toBe(restoredEol);
-	f.stat.mockResolvedValue({ mtime: 2 });
-	const { default: checkFiles } = loadSourceModule(
-		"src/lib/checkFiles.js",
-		{
-			fileSystem: f.fs,
-			"@codemirror/state": { Text },
-			"dialogs/alert": vi.fn(),
-			"dialogs/confirm": f.confirm,
-			"utils/eol": { detectEol },
-			"utils/helpers": { getStatMtime: (stat) => stat?.mtime ?? null },
-		},
-		{
-			editorManager: f.manager,
-			window: { editorManager: f.manager },
-			strings: {},
-		},
-	);
+	f.stat.mockResolvedValue({ modifiedDate: 2 });
 
-	await checkFiles();
+	await f.checkFiles();
 
 	expect(file.eol).toBe(diskEol);
 	expect(file.isUnsaved).toBe(false);
@@ -996,6 +1063,50 @@ it.each([
 	expect(await file.save()).toBe(true);
 	expect(f.confirm).not.toHaveBeenCalled();
 	expect(f.cache.get(uri)).toBe(after);
+});
+
+it.each([
+	["a manual save", {}],
+	["autosave", { automatic: true }],
+])("saves an unchanged mixed file restored from an older version through %s", async (_description, options) => {
+	const f = setup();
+	const file = await restoreMixedEolFile(f);
+
+	expect(await f.saveFile(file, false, options)).toBe(true);
+	expect(f.confirm).not.toHaveBeenCalled();
+	expect(f.cache.get(file.uri)).toBe("a\nb\nc\n");
+	expect(file.eol).toBe("unix");
+	expect(file.savedEol).toBe("unix");
+});
+
+it("still warns when only the line endings changed on disk", async () => {
+	const f = setup();
+	const file = await restoreMixedEolFile(f);
+	f.stat.mockResolvedValue({ modifiedDate: 2 });
+
+	expect(await file.save()).toBe(false);
+	expect(f.confirm).toHaveBeenCalledOnce();
+	expect(f.cache.get(file.uri)).toBe("a\nb\r\nc\n");
+});
+
+it("keeps the EOL chosen for a file without line breaks", async () => {
+	const f = setup();
+	const uri = "file:///one-line.txt";
+	f.cache.set(uri, "one");
+	f.stat.mockResolvedValue({ modifiedDate: 1 });
+	const file = new f.EditorFile("one-line.txt", {
+		id: "one-line",
+		uri,
+		render: false,
+	});
+	await file.load();
+	file.eol = "windows";
+	expect(await file.save()).toBe(true);
+	file.session.setValue("one\ntwo");
+
+	expect(await file.save()).toBe(true);
+	expect(f.confirm).not.toHaveBeenCalled();
+	expect(f.cache.get(uri)).toBe("one\r\ntwo");
 });
 
 it("keeps an EOL toggle made during a save unsaved", async () => {
@@ -1277,3 +1388,44 @@ it("keeps an edit to a tab shown in an unfocused pane and autosaves it", async (
 	expect(file.session.doc.eq(view.state.doc)).toBe(true);
 	view.destroy();
 });
+
+async function restoreMixedEolFile(f) {
+	const uri = "file:///old-mixed.txt";
+	f.cache.set(uri, "a\nb\r\nc\n");
+	f.cache.set("file:///cache/old-mixed", "a\nb\nc\n");
+	f.stat.mockResolvedValue({ modifiedDate: 1 });
+	await f.restoreFiles([
+		{
+			id: "old-mixed",
+			uri,
+			filename: "old-mixed.txt",
+			isUnsaved: false,
+			savedMtime: 1,
+			eol: "windows",
+			savedEol: "windows",
+		},
+	]);
+	return f.manager.files[0];
+}
+
+async function restorePluginFile(f) {
+	f.cache.set("file:///cache/plugin-tab", "one\ntwo\n");
+	f.stat.mockResolvedValue({ modifiedDate: 2 });
+	f.remote.readFile.mockResolvedValue("one\ntwo\n");
+	await f.restoreFiles([
+		{
+			id: "plugin-tab",
+			uri: "gh://example/file.js",
+			filename: "file.js",
+			isUnsaved: false,
+			docVersion: 0,
+			savedVersion: 0,
+			savedMtime: 1,
+			eol: "windows",
+			savedEol: "windows",
+		},
+	]);
+	const [file] = f.manager.files;
+	await file.load();
+	return file;
+}

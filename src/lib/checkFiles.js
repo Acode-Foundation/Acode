@@ -5,6 +5,7 @@ import confirm from "dialogs/confirm";
 import { detectEol } from "utils/eol";
 import helpers from "utils/helpers";
 
+const filesBeingChecked = new WeakSet();
 let checkFileEnabled = true;
 
 Object.defineProperty(checkFiles, "check", {
@@ -16,9 +17,14 @@ Object.defineProperty(checkFiles, "check", {
 	},
 });
 
-export default async function checkFiles() {
+/**
+ * Checks open files for changes made outside the editor
+ * @param {(uri: string) => boolean} [providerTest] Only check files of this newly registered provider
+ * @returns {Promise<void>}
+ */
+export default async function checkFiles(providerTest) {
 	if (!window.editorManager) return;
-	if (checkFileEnabled === false) {
+	if (!providerTest && checkFileEnabled === false) {
 		checkFileEnabled = true;
 		return;
 	}
@@ -28,10 +34,15 @@ export default async function checkFiles() {
 	const { editor } = editorManager;
 
 	for (const file of [...files].reverse()) {
+		if (filesBeingChecked.has(file)) continue;
+		if (providerTest && !(file.uri && providerTest(file.uri))) continue;
+		filesBeingChecked.add(file);
 		try {
 			await checkFile(file);
 		} catch (error) {
 			console.warn("Failed to check file", error);
+		} finally {
+			filesBeingChecked.delete(file);
 		}
 	}
 
@@ -53,6 +64,8 @@ export default async function checkFiles() {
 			if (!fs) return;
 			const exists = fs.exists ? await fs.exists() : true;
 			if (!file.tab) return;
+			// A provider may register before it is ready to find its files.
+			if (!exists && providerTest) return;
 
 			if (!exists && !file.readOnly) {
 				file.isUnsaved = true;
