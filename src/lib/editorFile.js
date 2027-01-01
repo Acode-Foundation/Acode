@@ -319,6 +319,10 @@ function createSessionProxy(state, file) {
  * @property {boolean} [isUnsaved] weather file needs to saved
  * @property {render} [render] make file active
  * @property {string} [id] ID for the file
+ * @property {string} [type] kind of tab, "editor" by default
+ * @property {HTMLElement | string} [content] what a custom tab shows
+ * @property {string} [tabIcon] classes of the tab icon
+ * @property {boolean} [hideQuickTools] hide the quick tools while the tab is active
  * @property {string} [uri] uri of the file
  * @property {string} [text] session text
  * @property {boolean} [editable] enable file to edit or not

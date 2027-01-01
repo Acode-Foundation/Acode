@@ -925,6 +925,12 @@ Additional Info:
 		);
 		openWelcomeTab();
 	},
+	async "key-bindings"() {
+		const { default: openKeyBindingsTab } = await import(
+			/* webpackChunkName: "keyBindings" */ "pages/keyBindings"
+		);
+		openKeyBindingsTab();
+	},
 	async "toggle-inspector"() {
 		const devTools = (await import("lib/devTools")).default;
 		devTools.toggle();

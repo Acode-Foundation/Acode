@@ -39,6 +39,7 @@ import {
 	refreshCommandKeymap,
 	registerExternalCommand,
 	removeExternalCommand,
+	syncCommandKeymap,
 } from "cm/commandRegistry";
 import createEditorView, {
 	isCanvasRendererSupported,
@@ -1048,6 +1049,8 @@ async function EditorManager($header, $body) {
 		const config = {
 			activateOnTyping: live,
 			activateOnTypingDelay: isCoarsePointerDevice() ? 220 : 100,
+			// The base extensions have it, below the user's shortcuts.
+			defaultKeymap: false,
 		};
 
 		if (appSettings?.value?.languageCompletion === false) {
@@ -3208,6 +3211,7 @@ async function EditorManager($header, $body) {
 		if (!forceRecreate && isReusableEditorState(file, extensionSignature)) {
 			const reusedState = getRawEditorState(file.session);
 			editor.setState(reusedState);
+			syncCommandKeymap(editor);
 			applyCurrentEditorOptions(file, { targetEditor: editor });
 			syncEmmetForFile(file, editor);
 

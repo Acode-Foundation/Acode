@@ -220,6 +220,13 @@ const APP_BINDING_CONFIG = [
 		readOnly: false,
 	},
 	{
+		name: "openKeyBindings",
+		description: "Open key bindings",
+		key: null,
+		action: "key-bindings",
+		readOnly: true,
+	},
+	{
 		name: "renameFile",
 		description: "Rename current file",
 		key: "F2",

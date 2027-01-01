@@ -86,6 +86,10 @@ interface Window {
 }
 
 interface EditorManager {
+	getFile(
+		id: string,
+		type?: "id" | "name" | "uri",
+	): { makeActive(): void } | undefined;
 	editor?: import("@codemirror/view").EditorView;
 	isCodeMirror?: boolean;
 	activeFile?: AcodeFile;

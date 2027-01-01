@@ -1,3 +1,5 @@
+import { runScopeHandlers } from "@codemirror/view";
+import { CHORD_TIMEOUT, isChordStart } from "cm/chordShortcuts";
 import platform from "lib/platform";
 import { setBannerKeyboardVisible } from "lib/startAd";
 import {
@@ -27,6 +29,8 @@ let escResetTimeout = null;
 let softKeyboardHeight = 0;
 let windowHeight = window.innerHeight;
 let currentWindowHeight = windowHeight;
+/** When a key press outside the editor started a shortcut of two */
+let chordStartedAt = Number.NEGATIVE_INFINITY;
 
 export const keydownState = {
 	/**
@@ -55,32 +59,66 @@ export const keydownState = {
  * @param {KeyboardEvent} e
  */
 export default function keyboardHandler(e) {
-	const $target = e.target;
-	const { key, ctrlKey, shiftKey, altKey, metaKey } = e;
+	// Inside a tab page's shadow DOM, e.target is the page instead of the input.
+	const path = e.composedPath();
+	const [$target] = path;
+	const { key, keyCode, ctrlKey, shiftKey, altKey, metaKey } = e;
+	const hasModifier = ctrlKey || shiftKey || altKey || metaKey;
+	const isModifierKey = ["Control", "Alt", "Meta", "Shift"].includes(key);
+	const isFunctionKey = !hasModifier && /^F\d+$/.test(key);
+	const isChordEnd =
+		!isModifierKey && Date.now() - chordStartedAt < CHORD_TIMEOUT;
+	if (!isModifierKey) chordStartedAt = Number.NEGATIVE_INFINITY;
 
 	if (shouldIgnoreEditorShortcutTarget($target)) {
 		keydownState.esc = key === "Escape";
+		const isInTabPage = $target !== e.target;
+		const isShortcut = ctrlKey || altKey || metaKey || isFunctionKey;
+		if (isInTabPage && (isShortcut || isChordEnd)) runAppShortcut(e);
 		return;
 	}
 
-	if (!ctrlKey && !shiftKey && !altKey && !metaKey) return;
-	if (["Control", "Alt", "Meta", "Shift"].includes(key)) return;
+	const isOtherTab = window.editorManager?.activeFile?.type !== "editor";
+	if (isFunctionKey && !isChordEnd && isOtherTab) {
+		// The hidden editor must not get keys pressed in another tab.
+		runAppShortcut(e);
+		return;
+	}
+	if (!hasModifier && !isFunctionKey && !isChordEnd) return;
+	if (isModifierKey) return;
 
 	const target = window.editorManager?.editor?.contentDOM;
 	if (!target) return;
 
 	// Physical keyboard events already reaching CodeMirror should not be
 	// re-dispatched from the document listener.
-	if ($target === target || (target.contains?.($target) ?? false)) return;
+	if (path.includes(target)) return;
 
 	const event = KeyboardEvent("keydown", {
 		key,
+		keyCode,
 		ctrlKey,
 		shiftKey,
 		altKey,
 		metaKey,
 	});
+	if (!isChordEnd && isChordStart(e)) chordStartedAt = Date.now();
+	if (isChordEnd) e.preventDefault();
 	target?.dispatchEvent?.(event);
+}
+
+/**
+ * Runs a shortcut that doesn't need the editor, such as save or close tab, from
+ * an input of a tab page. The others stay with the input.
+ * @param {KeyboardEvent} e
+ */
+function runAppShortcut(e) {
+	const editor = window.editorManager?.editor;
+	if (!editor || e.defaultPrevented) return;
+	const isStart = isChordStart(e);
+	if (!runScopeHandlers(editor, e, "app")) return;
+	if (isStart) chordStartedAt = Date.now();
+	e.preventDefault();
 }
 
 /**
