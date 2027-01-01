@@ -207,6 +207,8 @@ export type InstallerKind =
 	| "manual"
 	| "shell";
 
+export type InstallArchiveType = "zip" | "tar.gz" | "binary";
+
 export interface LauncherInstallConfig {
 	kind?: InstallerKind;
 	command?: string;
@@ -222,8 +224,12 @@ export interface LauncherInstallConfig {
 	global?: boolean;
 	breakSystemPackages?: boolean;
 	repo?: string;
+	/** Release tag to install. Defaults to the latest release. */
+	releaseTag?: string;
 	assetNames?: Record<string, string>;
-	archiveType?: "zip" | "binary";
+	/** SHA-256 of each asset, keyed by asset name. Installs fail on a mismatch. */
+	assetChecksums?: Record<string, string>;
+	archiveType?: InstallArchiveType;
 	extractFile?: string;
 	binaryPath?: string;
 }
