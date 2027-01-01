@@ -63,6 +63,8 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.util.*;
 import com.foxdebug.acode.customtabs.BrowserIntent;
+import com.foxdebug.acode.MainActivity;
+import com.foxdebug.acode.runtime.BaseWebActivity;
 import com.foxdebug.acode.runtime.BridgeContext;
 import com.foxdebug.acode.runtime.Callback;
 import com.foxdebug.acode.runtime.Service;
@@ -1278,20 +1280,8 @@ public class System extends Service {
 
     try {
       Uri dataUri = Uri.parse(uriString);
-      String packageName = context.getPackageName();
-      PackageManager pm = context.getPackageManager();
-
-      Intent launchIntent = pm.getLaunchIntentForPackage(packageName);
-      if (launchIntent == null) {
-        callback.error("Launch intent not found for package: " + packageName);
-        return;
-      }
-
-      ComponentName componentName = launchIntent.getComponent();
-      if (componentName == null) {
-        callback.error("ComponentName is null");
-        return;
-      }
+      // Not the launcher component: that is an alias, which changing the app icon disables.
+      ComponentName componentName = new ComponentName(context, MainActivity.class);
 
       Intent intent = new Intent(Intent.ACTION_VIEW);
       intent.setComponent(componentName);
@@ -1320,7 +1310,9 @@ public class System extends Service {
             );
           }
 
-          icon = IconCompat.createWithBitmap(bitmap);
+          icon = shortcutJson.optBoolean("isIconAdaptive")
+            ? IconCompat.createWithAdaptiveBitmap(bitmap)
+            : IconCompat.createWithBitmap(bitmap);
         } catch (Exception e) {
           icon = getFileShortcutIcon(label);
         }
@@ -2703,6 +2695,11 @@ public class System extends Service {
       json.put("data", intent.getDataString());
       json.put("type", intent.getType());
       json.put("package", intent.getPackage());
+      json.put(
+        "isFromHistory",
+        (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ||
+          ((BaseWebActivity) activity).isIntentRepeated()
+      );
       json.put("uris", getIntentUris(intent));
       json.put("extras", getExtrasJson(intent.getExtras()));
     } catch (JSONException | RuntimeException e) {
@@ -3170,11 +3167,16 @@ public class System extends Service {
         return;
       }
 
+      ComponentName launcher = new ComponentName(
+        packageName,
+        componentPackage + "." + targetAlias
+      );
       pm.setComponentEnabledSetting(
-        new ComponentName(packageName, componentPackage + "." + targetAlias),
+        launcher,
         PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
         PackageManager.DONT_KILL_APP
       );
+      moveShortcuts(launcher);
 
       for (Map.Entry<String, String> entry : APP_ICON_ALIASES.entrySet()) {
         if (entry.getKey().equals(key)) {
@@ -3190,6 +3192,29 @@ public class System extends Service {
     } catch (Exception e) {
       callback.error(e.toString());
     }
+  }
+
+  /** Android removes the shortcuts of a launcher component that gets disabled. */
+  private void moveShortcuts(ComponentName launcher) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return;
+    ShortcutManager shortcutManager = context.getSystemService(
+      ShortcutManager.class
+    );
+    Map<String, ShortcutInfo> shortcuts = new HashMap<>();
+    List<ShortcutInfo> current = new ArrayList<>(
+      shortcutManager.getDynamicShortcuts()
+    );
+    current.addAll(shortcutManager.getPinnedShortcuts());
+    for (ShortcutInfo shortcut : current) {
+      if (shortcut.isImmutable()) continue;
+      shortcuts.put(
+        shortcut.getId(),
+        new ShortcutInfo.Builder(context, shortcut.getId())
+          .setActivity(launcher)
+          .build()
+      );
+    }
+    shortcutManager.updateShortcuts(new ArrayList<>(shortcuts.values()));
   }
 
   private void extractAsset(

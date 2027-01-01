@@ -82,6 +82,21 @@ final class SystemService: BaseService {
                     IncomingLinks.shared.confirm(id)
                     callback.success()
                 }
+            case "pin-file-shortcut":
+                guard let shortcut = args[safe: 0] as? [String: Any],
+                      let id = shortcut["id"] as? String,
+                      let label = shortcut["label"] as? String,
+                      let uri = shortcut["uri"] as? String else { throw FileFailure(5) }
+                DispatchQueue.main.async {
+                    HomeScreenShortcuts.add(id: id, label: label, uri: uri)
+                    callback.success()
+                }
+            case "remove-shortcut":
+                guard let id = args[safe: 0] as? String else { throw FileFailure(5) }
+                DispatchQueue.main.async {
+                    HomeScreenShortcuts.remove(id: id)
+                    callback.success()
+                }
             case "set-fullscreen":
                 DispatchQueue.main.async { [weak self] in
                     guard let fullscreen = self?.viewController?.fullscreen,

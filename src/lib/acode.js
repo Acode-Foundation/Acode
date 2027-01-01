@@ -55,6 +55,7 @@ import { addIntentHandler, removeIntentHandler } from "handlers/intent";
 import keyboardHandler from "handlers/keyboard";
 import windowResize from "handlers/windowResize";
 import actionStack from "lib/actionStack";
+import appLauncher from "lib/appLauncher";
 import background from "lib/background";
 import commands from "lib/commands";
 import EditorFile from "lib/editorFile";
@@ -67,6 +68,7 @@ import fullscreen from "lib/fullscreen";
 import isPluginInstalled from "lib/isPluginInstalled";
 import {
 	BROKEN_PLUGINS,
+	findCallingPlugin,
 	LOADED_PLUGINS,
 	onPluginLoadCallback,
 	onPluginsLoadCompleteCallback,
@@ -251,6 +253,11 @@ class Acode {
 			add: sidebarApps.add,
 			get: sidebarApps.get,
 			remove: sidebarApps.remove,
+		};
+
+		const appLauncherModule = {
+			add: (launcherApp) => appLauncher.add(launcherApp, findCallingPlugin()),
+			remove: appLauncher.remove,
 		};
 
 		const lspModule = {
@@ -452,6 +459,7 @@ class Acode {
 		this.define("themeBuilder", ThemeBuilder);
 		this.define("selectionMenu", selectionMenu);
 		this.define("sidebarApps", sidebarAppsModule);
+		this.define("appLauncher", appLauncherModule);
 		this.define("terminal", terminalModule);
 		this.define("webview", webview);
 		this.define("orientation", orientation);
@@ -825,6 +833,7 @@ class Acode {
 
 		delete appSettings.uiSettings[`plugin-${id}`];
 		fileIcons.unregisterByPlugin(id);
+		appLauncher.removeByPlugin(id);
 		background.disable(id).catch(console.error);
 	}
 

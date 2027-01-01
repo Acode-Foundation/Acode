@@ -9,6 +9,7 @@ function setup({ installed = false } = {}) {
 		{
 			fileSystem,
 			"dialogs/confirm": {},
+			"lib/appLauncher/link": {},
 			"lib/auth": {},
 			"lib/fileTypeHandler": {},
 			"lib/loadPlugins": {},

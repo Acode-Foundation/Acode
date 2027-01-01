@@ -1,4 +1,5 @@
 import fsOperation from "fileSystem";
+import { isOwnLinkKey } from "lib/appLauncher/link";
 import auth from "lib/auth";
 import { enablePro } from "lib/removeAds";
 import helpers from "utils/helpers";
@@ -28,7 +29,7 @@ export default async function HandleIntent(
 		if (type === "VIEW" && (await handleWebLink(url))) return;
 		if (typeof url === "string" && url.startsWith("acode://")) {
 			const path = url.replace("acode://", "");
-			const [module, action, value] = path.split("/");
+			const [module, action, value, linkKey] = path.split("/");
 
 			if (module === "auth" && action === "callback") {
 				return;
@@ -43,6 +44,20 @@ export default async function HandleIntent(
 			}
 
 			if (defaultPrevented) return;
+
+			if (module === "launcher" && action === "open" && value) {
+				if (isLaunch && intent.isFromHistory) return;
+				if (!isOwnLinkKey(linkKey)) {
+					console.warn("Ignored a launcher link that Acode didn't make");
+					return;
+				}
+				const { default: openLauncherLink } = await import("./launcherLink");
+				await openLauncherLink(
+					decodeURIComponent(value),
+					isLaunch && !intent.deliveryId,
+				);
+				return;
+			}
 
 			if (module === "plugin" && action === "install") {
 				const { default: Plugin } = await import("pages/plugin");

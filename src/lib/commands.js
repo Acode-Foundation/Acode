@@ -23,6 +23,7 @@ import EditorFile, { AUTO_SAVE } from "./editorFile";
 import { loadFileBrowser } from "./lazyImports";
 import openFile from "./openFile";
 import openFolder from "./openFolder";
+import pinShortcut from "./pinShortcut";
 import platform from "./platform";
 import runLazily from "./runLazily";
 import saveState, { deferSaveState } from "./saveState";
@@ -348,6 +349,12 @@ const commands = {
 		if (!file) return false;
 		return file.remove();
 	},
+	async "new-launcher-app"() {
+		const { default: editLauncherApp } = await import(
+			/* webpackChunkName: "launcherApp" */ "pages/launcherApp"
+		);
+		editLauncherApp();
+	},
 	"new-pane"() {
 		return editorManager.createPane?.();
 	},
@@ -641,11 +648,6 @@ const commands = {
 			return;
 		}
 
-		if (typeof system?.pinFileShortcut !== "function") {
-			toast(strings["pin shortcuts not supported"]);
-			return;
-		}
-
 		const { uri, filename } = file;
 		const label = filename;
 		const description = filename;
@@ -659,34 +661,7 @@ const commands = {
 		}
 		id = `file-${id}`;
 
-		const shortcut = {
-			id,
-			label,
-			description,
-			uri,
-		};
-
-		const requestShortcut = new Promise((resolve, reject) => {
-			system.pinFileShortcut(
-				shortcut,
-				() => resolve(true),
-				(err) => reject(err),
-			);
-		});
-
-		try {
-			await requestShortcut;
-			toast(strings["shortcut request sent"]);
-		} catch (error) {
-			if (
-				typeof error === "string" &&
-				error.toLowerCase().includes("not supported")
-			) {
-				toast(strings["pin shortcuts not supported"]);
-				return;
-			}
-			helpers.error(error);
-		}
+		await pinShortcut({ id, label, description, uri });
 	},
 	syntax() {
 		changeMode();

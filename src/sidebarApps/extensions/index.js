@@ -901,7 +901,12 @@ async function loadAd() {
 	}
 }
 
-async function uninstall(id, name) {
+/**
+ * Uninstalls a plugin if the user confirms it.
+ * @param {string} id
+ * @param {string} name
+ */
+export async function uninstall(id, name) {
 	if (!(await confirmUninstall(name))) return;
 
 	const $rows = getRows(id, $explore.$ul, $searchResult, $installed.$ul);

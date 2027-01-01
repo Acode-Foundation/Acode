@@ -24,6 +24,11 @@ interface FileShortcut {
 	label: string;
 	description?: string;
 	icon?: string;
+	/**
+	 * Whether the icon fills the 108dp canvas of an Android adaptive icon, of
+	 * which launchers show the middle 72dp
+	 */
+	isIconAdaptive?: boolean;
 	uri: string;
 }
 
@@ -38,6 +43,11 @@ interface Intent {
 	};
 	/** Set on iOS, where the page confirms each intent it receives. */
 	deliveryId?: string;
+	/**
+	 * Set on Android, which repeats an old intent when opened from recent apps or
+	 * after it ended Acode in the background.
+	 */
+	isFromHistory?: boolean;
 }
 
 interface RewardStatus {
@@ -317,8 +327,10 @@ interface System {
 	/**
 	 * Opens src in browser
 	 * @param src
+	 * @param onSuccess
+	 * @param onFail Called if no app can open src
 	 */
-	openInBrowser(src: string): void;
+	openInBrowser(src: string, onSuccess?: OnSuccessBool, onFail?: OnFail): void;
 	/**
 	 * Launch an Android application activity.
 	 *

@@ -10,6 +10,7 @@ import config from "lib/config";
 import customTab from "lib/customTab";
 import platform from "lib/platform";
 import helpers from "utils/helpers";
+import createInitialsImage from "utils/initialsImage";
 import safeAreaInsets from "utils/safeAreaInsets";
 import Url from "utils/Url";
 
@@ -253,7 +254,7 @@ function create($container, $toggler) {
 
 		img.src = avatarFile
 			? await helpers.toInternalUri(avatarFile)
-			: generateInitialsAvatar(user.name);
+			: createInitialsImage(user.name);
 		img.onload = () => defaultAvatar.replaceWith(img);
 	}
 
@@ -283,42 +284,6 @@ function create($container, $toggler) {
 		}
 
 		return cacheFile;
-	}
-
-	function generateInitialsAvatar(name) {
-		const nameParts = name.split(" ");
-		const initials =
-			nameParts.length >= 2
-				? `${nameParts[0][0]}${nameParts[1][0]}`.toUpperCase()
-				: nameParts[0][0].toUpperCase();
-
-		const canvas = document.createElement("canvas");
-		canvas.width = 100;
-		canvas.height = 100;
-		const ctx = canvas.getContext("2d");
-
-		const colors = [
-			"#2196F3",
-			"#9C27B0",
-			"#E91E63",
-			"#009688",
-			"#4CAF50",
-			"#FF9800",
-		];
-		ctx.fillStyle =
-			colors[
-				name.split("").reduce((acc, char) => acc + char.charCodeAt(0), 0) %
-					colors.length
-			];
-		ctx.fillRect(0, 0, 100, 100);
-
-		ctx.fillStyle = "#ffffff";
-		ctx.font = "bold 40px Arial";
-		ctx.textAlign = "center";
-		ctx.textBaseline = "middle";
-		ctx.fillText(initials, 50, 50);
-
-		return canvas.toDataURL();
 	}
 
 	function onWindowResize() {

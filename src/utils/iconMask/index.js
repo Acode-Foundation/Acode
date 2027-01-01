@@ -1,4 +1,5 @@
 import fitIcon, { balanceOpacity } from "utils/fitIcon";
+import loadImage from "utils/loadImage";
 import extractMaskAlpha from "./extractMaskAlpha";
 import { copyAlpha, findBounds } from "./pixels";
 import shrink from "./shrink";
@@ -6,7 +7,6 @@ import shrink from "./shrink";
 const SAMPLE_SIZE = 128;
 const SUPERSAMPLING = 4;
 const OUTPUT_SIZE = 96;
-const LOAD_TIMEOUT = 10000;
 
 /**
  * @typedef {object} IconImage
@@ -84,31 +84,6 @@ async function readPixelsViaBlob(src) {
 }
 
 /**
- * @param {string} src
- * @returns {Promise<HTMLImageElement>}
- */
-function loadImage(src) {
-	return new Promise((resolve, reject) => {
-		const image = new Image();
-		const timer = setTimeout(
-			() => reject(new Error(`Timed out loading icon: ${src}`)),
-			LOAD_TIMEOUT,
-		);
-
-		if (isCrossOrigin(src)) image.crossOrigin = "anonymous";
-		image.onload = () => {
-			clearTimeout(timer);
-			resolve(image);
-		};
-		image.onerror = () => {
-			clearTimeout(timer);
-			reject(new Error(`Failed to load icon: ${src}`));
-		};
-		image.src = src;
-	});
-}
-
-/**
  * @param {HTMLImageElement} image
  * @returns {ImageData} throws if the canvas is tainted
  */
@@ -176,17 +151,4 @@ function createContext(width, height) {
 	canvas.width = width;
 	canvas.height = height;
 	return canvas.getContext("2d", { willReadFrequently: true });
-}
-
-/**
- * @param {string} src
- * @returns {boolean}
- */
-function isCrossOrigin(src) {
-	try {
-		const url = new URL(src, location.href);
-		return /^https?:$/.test(url.protocol) && url.origin !== location.origin;
-	} catch (error) {
-		return false;
-	}
 }

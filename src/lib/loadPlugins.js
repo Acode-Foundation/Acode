@@ -49,8 +49,12 @@ const loadingPlugins = new Set();
 const handlerOwners = new Map();
 let initialPluginLoadComplete = false;
 const initialPluginLoadWaiters = [];
-/** Plugins still loading in the background after PLUGIN_LOAD_TIMEOUT. */
-const SLOW_PLUGIN_LOADS = new Set();
+/**
+ * Plugins still loading in the background after PLUGIN_LOAD_TIMEOUT. Each
+ * promise resolves when its plugin has finished or is given up on.
+ * @type {Map<string, Promise<void>>}
+ */
+const SLOW_PLUGIN_LOADS = new Map();
 let handlerHistoryPending = false;
 
 fileTypeHandler.onRegister = (handlerId) => {
@@ -163,6 +167,14 @@ export function waitForInitialPluginLoad() {
 	return new Promise((resolve) => initialPluginLoadWaiters.push(resolve));
 }
 
+/**
+ * Waits for plugins that startup went on without, until they have loaded or
+ * are given up on.
+ */
+export async function waitForSlowPlugins() {
+	await Promise.all(SLOW_PLUGIN_LOADS.values());
+}
+
 export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 	const pluginState = { settled: false };
 	// It may have loaded before it was disabled or updated.
@@ -196,12 +208,19 @@ export async function loadPluginWithTimeout(pluginId, justInstalled = false) {
 	} catch (error) {
 		if (error instanceof PluginLoadTimeoutError) {
 			markPluginTimedOut(pluginId, pluginState);
-			SLOW_PLUGIN_LOADS.add(pluginId);
 			const finished = () => {
 				SLOW_PLUGIN_LOADS.delete(pluginId);
 				recordHandlerHistory();
 			};
-			pluginLoadPromise.then(finished, finished);
+			SLOW_PLUGIN_LOADS.set(
+				pluginId,
+				Promise.race([
+					pluginLoadPromise.then(finished, finished),
+					new Promise((resolve) =>
+						setTimeout(resolve, PLUGIN_DISABLE_TIMEOUT - PLUGIN_LOAD_TIMEOUT),
+					),
+				]),
+			);
 			return false;
 		}
 
@@ -258,19 +277,34 @@ async function markPluginLoaded(pluginId, justInstalled = false) {
 }
 
 /**
- * Handler ids do not have to match the plugin id, and plugins share one API, so
- * the call stack is what tells which plugin's script registers the handler.
  * @param {string} handlerId
  * @returns {string | undefined}
  */
 function findHandlerOwner(handlerId) {
 	const pluginIds = [...loadingPlugins, ...LOADED_PLUGINS];
 	if (pluginIds.includes(handlerId)) return handlerId;
+	return findCallingPlugin();
+}
+
+/**
+ * Ids that plugins choose do not have to match the plugin id, and plugins share
+ * one API, so the call stack is what tells which plugin's script calls it. If
+ * plugins call each other, it is the one nearest the top.
+ * @returns {string | undefined} plugin id
+ */
+export function findCallingPlugin() {
 	const { stack } = new Error();
-	return pluginIds.find((id) => {
-		const $script = document.getElementById(`${id}-mainScript`);
-		return $script && stack.includes(new URL(".", $script.src).href);
-	});
+	const callers = [...loadingPlugins, ...LOADED_PLUGINS]
+		.map((id) => {
+			const $script = document.getElementById(`${id}-mainScript`);
+			const position = $script
+				? stack.indexOf(new URL(".", $script.src).href)
+				: -1;
+			return { id, position };
+		})
+		.filter(({ position }) => position !== -1)
+		.sort((a, b) => a.position - b.position);
+	return callers[0]?.id;
 }
 
 function notifyHandlerListeners() {

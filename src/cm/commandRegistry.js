@@ -648,6 +648,16 @@ function registerCoreCommands() {
 		},
 	});
 	addCommand({
+		name: "addLauncherApp",
+		description: "Add App to Sidebar",
+		readOnly: true,
+		requiresView: false,
+		run() {
+			acode.exec("new-launcher-app");
+			return true;
+		},
+	});
+	addCommand({
 		name: "openFileExplorer",
 		description: "File Explorer",
 		readOnly: true,

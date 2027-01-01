@@ -77,6 +77,7 @@ function setup(platformId) {
 			"dialogs/loader": {
 				create: () => ({ show() {}, hide() {}, destroy() {}, setMessage() {} }),
 			},
+			"lib/appLauncher": {},
 			"lib/config": { API_BASE: "https://fixture.invalid" },
 			"lib/platform": platform,
 			"lib/settings": {},

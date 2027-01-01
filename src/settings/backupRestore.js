@@ -4,6 +4,7 @@ import toast from "components/toast";
 import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
 import loader from "dialogs/loader";
+import appLauncher, { isUserApp } from "lib/appLauncher";
 import config from "lib/config";
 import platform from "lib/platform";
 import appSettings from "lib/settings";
@@ -202,6 +203,16 @@ function backupRestore() {
 				console.warn("Could not read keybindings:", error);
 			}
 
+			let launcherApps = [];
+			try {
+				await appLauncher.load();
+				launcherApps = appLauncher.apps
+					.filter(isUserApp)
+					.filter(isSafeToBackUp);
+			} catch (error) {
+				console.warn("Could not read launcher apps:", error);
+			}
+
 			// Collect plugin information
 			loaderDialog.setMessage(strings["collecting plugins"]);
 			const installedPlugins = [];
@@ -304,6 +315,8 @@ function backupRestore() {
 				keyBindings,
 				installedPlugins,
 				pluginDetails, // Extra detail for better restoration info
+				// Not in the checksum, which older versions of Acode also verify
+				launcherApps,
 			};
 
 			const backupString = JSON.stringify(backupObject, null, 2);
@@ -317,6 +330,7 @@ function backupRestore() {
 				`<strong>${strings.settings || "Settings"}:</strong> ✓`,
 				`<strong>${strings["key bindings"] || "Key Bindings"}:</strong> ${keyBindings ? "✓" : "-"}`,
 				`<strong>${strings.plugins || "Plugins"}:</strong> ${installedPlugins.length}`,
+				`<strong>${strings["launcher:title"]}:</strong> ${launcherApps.length}`,
 			].join("<br>");
 
 			alert(strings.success, message);
@@ -355,6 +369,7 @@ backupRestore.restore = async function (url) {
 		settings: { attempted: false, success: false, error: null },
 		keyBindings: { attempted: false, success: false, error: null },
 		plugins: { attempted: false, success: [], failed: [], skipped: [] },
+		launcherApps: { attempted: false, success: false },
 	};
 
 	try {
@@ -396,6 +411,7 @@ backupRestore.restore = async function (url) {
 		}
 
 		loaderDialog.hide();
+		const launcherApps = getValidLauncherApps(backup.launcherApps);
 
 		// Show backup info and ask for confirmation
 		const backupInfo = backup.metadata || {};
@@ -404,6 +420,7 @@ backupRestore.restore = async function (url) {
 			`${strings.settings}: ${backup.settings ? strings.yes : strings.no}<br>`,
 			`${strings["key bindings"]}: ${backup.keyBindings ? strings.yes : strings.no}<br>`,
 			`${strings.plugins}: ${backup.installedPlugins?.length || 0}<br>`,
+			`${strings["launcher:title"]}: ${launcherApps.length}<br>`,
 		];
 
 		if (backupInfo.createdAt) {
@@ -461,6 +478,16 @@ backupRestore.restore = async function (url) {
 			} catch (error) {
 				console.error("Error restoring key bindings:", error);
 				restoreResults.keyBindings.error = error.message;
+			}
+		}
+
+		if (launcherApps.length) {
+			restoreResults.launcherApps.attempted = true;
+			try {
+				await appLauncher.saveUserApps(...launcherApps);
+				restoreResults.launcherApps.success = true;
+			} catch (error) {
+				console.error("Error restoring launcher apps:", error);
 			}
 		}
 
@@ -649,6 +676,13 @@ backupRestore.restore = async function (url) {
 			summaryParts.push(`${strings["key bindings"]}: ${status}<br>`);
 		}
 
+		if (restoreResults.launcherApps.attempted) {
+			const status = restoreResults.launcherApps.success
+				? `✓ ${strings.restored}`
+				: `✗ ${strings.failed}`;
+			summaryParts.push(`${strings["launcher:title"]}: ${status}<br>`);
+		}
+
 		if (restoreResults.plugins.attempted) {
 			summaryParts.push(`<br><strong>${strings.plugins}</strong><br>`);
 
@@ -705,5 +739,28 @@ backupRestore.restore = async function (url) {
 		alert(strings.error, `${strings["error details"]}: ${err.message || err}`);
 	}
 };
+
+/**
+ * The URL of an FTP location contains its password, and backups leave out
+ * FTP/SFTP connections.
+ * @param {import("lib/appLauncher/types").UserApp} app
+ */
+function isSafeToBackUp({ action }) {
+	return !/^s?ftp:/i.test(action.value);
+}
+
+/**
+ * A damaged or hand-edited backup must not break the app drawer.
+ * @param {unknown} apps
+ * @returns {import("lib/appLauncher/types").UserApp[]}
+ */
+function getValidLauncherApps(apps) {
+	if (!Array.isArray(apps)) return [];
+	return apps.filter((app) =>
+		[app?.id, app?.title, app?.action?.type, app?.action?.value].every(
+			(value) => value && typeof value === "string",
+		),
+	);
+}
 
 export default backupRestore;

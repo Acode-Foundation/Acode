@@ -191,8 +191,8 @@ const api = {
 	hasPermission(permission: string, onSuccess: OnSuccessBool, onFail: OnFail) {
 		exec(onSuccess, onFail, "has-permission", [permission]);
 	},
-	openInBrowser(src: string) {
-		exec(null, null, "open-in-browser", [src]);
+	openInBrowser(src: string, onSuccess?: OnSuccessBool, onFail?: OnFail) {
+		exec(onSuccess ?? null, onFail ?? null, "open-in-browser", [src]);
 	},
 	/**
 	 * Launch an Android application activity.

@@ -126,6 +126,13 @@ export default function otherSettings() {
 			category: categories.interface,
 		},
 		{
+			key: "addLauncherApp",
+			text: strings["launcher:add"],
+			info: strings["launcher:settings-info"],
+			category: categories.interface,
+			chevron: true,
+		},
+		{
 			key: "openFileListPos",
 			text: strings["active files"],
 			value: values.openFileListPos,
@@ -452,6 +459,10 @@ export default function otherSettings() {
 
 			case "fontManager":
 				FontManager();
+				return;
+
+			case "addLauncherApp":
+				acode.exec("new-launcher-app");
 				return;
 
 			case "console":

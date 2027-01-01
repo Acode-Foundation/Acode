@@ -69,6 +69,12 @@ function setup(plugins, pluginsDisabled = {}) {
 		loadPlugins: module.default,
 		enablePlugin: module.enablePlugin,
 		loadPluginWithTimeout: module.loadPluginWithTimeout,
+		waitForSlowPlugins: module.waitForSlowPlugins,
+		callFrom: (...pluginIds) =>
+			pluginIds.reduceRight(
+				(call, pluginId) => () => runPluginScript(pluginId, call),
+				() => module.findCallingPlugin(),
+			)(),
 		isHandlerReady: module.isHandlerReady,
 		onHandlersReady: module.onHandlersReady,
 		registerHandler: (id, pluginId = id) =>
@@ -82,9 +88,9 @@ function setup(plugins, pluginsDisabled = {}) {
 
 /** Calls back from a script whose URL appears in the call stack, like a plugin's. */
 function runPluginScript(pluginId, callback) {
-	new Function(
+	return new Function(
 		"callback",
-		`callback();\n//# sourceURL=${getScriptUrl(pluginId)}`,
+		`return callback();\n//# sourceURL=${getScriptUrl(pluginId)}`,
 	)(callback);
 }
 
@@ -246,4 +252,33 @@ it.each([
 	await vi.advanceTimersByTimeAsync(15000);
 	await loadingOther;
 	expect(f.isHandlerReady("viewer.pdf")).toBe(true);
+});
+
+it.each([
+	["has loaded", 20000, 20000],
+	["is given up on", null, 60000],
+])("waits for a slow plugin until it %s", async (description, loadTime, end) => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const f = setup({ slow: loadTime });
+	const loading = f.loadPlugins();
+	await vi.advanceTimersByTimeAsync(15000);
+	await loading;
+	const finished = vi.fn();
+	f.waitForSlowPlugins().then(finished);
+	await vi.advanceTimersByTimeAsync(end - 15001);
+	expect(finished).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(1);
+	expect(finished).toHaveBeenCalledOnce();
+});
+
+it("tells which plugin calls an API", async () => {
+	const f = setup({ first: 1, second: 1 });
+	const loading = f.loadPlugins();
+	expect(f.callFrom("missing")).toBeUndefined();
+	await vi.advanceTimersByTimeAsync(1);
+	await loading;
+	expect(f.callFrom("second")).toBe("second");
+	expect(f.callFrom("first")).toBe("first");
+	expect(f.callFrom("first", "second")).toBe("second");
+	expect(f.callFrom("second", "first")).toBe("first");
 });

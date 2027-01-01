@@ -1,0 +1,37 @@
+export type AppActionType =
+	| "website"
+	| "link"
+	| "command"
+	| "file"
+	| "folder"
+	| "terminal"
+	| "phoneApp";
+
+export interface AppAction {
+	type: AppActionType;
+	/** A URL, command name, shell command or package name, depending on the type */
+	value: string;
+	/** Shown instead of a value that is not readable, such as a file URL */
+	label?: string;
+}
+
+interface BaseApp {
+	id: string;
+	title: string;
+	/** Icon class or image URL. Without one, the title's initials are shown. */
+	icon?: string;
+}
+
+/** An app that the user made, which is saved on the device */
+export interface UserApp extends BaseApp {
+	action: AppAction;
+}
+
+/** An app that a plugin adds each time it loads */
+export interface PluginApp extends BaseApp {
+	onclick: () => unknown;
+	/** The plugin that added it, which is the only way to remove it */
+	pluginId?: string;
+}
+
+export type LauncherApp = UserApp | PluginApp;

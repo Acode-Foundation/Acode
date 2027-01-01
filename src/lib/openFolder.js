@@ -5,6 +5,7 @@ import collapsableList from "components/collapsableList";
 import FileTree from "components/fileTree";
 import Sidebar from "components/sidebar";
 import { loadTerminalManager } from "components/terminal/loader";
+import runInTerminal from "components/terminal/runInTerminal";
 import tile from "components/tile";
 import toast from "components/toast";
 import alert from "dialogs/alert";
@@ -652,31 +653,12 @@ function execOperation(type, action, url, $target, name) {
 
 	async function openInTerminal() {
 		try {
-			const TerminalManager = await loadTerminalManager();
 			const prootPath = convertToProotPath(url);
-			const terminal = await TerminalManager.createTerminal({
+			await runInTerminal(`cd ${JSON.stringify(prootPath)}`, {
 				name: `Terminal - ${name}`,
 				render: true,
 			});
-			if (terminal?.component) {
-				const waitForConnection = (timeoutMs = 5000) =>
-					new Promise((resolve, reject) => {
-						const startTime = Date.now();
-						const check = () => {
-							if (terminal.component.isConnected) {
-								resolve();
-							} else if (Date.now() - startTime > timeoutMs) {
-								reject(new Error("Terminal connection timeout"));
-							} else {
-								setTimeout(check, 50);
-							}
-						};
-						check();
-					});
-				await waitForConnection();
-				terminal.component.write(`cd ${JSON.stringify(prootPath)}\n`);
-				Sidebar.hide();
-			}
+			Sidebar.hide();
 		} catch (error) {
 			console.error("Failed to open terminal:", error);
 			const errorMsg = error.message || "Unknown error occurred";

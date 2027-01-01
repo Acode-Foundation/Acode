@@ -48,6 +48,7 @@ function loadSidebar() {
 			"lib/customTab": module(vi.fn()),
 			"lib/platform": module({}),
 			"utils/helpers": module({}),
+			"utils/initialsImage": module(vi.fn()),
 			"utils/safeAreaInsets": module(() => ({ left: 0, right: 0 })),
 			"utils/Url": module({}),
 		},

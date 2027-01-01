@@ -1,0 +1,74 @@
+@use "../../styles/mixins.scss";
+
+.container.app-launcher {
+  @include mixins.sidebar-header;
+
+  .app-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+    align-content: start;
+    gap: 4px 0;
+    min-height: 0;
+    padding: 8px 4px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .empty-state {
+    display: none;
+  }
+
+  &.empty {
+    .app-grid {
+      display: none;
+    }
+
+    .empty-state {
+      @include mixins.sidebar-empty-state;
+
+      p {
+        margin: 0;
+      }
+    }
+  }
+
+  .app-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 4px;
+    border: none;
+    border-radius: 12px;
+    font: inherit;
+    color: var(--primary-text-color);
+    background: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+
+    &:active {
+      background: rgba(127, 127, 127, 0.15);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--active-color);
+      outline-offset: -2px;
+    }
+  }
+
+  .app-title {
+    display: -webkit-box;
+    width: 100%;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 0.7rem;
+    line-height: 1.25;
+    text-align: center;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+}

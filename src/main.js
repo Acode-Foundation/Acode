@@ -81,6 +81,7 @@ import startPurchaseNotices from "lib/purchaseNotices";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
 import { enablePro } from "lib/removeAds";
 import requestStoragePermissions from "lib/requestStoragePermissions";
+import { markTabsRestored } from "lib/restoredTabs";
 import restoreFiles from "lib/restoreFiles";
 import reviewPrompt from "lib/reviewPrompt";
 import settings from "lib/settings";
@@ -891,16 +892,19 @@ async function loadApp() {
 	initFileList();
 
 	if (hasPersistedSessions()) {
-		loadTerminalManager().then(
-			(TerminalManager) => {
-				TerminalManager.restorePersistedSessions().catch((error) => {
-					console.error("Terminal restoration failed:", error);
-				});
-			},
-			(error) => {
-				console.error("Failed to load terminal module:", error);
-			},
-		);
+		loadTerminalManager()
+			.then(
+				(TerminalManager) =>
+					TerminalManager.restorePersistedSessions().catch((error) => {
+						console.error("Terminal restoration failed:", error);
+					}),
+				(error) => {
+					console.error("Failed to load terminal module:", error);
+				},
+			)
+			.finally(markTabsRestored);
+	} else {
+		markTabsRestored();
 	}
 
 	/**

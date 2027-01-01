@@ -3,6 +3,7 @@ import Page from "components/page";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import actionStack from "./actionStack";
+import appLauncher from "./appLauncher";
 import fileIcons from "./fileIcons";
 import generatePluginContext, { connect } from "./pluginContext";
 
@@ -99,6 +100,7 @@ export default async function loadPlugin(pluginId, justInstalled = false) {
 					resolve();
 				} catch (error) {
 					fileIcons.unregisterByPlugin(pluginId);
+					appLauncher.removeByPlugin(pluginId);
 					reject(error);
 				}
 			};

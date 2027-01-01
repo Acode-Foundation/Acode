@@ -1,0 +1,177 @@
+// @vitest-environment happy-dom
+import { beforeEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+	toast: vi.fn(),
+	closePages: vi.fn(),
+	finishPlugins: () => {},
+	finishSlowPlugins: () => {},
+	listeners: new Set(),
+	launcher: {
+		load: vi.fn(),
+		get: vi.fn(),
+		launch: vi.fn(),
+		onChange(listener) {
+			mocks.listeners.add(listener);
+			return () => mocks.listeners.delete(listener);
+		},
+	},
+	commands: [],
+	tabsRestored: undefined,
+	mayNeedPluginHandler: vi.fn(),
+	showError: vi.fn(),
+}));
+
+vi.mock("components/toast", () => ({ default: mocks.toast }));
+vi.mock("cm/commandRegistry", () => ({
+	getRegisteredCommands: () => mocks.commands,
+}));
+vi.mock("lib/restoredTabs", () => ({
+	waitForRestoredTabs: () => mocks.tabsRestored,
+}));
+vi.mock("utils/closePages", () => ({ default: mocks.closePages }));
+vi.mock("utils/helpers", () => ({ default: { error: mocks.showError } }));
+vi.mock("lib/appLauncher", () => ({
+	default: mocks.launcher,
+	isUserApp: (app) => "action" in app,
+}));
+vi.mock("handlers/documentPlugins", () => ({
+	mayNeedPluginHandler: mocks.mayNeedPluginHandler,
+}));
+vi.mock("lib/loadPlugins", () => ({
+	waitForInitialPluginLoad: () =>
+		new Promise((resolve) => {
+			mocks.finishPlugins = resolve;
+		}),
+	waitForSlowPlugins: () =>
+		new Promise((resolve) => {
+			mocks.finishSlowPlugins = resolve;
+		}),
+}));
+
+const { default: openLauncherLink } = await import("handlers/launcherLink");
+const app = { id: "github" };
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	sessionStorage.clear();
+	mocks.commands = [];
+	mocks.tabsRestored = undefined;
+	vi.stubGlobal("strings", {
+		"launcher:not-found": "gone",
+		"loading plugins": "loading",
+	});
+	mocks.launcher.get.mockImplementation((id) =>
+		id === app.id ? app : undefined,
+	);
+});
+
+it("waits for the plugin that adds the app", async () => {
+	const opening = openLauncherLink("github", false);
+	await settle();
+	expect(mocks.launcher.launch).not.toHaveBeenCalled();
+	mocks.finishPlugins();
+	await opening;
+	expect(mocks.launcher.launch).toHaveBeenCalledWith(app);
+});
+
+it("says so when the app is gone", async () => {
+	const opening = openLauncherLink("removed", false);
+	await settle();
+	mocks.finishPlugins();
+	await settle();
+	mocks.finishSlowPlugins();
+	await opening;
+	expect(mocks.listeners.size).toBe(0);
+	expect(mocks.toast).toHaveBeenCalledWith("gone");
+	expect(mocks.launcher.launch).not.toHaveBeenCalled();
+});
+
+it("opens a repeated launch link once, and a tapped one every time", async () => {
+	for (const mayBeRepeated of [true, true, false, false]) {
+		const opening = openLauncherLink("github", mayBeRepeated);
+		await settle();
+		mocks.finishPlugins();
+		await opening;
+	}
+	expect(mocks.launcher.launch).toHaveBeenCalledTimes(3);
+});
+
+it("doesn't open a tapped link again after the page reloads", async () => {
+	for (const mayBeRepeated of [false, true]) {
+		const opening = openLauncherLink("github", mayBeRepeated);
+		await settle();
+		mocks.finishPlugins();
+		await opening;
+	}
+	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
+});
+
+it("shows why an app couldn't be opened", async () => {
+	const error = new Error("No app can open it");
+	mocks.launcher.launch.mockRejectedValueOnce(error);
+	const opening = openLauncherLink("github", false);
+	await settle();
+	mocks.finishPlugins();
+	await opening;
+	expect(mocks.showError).toHaveBeenCalledWith(error);
+});
+
+it("opens an app whose plugin is added after startup stopped waiting", async () => {
+	const lateApp = { id: "late" };
+	const opening = openLauncherLink("late", false);
+	await settle();
+	mocks.finishPlugins();
+	await settle();
+	mocks.launcher.get.mockReturnValue(lateApp);
+	for (const listener of mocks.listeners) listener();
+	await opening;
+	expect(mocks.launcher.launch).toHaveBeenCalledWith(lateApp);
+	expect(mocks.toast).not.toHaveBeenCalledWith("gone");
+	expect(mocks.listeners.size).toBe(0);
+});
+
+it.each([
+	["website", false, true],
+	["terminal", false, true],
+	["command", false, false],
+	["file", false, true],
+	["file", true, false],
+])("opens the user's %s app before plugins load: %s, %s", async (type, needsHandler, isOpened) => {
+	const userApp = { id: "mine", action: { type, value: "value" } };
+	mocks.launcher.get.mockReturnValue(userApp);
+	mocks.mayNeedPluginHandler.mockResolvedValue(needsHandler);
+	const opening = openLauncherLink("mine", false);
+	await settle();
+	expect(mocks.launcher.launch).toHaveBeenCalledTimes(isOpened ? 1 : 0);
+	mocks.finishPlugins();
+	await opening;
+	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
+});
+
+it("opens a command that Acode has already without waiting for plugins", async () => {
+	const action = { type: "command", value: "openTerminal" };
+	mocks.commands = [{ name: "openTerminal" }];
+	mocks.launcher.get.mockReturnValue({ id: "mine", action });
+	await openLauncherLink("mine", false);
+	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
+});
+
+it("waits for the tabs of the last session, which would cover the app's", async () => {
+	let finishRestoring;
+	mocks.tabsRestored = new Promise((resolve) => {
+		finishRestoring = resolve;
+	});
+	const action = { type: "terminal", value: "ls" };
+	mocks.launcher.get.mockReturnValue({ id: "mine", action });
+	const opening = openLauncherLink("mine", false);
+	await settle();
+	expect(mocks.launcher.launch).not.toHaveBeenCalled();
+	finishRestoring();
+	await opening;
+	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
+});
+
+function settle() {
+	return new Promise((resolve) => setTimeout(resolve));
+}

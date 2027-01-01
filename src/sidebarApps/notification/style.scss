@@ -1,36 +1,7 @@
+@use "../../styles/mixins.scss";
+
 .container.notifications {
-    .header {
-        height: auto;
-        padding: 4px 4px 4px 10px;
-        border-bottom: 1px solid var(--border-color);
-
-        .title {
-            justify-content: space-between !important;
-            color: var(--primary-text-color);
-        }
-
-        .title-text {
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        .icon-button {
-            flex-shrink: 0;
-            width: 36px;
-            height: 36px;
-            border-radius: 6px;
-            font-size: 1.2em;
-            color: inherit;
-            opacity: 0.8;
-            transition: opacity 0.2s ease;
-
-            &:active {
-                opacity: 1;
-            }
-        }
-    }
+    @include mixins.sidebar-header;
 
     &.empty .icon-button {
         visibility: hidden;
@@ -81,22 +52,7 @@
     }
 
     .empty-state {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-        text-align: center;
-        font-size: 13px;
-        line-height: 1.4;
-        color: var(--primary-text-color);
-        opacity: 0.6;
-
-        .icon {
-            margin-bottom: 8px;
-            font-size: 32px;
-        }
+        @include mixins.sidebar-empty-state;
     }
 }
 
