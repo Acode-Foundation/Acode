@@ -13,6 +13,8 @@ final class WebViewController: UIViewController {
     private var contentAboveKeyboard: NSLayoutConstraint!
     private(set) var bannerInsets = UIEdgeInsets.zero
     let keyboardAvoidingGuide = UILayoutGuide()
+    private var avoidsKeyboard: NSLayoutConstraint!
+    private var ignoresKeyboard: NSLayoutConstraint!
     var systemTopInset: CGFloat {
         let safeTop = view.safeAreaInsets.top
         let statusBar = view.window?.windowScene?.statusBarManager?.statusBarFrame.height ?? 0
@@ -76,11 +78,13 @@ final class WebViewController: UIViewController {
         // iPad apps on Mac report a keyboard guide inset with no on-screen keyboard.
         let keyboardTop = ProcessInfo.processInfo.isiOSAppOnMac
             ? view.safeAreaLayoutGuide.bottomAnchor : view.keyboardLayoutGuide.topAnchor
+        avoidsKeyboard = keyboardAvoidingGuide.bottomAnchor.constraint(equalTo: keyboardTop)
+        ignoresKeyboard = keyboardAvoidingGuide.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         NSLayoutConstraint.activate([
             keyboardAvoidingGuide.topAnchor.constraint(equalTo: view.topAnchor),
             keyboardAvoidingGuide.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             keyboardAvoidingGuide.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            keyboardAvoidingGuide.bottomAnchor.constraint(equalTo: keyboardTop),
+            avoidsKeyboard,
         ])
         contentTop = content.topAnchor.constraint(equalTo: view.topAnchor)
         contentAboveKeyboard = content.bottomAnchor.constraint(lessThanOrEqualTo: keyboardAvoidingGuide.bottomAnchor)
@@ -190,6 +194,10 @@ final class WebViewController: UIViewController {
             self, selector: #selector(keyboardWillHide),
             name: UIResponder.keyboardWillHideNotification, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(keyboardDidHide),
+            name: UIResponder.keyboardDidHideNotification, object: nil
+        )
     }
 
     @objc private func keyboardWillShow(_ notification: Notification) {
@@ -197,7 +205,9 @@ final class WebViewController: UIViewController {
               let frame = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
               let screen = view.window?.screen else { return }
         let localFrame = view.convert(frame, from: screen.coordinateSpace)
-        keyboardHeight = max(0, view.bounds.intersection(localFrame).height - systemBottomInset)
+        let coveredHeight = view.bounds.intersection(localFrame).height
+        if coveredHeight > 0 { setAvoidsKeyboard(true) }
+        keyboardHeight = max(0, coveredHeight - systemBottomInset)
         isKeyboardVisible = keyboardHeight > 0
         webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('keyboardshow', { detail: { height: \(keyboardHeight) } }))", completionHandler: nil)
     }
@@ -206,6 +216,17 @@ final class WebViewController: UIViewController {
         isKeyboardVisible = false
         keyboardHeight = 0
         webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('keyboardhide'))", completionHandler: nil)
+    }
+
+    /// iOS 26 can leave the keyboard guide above the bottom after a keyboard used over Acode.
+    @objc private func keyboardDidHide(_ notification: Notification) {
+        setAvoidsKeyboard(false)
+    }
+
+    private func setAvoidsKeyboard(_ avoids: Bool) {
+        guard avoidsKeyboard.isActive != avoids else { return }
+        NSLayoutConstraint.deactivate([avoids ? ignoresKeyboard : avoidsKeyboard])
+        NSLayoutConstraint.activate([avoids ? avoidsKeyboard : ignoresKeyboard])
     }
 
     /// Follows the phone, like the launch screen, until a theme has been set.
