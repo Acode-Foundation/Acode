@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
-import android.os.FileObserver;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
@@ -29,7 +28,6 @@ import java.nio.charset.Charset;
 import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 
 import org.apache.commons.io.FilenameUtils;
@@ -38,7 +36,6 @@ import org.apache.commons.io.IOUtils;
 import com.foxdebug.acode.runtime.BridgeContext;
 import com.foxdebug.acode.runtime.Callback;
 import com.foxdebug.acode.runtime.Service;
-import com.foxdebug.acode.runtime.Payload;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -59,7 +56,7 @@ public class SDcard extends Service {
   private ContentResolver contentResolver;
   private DocumentFile originalRootFile;
   private Callback activityResultCallback;
-  private HashMap<String, MyFileObserver> fileObservers = new HashMap();
+  private final FileWatchers fileWatchers = new FileWatchers();
   private WorkspaceIndex workspaceIndex;
 
   public void initialize(BridgeContext bridgeContext) {
@@ -72,6 +69,18 @@ public class SDcard extends Service {
     this.storageManager = (StorageManager) this.activity.getSystemService(
         Context.STORAGE_SERVICE
       );
+  }
+
+  @Override
+  public void onReset() {
+    fileWatchers.clear();
+    super.onReset();
+  }
+
+  @Override
+  public void onDestroy() {
+    fileWatchers.clear();
+    super.onDestroy();
   }
 
   public boolean execute(
@@ -162,7 +171,7 @@ public class SDcard extends Service {
         watchFile(arg1, arg2, callback);
         break;
       case "unwatch file":
-        unwatchFile(arg1);
+        fileWatchers.unwatch(arg1);
         break;
       case "workspace scan":
         workspaceIndex.scan(
@@ -221,42 +230,16 @@ public class SDcard extends Service {
     }
   }
 
-  private void watchFile(
-    final String fileUri,
-    final String id,
-    final Callback listener
-  ) {
-    activity.runOnUiThread(
-      new Runnable() {
-        @Override
-        public void run() {
-          MyFileObserver observer;
-          Uri uri = Uri.parse(fileUri);
-          File file = new File(uri.getPath());
+  private void watchFile(String fileUri, String id, Callback listener) {
+    String path = Uri.parse(fileUri).getPath();
+    File file = path == null ? null : new File(path);
 
-          if (!file.exists()) {
-            listener.error("File not found");
-            return;
-          }
+    if (file == null || !file.exists()) {
+      listener.error("File not found");
+      return;
+    }
 
-          if (SDK_INT >= 29) {
-            observer = new MyFileObserver(file, listener);
-          } else {
-            observer = new MyFileObserver(fileUri, listener);
-          }
-
-          observer.startObserving();
-          fileObservers.put(id, observer);
-        }
-      }
-    );
-  }
-
-  private void unwatchFile(String id) {
-    MyFileObserver observer = fileObservers.get(id);
-    if (observer == null) return;
-    observer.stopObserving();
-    fileObservers.remove(id);
+    fileWatchers.watch(file, id, listener);
   }
 
   public void openDocumentFile(String mimeType, Callback callback) {
@@ -1200,40 +1183,5 @@ public class SDcard extends Service {
       // if we don't have write-permission or the file doesn't exist, canWrite can stay on false
     }
     return canWrite;
-  }
-}
-
-class MyFileObserver extends FileObserver {
-
-  private Callback listener;
-  private static final int mask =
-    (FileObserver.DELETE_SELF | FileObserver.MODIFY | FileObserver.MOVE_SELF);
-
-  public MyFileObserver(String path, Callback listener) {
-    super(path, mask);
-    this.listener = listener;
-    Log.d("MyFileObserver", "MyFileObserver: " + path);
-  }
-
-  public MyFileObserver(File file, Callback listener) {
-    super(file, mask);
-    this.listener = listener;
-    Log.d("MyFileObserver", "MyFileObserver: " + file.getAbsolutePath());
-  }
-
-  @Override
-  public void onEvent(int event, String path) {
-    Log.d("MyFileObserver", "onEvent: " + event);
-    Payload result = new Payload(Payload.Status.OK);
-    result.setKeepCallback(true);
-    listener.sendPayload(result);
-  }
-
-  public void startObserving() {
-    startWatching();
-  }
-
-  public void stopObserving() {
-    stopWatching();
   }
 }
