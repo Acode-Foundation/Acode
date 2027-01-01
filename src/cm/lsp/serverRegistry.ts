@@ -1,3 +1,4 @@
+import { normalizeArchiveType } from "./installerUtils";
 import {
 	bindServerRegistry,
 	ensureBuiltinBundlesRegistered,
@@ -280,8 +281,9 @@ function sanitizeDefinition(
 											),
 										)
 									: undefined,
-							archiveType:
-								rawLauncher.install.archiveType === "binary" ? "binary" : "zip",
+							archiveType: normalizeArchiveType(
+								rawLauncher.install.archiveType,
+							),
 							extractFile: rawLauncher.install.extractFile,
 							binaryPath: rawLauncher.install.binaryPath,
 						}

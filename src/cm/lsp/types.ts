@@ -207,6 +207,8 @@ export type InstallerKind =
 	| "manual"
 	| "shell";
 
+export type InstallArchiveType = "zip" | "tar.gz" | "binary";
+
 export interface LauncherInstallConfig {
 	kind?: InstallerKind;
 	command?: string;
@@ -223,7 +225,7 @@ export interface LauncherInstallConfig {
 	breakSystemPackages?: boolean;
 	repo?: string;
 	assetNames?: Record<string, string>;
-	archiveType?: "zip" | "binary";
+	archiveType?: InstallArchiveType;
 	extractFile?: string;
 	binaryPath?: string;
 }

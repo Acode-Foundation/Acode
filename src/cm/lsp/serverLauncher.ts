@@ -3,7 +3,7 @@ import toast from "components/toast";
 import confirm from "dialogs/confirm";
 import loader from "dialogs/loader";
 import notificationManager from "lib/notificationManager";
-import { buildShellArchCase } from "./installerUtils";
+import { buildShellArchCase, normalizeArchiveType } from "./installerUtils";
 import {
 	formatCommand,
 	quoteArg,
@@ -389,7 +389,7 @@ function normalizeInstallSpec(server: LspServerDefinition) {
 							.filter(([, value]) => Boolean(value)),
 					)
 				: {},
-		archiveType: install.archiveType === "binary" ? "binary" : "zip",
+		archiveType: normalizeArchiveType(install.archiveType),
 		extractFile:
 			typeof install.extractFile === "string" && install.extractFile.trim()
 				? install.extractFile.trim()
@@ -536,7 +536,13 @@ function buildInstallCommand(
 				return `apk add --no-cache curl && ARCH="$(uname -m)" && case "$ARCH" in\n${caseLines}\n\t*) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;\nesac && TMP_DIR="$(mktemp -d)" && cleanup() { rm -rf "$TMP_DIR"; } && trap cleanup EXIT && curl -fsSL "${downloadUrl}" -o ${archivePath} && install -Dm755 ${archivePath} ${installTarget}`;
 			}
 
-			return `apk add --no-cache curl unzip && ARCH="$(uname -m)" && case "$ARCH" in\n${caseLines}\n\t*) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;\nesac && TMP_DIR="$(mktemp -d)" && cleanup() { rm -rf "$TMP_DIR"; } && trap cleanup EXIT && curl -fsSL "${downloadUrl}" -o ${archivePath} && unzip -oq ${archivePath} -d "$TMP_DIR" && install -Dm755 "$TMP_DIR"/${extractedFile} ${installTarget}`;
+			const isTarball = spec.archiveType === "tar.gz";
+			const packages = isTarball ? "curl" : "curl unzip";
+			const extract = isTarball
+				? `tar -xzf ${archivePath} -C "$TMP_DIR"`
+				: `unzip -oq ${archivePath} -d "$TMP_DIR"`;
+
+			return `apk add --no-cache ${packages} && ARCH="$(uname -m)" && case "$ARCH" in\n${caseLines}\n\t*) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;\nesac && TMP_DIR="$(mktemp -d)" && cleanup() { rm -rf "$TMP_DIR"; } && trap cleanup EXIT && curl -fsSL "${downloadUrl}" -o ${archivePath} && ${extract} && install -Dm755 "$TMP_DIR"/${extractedFile} ${installTarget}`;
 		}
 		case "manual":
 			return null;

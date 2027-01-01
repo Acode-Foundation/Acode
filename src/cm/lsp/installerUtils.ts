@@ -1,3 +1,5 @@
+import type { InstallArchiveType } from "./types";
+
 const ARCH_ALIASES = {
 	aarch64: ["aarch64", "arm64", "arm64-v8a"],
 	x86_64: ["x86_64", "amd64"],
@@ -56,4 +58,8 @@ export function buildShellArchCase(
 				`\t${aliases.join("|")}) ASSET=${quote(asset)} ;;`,
 		)
 		.join("\n");
+}
+
+export function normalizeArchiveType(value: unknown): InstallArchiveType {
+	return value === "binary" || value === "tar.gz" ? value : "zip";
 }

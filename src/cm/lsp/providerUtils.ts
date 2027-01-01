@@ -1,5 +1,6 @@
 import type {
 	BridgeConfig,
+	InstallArchiveType,
 	InstallCheckResult,
 	LauncherInstallConfig,
 	LspServerBundle,
@@ -233,7 +234,7 @@ export const installers = {
 		executable?: string;
 		assetNames: Record<string, string>;
 		extractFile?: string;
-		archiveType?: "zip" | "binary";
+		archiveType?: InstallArchiveType;
 		label?: string;
 		source?: string;
 	}): LauncherInstallConfig {
