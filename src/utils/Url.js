@@ -145,7 +145,7 @@ export default {
 
 				// if pathname is undefined, meaning a docId/volume (e.g :primary:)
 				// has not been detected, so no newDocId's ":" will be added.
-				if (!pathname) {
+				if (pathname === undefined) {
 					// Ensure proper path separator between root and newDocId
 					let separator = "";
 					if (root.endsWith("/") && newDocId.startsWith("/")) {
@@ -157,6 +157,9 @@ export default {
 					}
 					return `${contentUri.rootUri}::${root}${separator}${newDocId}${query}`;
 				}
+				// The root of a storage (e.g. "1A2B-3C4D:") has an empty path, and its
+				// document ids have no slash after the ":".
+				if (!pathname) newDocId = newDocId.replace(/^\//, "");
 				return `${contentUri.rootUri}::${root}:${newDocId}${query}`;
 			} catch (error) {
 				return null;

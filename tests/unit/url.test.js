@@ -70,6 +70,25 @@ describe("Url.join", () => {
 		);
 	});
 
+	it.each([
+		"content://com.android.externalstorage.documents/tree/1A2B-3C4D%3A::1A2B-3C4D:index.html",
+		"content://com.android.externalstorage.documents/tree/1A2B-3C4D%3A::1A2B-3C4D:site/index.html",
+		"content://com.android.externalstorage.documents/tree/primary%3ADCIM::primary:DCIM/index.html",
+	])("rebuilds %s from its parent and name", (url) => {
+		expect(Url.join(Url.dirname(url), "index.html")).toBe(url);
+	});
+
+	it("joins nested paths to the root of a storage", () => {
+		const root =
+			"content://com.android.externalstorage.documents/tree/1A2B-3C4D%3A";
+		expect(Url.join(root, "site", "index.html")).toBe(
+			`${root}::1A2B-3C4D:site/index.html`,
+		);
+		expect(Url.join(`${root}::1A2B-3C4D:`, "site")).toBe(
+			`${root}::1A2B-3C4D:site`,
+		);
+	});
+
 	it("requires at least two arguments", () => {
 		expect(() => Url.join("ftp://localhost")).toThrow();
 	});
