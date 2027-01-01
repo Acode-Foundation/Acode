@@ -770,6 +770,57 @@ it("continues resume checks past unavailable, failing, and read-only HTTP provid
 });
 
 it.each([
+	["windows", "one\ntwo\n", "unix"],
+	["unix", "one\r\ntwo\r\n", "windows"],
+])("updates a restored %s tab after its line endings changed while closed", async (restoredEol, diskText, diskEol) => {
+	const f = setup();
+	const uri = "file:///restored-eol.txt";
+	f.cache.set(uri, diskText);
+	f.cache.set("file:///cache/restored-eol", "one\ntwo\n");
+	await f.restoreFiles([
+		{
+			id: "restored-eol",
+			uri,
+			filename: "restored-eol.txt",
+			isUnsaved: false,
+			docVersion: 0,
+			savedVersion: 0,
+			savedMtime: 1,
+			eol: restoredEol,
+			savedEol: restoredEol,
+		},
+	]);
+	const [file] = f.manager.files;
+	expect(file.eol).toBe(restoredEol);
+	f.stat.mockResolvedValue({ mtime: 2 });
+	const { default: checkFiles } = loadSourceModule(
+		"src/lib/checkFiles.js",
+		{
+			fileSystem: f.fs,
+			"@codemirror/state": { Text },
+			"dialogs/alert": vi.fn(),
+			"dialogs/confirm": f.confirm,
+			"utils/eol": { detectEol },
+			"utils/helpers": { getStatMtime: (stat) => stat?.mtime ?? null },
+		},
+		{
+			editorManager: f.manager,
+			window: { editorManager: f.manager },
+			strings: {},
+		},
+	);
+
+	await checkFiles();
+
+	expect(file.eol).toBe(diskEol);
+	expect(file.isUnsaved).toBe(false);
+	expect(f.confirm).not.toHaveBeenCalled();
+	expect(await file.save()).toBe(true);
+	expect(f.confirm).not.toHaveBeenCalled();
+	expect(f.cache.get(uri)).toBe(diskText);
+});
+
+it.each([
 	"cached text",
 	"",
 	undefined,
@@ -925,6 +976,26 @@ it("saves the selected EOL instead of always writing LF", async () => {
 	await file.save();
 	expect(f.cache.get(uri)).toBe("one\r\ntwo\r\n");
 	expect(file.isUnsaved).toBe(false);
+});
+
+it.each([
+	["a mostly LF file", "a\nb\r\nc\nd\n", "a\nb\nc\nd\n"],
+	["a mostly CRLF file", "a\r\nb\nc\r\nd\r\n", "a\r\nb\r\nc\r\nd\r\n"],
+	["an LF file with a stray CR", "a\nx\ry\nc\n", "a\nx\ny\nc\n"],
+])("saves %s with its main line ending", async (_description, before, after) => {
+	const f = setup();
+	const uri = "file:///mixed-eol.txt";
+	f.cache.set(uri, before);
+	const file = new f.EditorFile("mixed-eol.txt", {
+		id: "mixed-eol",
+		uri,
+		render: false,
+	});
+	await file.load();
+
+	expect(await file.save()).toBe(true);
+	expect(f.confirm).not.toHaveBeenCalled();
+	expect(f.cache.get(uri)).toBe(after);
 });
 
 it("keeps an EOL toggle made during a save unsaved", async () => {

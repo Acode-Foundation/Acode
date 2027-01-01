@@ -1,5 +1,14 @@
 export function detectEol(text) {
-	return String(text ?? "").includes("\r") ? "windows" : "unix";
+	const content = String(text ?? "");
+	let windowsLines = 0;
+	let unixLines = 0;
+	let index = content.indexOf("\n");
+	while (index !== -1) {
+		if (content[index - 1] === "\r") windowsLines++;
+		else unixLines++;
+		index = content.indexOf("\n", index + 1);
+	}
+	return windowsLines > unixLines ? "windows" : "unix";
 }
 
 export function normalizeEol(value) {
