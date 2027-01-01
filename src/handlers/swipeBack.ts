@@ -79,7 +79,9 @@ function onTouchMove(event: TouchEvent) {
 	const deltaY = Math.abs(touch.clientY - swipe.startY);
 
 	if (!swipe.tracking) {
-		if (deltaY > START_DISTANCE && deltaY > deltaX) {
+		const isScroll = deltaY > START_DISTANCE && deltaY > deltaX;
+		// Taking over a closing page would cancel the exit that removes it.
+		if (isScroll || swipe.page.hiding) {
 			stopListening();
 			swipe = null;
 			return;
