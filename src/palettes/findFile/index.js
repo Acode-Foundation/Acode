@@ -4,6 +4,7 @@ import files from "lib/fileList";
 import openFile from "lib/openFile";
 import { addedFolder } from "lib/openFolder";
 import recents from "lib/recents";
+import rankMatches from "utils/fuzzyMatch";
 import helpers from "utils/helpers";
 import paletteItem from "../paletteItem";
 
@@ -35,60 +36,23 @@ export default async function findFile() {
 	 */
 	async function generateHints(hints, query = "") {
 		hintsModification = hints;
-		const list = [];
-		const seen = new Set();
+		const openFiles = editorManager.files.map(
+			({ id, uri, name, location }) => ({
+				name,
+				path: location
+					? helpers.getVirtualPath(location)
+					: uri || strings["new file"],
+				url: uri || id,
+			}),
+		);
+		const workspaceFiles = [...files(), ...(await queryNativeIndex(query))];
+		const items = uniqueByUrl([...openFiles, ...recentFirst(workspaceFiles)]);
+		const matches = rankMatches(query, items, ({ name, path, url }) => [
+			name,
+			path || url,
+		]);
 		const recentFiles = new Set(recents.files);
-
-		editorManager.files.forEach((file) => {
-			const { id, uri, name } = file;
-			if (!matchesQuery(query, name, uri)) return;
-			let { location = "" } = file;
-
-			if (location) {
-				location = helpers.getVirtualPath(location);
-			}
-
-			if (uri) seen.add(uri);
-			list.push(
-				hintItem(
-					{
-						name,
-						path: location || uri || strings["new file"],
-						url: uri || id,
-					},
-					recentFiles,
-				),
-			);
-		});
-
-		files().forEach((file) => {
-			if (seen.has(file.url)) return;
-			if (!matchesQuery(query, file.name, file.path)) return;
-			seen.add(file.url);
-			list.push(hintItem(file, recentFiles));
-		});
-
-		const nativeRoots = addedFolder
-			.filter(({ listFiles }) => listFiles)
-			.map(({ url }) => url)
-			.filter((url) => fileIndex.supports(url));
-		if (nativeRoots.length) {
-			try {
-				const { entries = [] } = await fileIndex.query({
-					roots: nativeRoots,
-					text: query,
-					limit: 300,
-				});
-				entries.forEach((file) => {
-					if (seen.has(file.url)) return;
-					seen.add(file.url);
-					list.push(hintItem(file, recentFiles));
-				});
-			} catch (error) {
-				console.warn("Unable to query native file index:", error);
-			}
-		}
-		return list;
+		return matches.map((file) => hintItem(file, recentFiles));
 	}
 
 	function onselect(value) {
@@ -98,14 +62,45 @@ export default async function findFile() {
 	}
 }
 
-function matchesQuery(query, ...values) {
-	if (!query) return true;
-	const normalized = query.toLowerCase();
-	return values.some((value) =>
-		String(value || "")
-			.toLowerCase()
-			.includes(normalized),
-	);
+/**
+ * Files of the folders that the native index covers
+ * @param {string} query
+ * @returns {Promise<Array<{name: string, path: string, url: string}>>}
+ */
+async function queryNativeIndex(query) {
+	const roots = addedFolder
+		.filter(({ url, listFiles }) => listFiles && fileIndex.supports(url))
+		.map(({ url }) => url);
+	if (!roots.length) return [];
+
+	const queries = [{ roots, text: query, fuzzy: true, limit: 300 }];
+	if (!query) {
+		// The first page of a big folder can miss them.
+		queries.push(...recents.files.map((url) => ({ roots, url, limit: 1 })));
+	}
+	try {
+		const results = await Promise.all(
+			queries.map((options) => fileIndex.query(options)),
+		);
+		return results.flatMap(({ entries = [] }) => entries);
+	} catch (error) {
+		console.warn("Unable to query native file index:", error);
+		return [];
+	}
+}
+
+/**
+ * Moves the recent files to the start, the last opened one first
+ */
+function recentFirst(list) {
+	const byUrl = new Map(list.map((file) => [file.url, file]));
+	const recent = recents.files.map((url) => byUrl.get(url)).filter(Boolean);
+	return [...recent, ...list];
+}
+
+function uniqueByUrl(list) {
+	const seen = new Set();
+	return list.filter(({ url }) => !seen.has(url) && seen.add(url));
 }
 
 /**

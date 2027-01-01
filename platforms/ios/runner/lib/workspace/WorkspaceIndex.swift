@@ -69,7 +69,12 @@ final class WorkspaceIndex {
         if options["includeDirectories"] as? Bool != true { condition += " AND is_directory = 0" }
         let text = (options["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var order = "name COLLATE NOCASE, path COLLATE NOCASE"
-        if !text.isEmpty {
+        if !text.isEmpty && options["fuzzy"] as? Bool == true {
+            let filter = FuzzyFileFilter(text)
+            condition += " AND " + filter.condition
+            order = filter.order
+            values += filter.values as [Any]
+        } else if !text.isEmpty {
             condition += " AND (name LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')"
             values += Array(repeating: "%" + WorkspaceDatabase.escapeLike(text) + "%", count: 2)
             order = "CASE WHEN name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, " + order

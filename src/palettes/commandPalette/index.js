@@ -28,7 +28,7 @@ export default async function commandPalette() {
 			const shortcut = key ? key.split("|")[0] : "";
 			return {
 				value: name,
-				search: `${title} ${shortcut}`,
+				search: `${title} ${shortcut} ${name}`,
 				text: paletteItem({
 					title,
 					badge: index < recent.length ? strings["recently used"] : "",

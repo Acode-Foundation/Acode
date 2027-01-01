@@ -52,6 +52,12 @@
       margin-left: 8px;
     }
 
+    mark {
+      background-color: transparent;
+      color: inherit;
+      font-weight: 700;
+    }
+
     small:not(:empty) {
       margin-left: auto;
       padding: 2px;

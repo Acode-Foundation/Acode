@@ -27,9 +27,9 @@ export default function paletteItem({
 		'<div class="palette-item">',
 		icon && `<span class="${escapeHtml(icon)}"></span>`,
 		'<div class="content">',
-		`<div class="title"${badgeAttribute}>${escapeHtml(title)}</div>`,
+		`<div class="title" data-highlight${badgeAttribute}>${escapeHtml(title)}</div>`,
 		detail &&
-			`<div class="${detailClass}"><bdi>${escapeHtml(detail)}</bdi></div>`,
+			`<div class="${detailClass}"><bdi data-highlight>${escapeHtml(detail)}</bdi></div>`,
 		"</div>",
 		shortcut && `<kbd>${escapeHtml(shortcut)}</kbd>`,
 		"</div>",

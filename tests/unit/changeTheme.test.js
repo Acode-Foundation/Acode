@@ -27,8 +27,8 @@ it("shows whether each theme is light or dark", () => {
 	]);
 
 	expect(rows()).toEqual([
-		'<div class="theme-item"><span>Glass</span><span class="icon check"></span><small>Hell</small></div>',
-		'<div class="theme-item"><span>Dark</span><small>Dunkel</small></div>',
+		'<div class="theme-item"><span data-highlight>Glass</span><span class="icon check"></span><small>Hell</small></div>',
+		'<div class="theme-item"><span data-highlight>Dark</span><small>Dunkel</small></div>',
 	]);
 });
 

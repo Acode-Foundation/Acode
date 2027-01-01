@@ -125,6 +125,7 @@ export function update(root, changes = {}) {
 /**
  * Query indexed entries. Results are flat and paginated.
  * @param {object} [options]
+ * @param {boolean} [options.fuzzy] Match each word of `text` by its characters in order, likely matches first
  */
 export function query(options = {}) {
 	if (
@@ -139,6 +140,7 @@ export function query(options = {}) {
 			{
 				roots: options.roots || [],
 				text: options.text || "",
+				fuzzy: !!options.fuzzy,
 				url: options.url || "",
 				includeDirectories: !!options.includeDirectories,
 				limit: options.limit || 200,

@@ -888,7 +888,12 @@ class WorkspaceIndex {
     if (!includeDirectories) {
       where.append(" AND is_directory = 0");
     }
-    if (text.length() > 0) {
+    boolean fuzzy = options.optBoolean("fuzzy", false) && text.length() > 0;
+    FuzzyFileFilter fuzzyFilter = fuzzy ? new FuzzyFileFilter(text) : null;
+    if (fuzzy) {
+      where.append(" AND ").append(fuzzyFilter.getCondition());
+      args.addAll(fuzzyFilter.getConditionArguments());
+    } else if (text.length() > 0) {
       where.append(" AND (name LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')");
       String pattern = "%" + escapeLike(text) + "%";
       args.add(pattern);
@@ -896,7 +901,10 @@ class WorkspaceIndex {
     }
 
     String order;
-    if (text.length() > 0) {
+    if (fuzzy) {
+      order = fuzzyFilter.getOrder();
+      args.addAll(fuzzyFilter.getOrderArguments());
+    } else if (text.length() > 0) {
       order =
         "CASE WHEN name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, " +
         "name COLLATE NOCASE, path COLLATE NOCASE";
@@ -1483,7 +1491,7 @@ class WorkspaceIndex {
     where.append(')');
   }
 
-  private String escapeLike(String value) {
+  static String escapeLike(String value) {
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
   }
 

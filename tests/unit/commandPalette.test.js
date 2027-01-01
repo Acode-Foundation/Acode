@@ -25,10 +25,10 @@ it("keeps every recent command when a full list gets one of them again", () => {
 	expect(new Set(recent())).toEqual(new Set(commands));
 });
 
-it("finds commands by title and shortcut, not by the recent badge", () => {
+it("finds commands by title, shortcut and name, not by the recent badge", () => {
 	const { hints } = setup(["save"]);
 
-	expect(hints()[0].search).toBe("Title of save Ctrl-save");
+	expect(hints()[0].search).toBe("Title of save Ctrl-save save");
 });
 
 function setup(recentCommands) {
