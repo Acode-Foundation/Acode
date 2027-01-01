@@ -1,11 +1,13 @@
 import "./style.scss";
 import DOMPurify from "dompurify";
+import rankMatches from "utils/fuzzyMatch";
+import highlightMatches from "./highlightMatches";
 
 /**
  * @typedef {Object} HintObj
  * @property {string} value
  * @property {string} text
- * @property {string} [search] Text to match the query with, instead of the visible part of `text`
+ * @property {string} [search] Text to match the query with, instead of `value` and the visible part of `text`
  * @property {boolean} [active]
  */
 
@@ -210,17 +212,14 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	function filterHints() {
 		clearTimeout(filterTimeout);
 		filterTimeout = 0;
-		if (!query) {
-			updateUlNow(hints);
-			return;
-		}
-		const regexp = new RegExp(escapeRegExp(query), "i");
-		updateUlNow(
-			hints.filter(
-				(hint) =>
-					regexp.test(hint.value ?? "") || regexp.test(getSearchText(hint)),
-			),
+		const matches = rankMatches(query, hints, (hint) => [getSearchText(hint)]);
+		const matched = new Set(matches);
+		const valueMatches = hints.filter(
+			(hint) => !matched.has(hint) && isInValue(query, hint),
 		);
+		const results = [...matches, ...valueMatches];
+		// The best match is the one to pick, not the hint that was active before.
+		updateUlNow(query.trim() ? results.map(withoutActive) : results);
 	}
 
 	/**
@@ -391,14 +390,10 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		} else {
 			if (!page) {
 				scrollTop = 0;
-				$ul.content = list.map((hint, index) => (
-					<Hint hint={hint} index={index} />
-				));
+				$ul.content = list.map((hint, index) => createHint(hint, index));
 			} else {
 				$ul.append(
-					...list.map((hint, index) => (
-						<Hint hint={hint} index={offset + index} />
-					)),
+					...list.map((hint, index) => createHint(hint, offset + index)),
 				);
 			}
 		}
@@ -406,6 +401,17 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		app.append($ul);
 		$ul.scrollTop = scrollTop;
 		position(); // Update the position of the new list
+	}
+
+	/**
+	 * @param {Hint} hint
+	 * @param {number} index Position in the list
+	 * @returns {HTMLLIElement}
+	 */
+	function createHint(hint, index) {
+		const $hint = <Hint hint={hint} index={index} />;
+		if (query) highlightMatches($hint, query);
+		return $hint;
 	}
 
 	return {
@@ -468,6 +474,20 @@ function Ul({ hints = [] }) {
 	);
 }
 
-function escapeRegExp(value) {
-	return String(value ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * @param {Hint} hint
+ * @returns {Hint}
+ */
+function withoutActive(hint) {
+	return hint.active ? { ...hint, active: false } : hint;
+}
+
+/**
+ * @param {string} query
+ * @param {Hint} hint
+ * @returns {boolean}
+ */
+function isInValue(query, { value, search }) {
+	if (!value || search !== undefined) return false;
+	return String(value).toLowerCase().includes(query.toLowerCase());
 }

@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { createRequire } from "node:module";
+import highlightMatches from "components/inputhints/highlightMatches";
 import tag from "html-tag-js";
+import rankMatches from "utils/fuzzyMatch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
@@ -11,6 +13,8 @@ const inputhints = loadSourceModule(
 	{
 		"./style.scss": {},
 		dompurify: { sanitize: (html) => html },
+		"utils/fuzzyMatch": { __esModule: true, default: rankMatches },
+		"./highlightMatches": { __esModule: true, default: highlightMatches },
 	},
 	{
 		tag,
@@ -119,6 +123,52 @@ describe("inputhints", () => {
 		await vi.waitFor(() => {
 			expect($hints.textContent).toBe("No result");
 		});
+	});
+
+	it("marks the matched characters only where a hint allows it", () => {
+		const { $input, $hints } = openHints([
+			{
+				value: "save",
+				text: "<div><b data-highlight>Save a file</b><i>File</i></div>",
+			},
+		]);
+
+		type($input, "sv file");
+		press($input, "ArrowDown");
+
+		expect($hints.querySelector("div").innerHTML).toBe(
+			'<b data-highlight=""><mark>S</mark>a<mark>v</mark>e a <mark>file</mark></b><i>File</i>',
+		);
+	});
+
+	it("lists hints that only match by value last", () => {
+		const { $input, $hints } = openHints([
+			{ value: "ocean", text: "Blue" },
+			{ value: "dark", text: "Ocean night" },
+			{ value: "ocean-2", search: "Green", text: "Green" },
+		]);
+
+		type($input, "ocean");
+		press($input, "ArrowDown");
+
+		expect([...$hints.children].map((hint) => hint.textContent)).toEqual([
+			"Ocean night",
+			"Blue",
+		]);
+	});
+
+	it("selects the best match, not the hint that was active before typing", () => {
+		const { $input, $hints, onSelect } = openHints([
+			{ value: "javascript", text: "JavaScript", active: true },
+			{ value: "java", text: "Java" },
+		]);
+
+		expect($hints.children[0].className).toBe("active");
+		type($input, "java");
+		press($input, "Enter");
+
+		expect($hints.querySelectorAll(".active")).toHaveLength(1);
+		expect(onSelect).toHaveBeenCalledExactlyOnceWith("java");
 	});
 
 	it("matches hints that are plain strings", async () => {

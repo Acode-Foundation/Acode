@@ -11,5 +11,5 @@ import "./style.scss";
 export default function themeItem({ name, isDark, isCurrent }) {
 	const current = isCurrent ? '<span class="icon check"></span>' : "";
 	const type = isDark ? strings.dark : strings.light;
-	return `<div class="theme-item"><span>${name}</span>${current}<small>${type}</small></div>`;
+	return `<div class="theme-item"><span data-highlight>${name}</span>${current}<small>${type}</small></div>`;
 }
