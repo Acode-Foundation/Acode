@@ -60,6 +60,12 @@ export async function animateExit(element: HTMLElement, offset?: Offset) {
 	clearStyles(element);
 }
 
+/** Ends whatever is animating the element, so a gesture can move it. */
+export function stopAnimations(element: HTMLElement) {
+	for (const animation of element.getAnimations()) animation.cancel();
+	clearStyles(element);
+}
+
 /**
  * Slides elements that the layout just moved from where they were, given as
  * the distance back. One that is still sliding continues without a jump.

@@ -1,6 +1,7 @@
 import actionStack from "lib/actionStack";
 import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "lib/startAd";
 import { getTopPage } from "utils/closePages";
+import { stopAnimations } from "utils/motion";
 
 const EDGE_WIDTH = 24;
 const START_DISTANCE = 10;
@@ -85,6 +86,7 @@ function onTouchMove(event: TouchEvent) {
 		}
 		if (deltaX < START_DISTANCE || deltaX < deltaY) return;
 		swipe.tracking = true;
+		stopAnimations(swipe.page);
 		swipe.page.classList.add("swipe-back");
 		// The native banner would stay put while the page slides away under it.
 		setBannerSuppressed(BANNER_SUPPRESSION_REASON.SWIPE_BACK, true);
