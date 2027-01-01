@@ -37,6 +37,9 @@ import _template from "./fileBrowser.hbs";
 import _list from "./list.hbs";
 import util from "./util";
 
+/** Losing storage permission restarts the app, so a successful check stays true. */
+let isInternalStorageReadable = false;
+
 /**
  * @typedef {{url: String, name: String}} Location
  */
@@ -1572,7 +1575,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 			let hasInternalStorage = !!internalStorageDirectory;
 			allStorages.length = 0;
 
-			if (ANDROID_SDK_INT === 29) {
+			if (ANDROID_SDK_INT === 29 && !isInternalStorageReadable) {
 				const testDirName = "Acode_Test_file" + helpers.uuid();
 				const testDirFs = fsOperation(
 					Url.join(internalStorageDirectory, testDirName),
@@ -1585,6 +1588,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 					await testDirFs.createFile("test" + helpers.uuid());
 
 					hasInternalStorage = !!(await testDirFs.lsDir()).length;
+					isInternalStorageReadable = hasInternalStorage;
 				} catch (error) {
 					console.error(error);
 				} finally {
