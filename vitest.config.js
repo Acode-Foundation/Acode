@@ -17,6 +17,7 @@ const srcAliases = fs
 	}));
 
 export default defineConfig({
+	assetsInclude: ["**/*.hbs"],
 	resolve: {
 		alias: srcAliases,
 	},

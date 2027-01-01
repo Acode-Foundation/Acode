@@ -75,6 +75,8 @@ async function run(
 
 	let isLoading = false;
 	let filename, pathName, extension;
+	// Path of the page's directory inside the served folder, e.g. "dist/".
+	let pageDirectory = "";
 	let port = appSettings.value.serverPort;
 	let shouldExecuteScript = false;
 	const MIMETYPE_HTML = mimeType.lookup("html");
@@ -130,6 +132,10 @@ async function run(
 
 				const relativePath = getRelativePath(activeFile.uri, url);
 				if (Url.join(url, relativePath) === activeFile.uri) {
+					pageDirectory = relativePath.slice(
+						0,
+						relativePath.lastIndexOf("/") + 1,
+					);
 					filename = relativePath;
 					pathName = url;
 				}
@@ -300,6 +306,8 @@ async function run(
 				return;
 			}
 
+			reqPath = await locateRequest(reqPath);
+
 			let url = activeFile.uri;
 			let file = activeFile.SAFMode === "single" ? activeFile : null;
 
@@ -400,6 +408,40 @@ async function run(
 					break;
 			}
 		}
+	}
+
+	/**
+	 * Built sites link to their files from the root ("/assets/app.js"), so a
+	 * file missing from the served folder is looked up next to the page.
+	 * @param {string} reqPath
+	 * @returns {Promise<string>}
+	 */
+	async function locateRequest(reqPath) {
+		if (!pageDirectory || reqPath.startsWith(pageDirectory)) return reqPath;
+
+		const pagePath = pageDirectory + reqPath;
+		try {
+			if (await isServable(reqPath)) return reqPath;
+			if (await isServable(pagePath)) return pagePath;
+		} catch (err) {
+			console.error(err);
+		}
+		return reqPath;
+	}
+
+	/**
+	 * @param {string} reqPath
+	 * @returns {Promise<boolean>}
+	 */
+	async function isServable(reqPath) {
+		const paths = Url.extname(reqPath)
+			? [reqPath]
+			: [reqPath, `${reqPath}.html`, `${reqPath}/index.html`];
+
+		for (const path of paths) {
+			if (await fsOperation(Url.join(pathName, path)).exists()) return true;
+		}
+		return false;
 	}
 
 	function getConsoleThemeSnapshot() {
