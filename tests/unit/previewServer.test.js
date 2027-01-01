@@ -2,7 +2,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const disk = vi.hoisted(() => ({ files: new Set(), isOffline: false }));
+const disk = vi.hoisted(() => ({
+	files: new Set(),
+	isOffline: false,
+	hasUnknownTypes: false,
+}));
 const browser = vi.hoisted(() => ({ open: vi.fn() }));
 
 vi.mock("fileSystem", () => ({
@@ -16,6 +20,18 @@ vi.mock("fileSystem", () => ({
 			return [...disk.files].some(
 				(file) => file === url || file.startsWith(`${path}/`),
 			);
+		},
+		stat: async () => {
+			const [path] = url.split("?");
+			const getName = (file) => decodeURIComponent(file.split("/").pop());
+			if (disk.hasUnknownTypes) return { isFile: false, name: getName(path) };
+			if (disk.files.has(url)) return { isFile: true, name: getName(path) };
+			if (!url.startsWith("ftp:")) {
+				return { isFile: false, name: getName(path) };
+			}
+			const child = [...disk.files].find((file) => file.startsWith(`${path}/`));
+			const [childName] = child.slice(path.length + 1).split(/[/?]/);
+			return { isFile: child.includes(`/${childName}?`), name: childName };
 		},
 		readFile: async () => {
 			if (!disk.files.has(url)) throw new Error(`Not found: ${url}`);
@@ -104,6 +120,7 @@ let projectPaths;
 
 beforeEach(() => {
 	disk.isOffline = false;
+	disk.hasUnknownTypes = false;
 	browser.open.mockClear();
 	vi.spyOn(console, "count").mockImplementation(() => {});
 	vi.stubGlobal("strings", {});
@@ -155,6 +172,22 @@ describe.each(storages)("preview of a page in a %s", (_name, ...storage) => {
 		expect(await request("")).toBe("dist/index.html");
 		expect(await request("/assets/app.js")).toBe("dist/assets/app.js");
 	});
+
+	it("tells files from folders in extensionless links", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		await preview("dist/page.html", [
+			"about/about.js",
+			"dist/about.html",
+			"dist/blog/index.html",
+			"LICENSE",
+			"LICENSE.html",
+		]);
+
+		expect(await request("/about")).toBe("dist/about.html");
+		expect(await request("blog")).toBe("dist/blog/index.html");
+		expect(await request("/LICENSE")).toBe("LICENSE");
+		expect(await request("/missing")).toBe(404);
+	});
 });
 
 describe("preview request lookup", () => {
@@ -179,19 +212,11 @@ describe("preview request lookup", () => {
 		expect(await request("/contact")).toBe("contact.html");
 	});
 
-	it("does not serve a folder in place of a page", async () => {
-		vi.spyOn(console, "error").mockImplementation(() => {});
-		await preview("dist/page.html", [
-			"about/about.js",
-			"dist/about.html",
-			"dist/blog/index.html",
-			"LICENSE",
-		]);
+	it("serves files that are not reported as files", async () => {
+		await preview("site/page.html", ["LICENSE"]);
+		disk.hasUnknownTypes = true;
 
-		expect(await request("/about")).toBe("dist/about.html");
-		expect(await request("blog")).toBe("dist/blog/index.html");
 		expect(await request("/LICENSE")).toBe("LICENSE");
-		expect(await request("/missing")).toBe(404);
 	});
 
 	it("escapes special characters in folder names", async () => {

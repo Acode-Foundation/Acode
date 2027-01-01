@@ -396,12 +396,34 @@ async function run(
 			return isBesidePage ? reqPath : findExisting(exactPaths);
 		}
 
-		// exists() is also true for folders, so "about" comes after its pages.
-		const pagePaths = exactPaths.flatMap((path) => [
-			`${path}.html`,
-			`${path}/index.html`,
-		]);
-		return findExisting([...pagePaths, ...exactPaths]);
+		for (const path of exactPaths) {
+			if (await isFile(path)) return path;
+			const pagePath = await findExisting([
+				`${path}.html`,
+				`${path}/index.html`,
+			]);
+			if (pagePath) return pagePath;
+		}
+		// Some files, such as symlinks over FTP, are not reported as files.
+		return findExisting(exactPaths);
+	}
+
+	/**
+	 * @param {string} path
+	 * @returns {Promise<boolean>}
+	 */
+	async function isFile(path) {
+		const url = Url.join(pathName, path);
+		try {
+			const fs = fsOperation(url);
+			if (!(await fs.exists())) return false;
+			const stat = await fs.stat();
+			// FTP describes the first entry of a folder instead of the folder.
+			return stat.isFile && stat.name === Url.entryName(url);
+		} catch (err) {
+			console.error(err);
+			return false;
+		}
 	}
 
 	/**
