@@ -779,6 +779,7 @@ it.each([
 	const names = [
 		"showLoadingEditor",
 		"applyFileToEditor",
+		"getShownViewport",
 		"recreateActiveEditorState",
 		"getRawEditorState",
 		"isReusableEditorState",
@@ -816,7 +817,7 @@ it.each([
 		applyCurrentEditorOptions: vi.fn(),
 		syncCommandKeymap: vi.fn(),
 		shouldApplyLanguage: () => false,
-		restoreFileScrollPosition: vi.fn(),
+		restoreViewport: vi.fn(),
 		scheduleLspForFile: vi.fn(),
 		syncEmmetForFile: vi.fn(),
 	});
