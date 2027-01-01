@@ -12,6 +12,21 @@ instead of downloading prebuilt binaries at runtime.
 - `src/main/cpp/talloc`: Samba talloc, bundled and linked statically into
   `libproot.so`. LGPL-3.0-or-later.
 
+## Android execstack workaround
+
+Android SELinux denies apps executable stacks (`PROCESS__EXECSTACK`). Alpine's
+musl creates pthread stacks without a bottom guard page, so a JVM's anonymous
+`mmap` for its executable-memory probe can merge into an adjacent stack VMA;
+the following `mprotect(..., PROT_EXEC)` then fails with `EACCES` and the JVM
+exits with "Failed to mark memory page as executable".
+
+`syscall/enter.c`, `syscall/exit.c`, `syscall/syscall.c`, `syscall/seccomp.c`
+and `tracee/tracee.h` work around this under `#ifdef __ANDROID__`: when such a
+`mprotect` fails on a strict subrange of an anonymous `rw-p` stack VMA, PRoot
+splits the range into its own VMA (`PROT_READ`) and retries the original call,
+restoring the original protections if the retry also fails. Preserve this when
+syncing with upstream PRoot.
+
 ## Outputs
 
 `externalNativeBuild` produces three executables per ABI, packaged as JNI

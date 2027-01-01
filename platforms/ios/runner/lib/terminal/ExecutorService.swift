@@ -7,6 +7,7 @@ class ExecutorService: BaseService {
     private var streams: [AlpineStreamServer] = []
 
     override func exec(action: String, args: [Any], callback: Callback) {
+        if controlBackground(action, args, callback) { return }
         runtime.queue.async { [self] in
             do {
                 let value = args[safe: 0] as? String ?? ""
@@ -30,7 +31,7 @@ class ExecutorService: BaseService {
                     guard alpine_kill(Int32(pid)) == 0 else { throw terminalError("Process not running") }
                     callback.success()
                 case "stopService": runtime.stopAll(background: background); callback.success()
-                case "setProotDebug", "moveToForeground", "moveToBackground": callback.success()
+                case "setProotDebug": callback.success()
                 case "spawn":
                     guard let command = args[safe: 0] as? [String], !command.isEmpty else { throw terminalError("Command is required") }
                     let server = try AlpineStreamServer(command: command, callback: callback)
@@ -47,12 +48,40 @@ class ExecutorService: BaseService {
     }
 
     override func reset() {
+        DispatchQueue.main.async {
+            BackgroundSession.shared.onSuspend = nil
+            BackgroundSession.shared.hold(nil)
+        }
         runtime.queue.async { [self] in
             streams.forEach { $0.stop() }
             streams.removeAll()
             // AXS and its PTYs survive a WebView reload, as they do on Android.
             for process in runtime.processes.values where process.background == background { process.listener = nil }
         }
+    }
+
+    /// Kept off the runtime queue, which an installation or restore can hold for a long time.
+    private func controlBackground(_ action: String, _ args: [Any], _ callback: Callback) -> Bool {
+        switch action {
+        case "moveToForeground", "moveToBackground":
+            DispatchQueue.main.async { BackgroundSession.shared.enabled = action == "moveToForeground" }
+            callback.success()
+        case "setBackground":
+            let hold = args[safe: 0] as? Bool ?? false
+            let title = args[safe: 1] as? String ?? ""
+            let summary = args[safe: 2] as? String ?? ""
+            DispatchQueue.main.async { [self] in
+                BackgroundSession.shared.describe(title: title, summary: summary)
+                BackgroundSession.shared.hold(hold ? webView : nil)
+            }
+            callback.success()
+        case "watchBackground":
+            DispatchQueue.main.async {
+                BackgroundSession.shared.onSuspend = { callback.success("suspend", keep: true) }
+            }
+        default: return false
+        }
+        return true
     }
 
     private func listAllProcesses(_ callback: Callback) throws {

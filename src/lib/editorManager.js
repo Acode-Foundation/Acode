@@ -39,6 +39,7 @@ import {
 	refreshCommandKeymap,
 	registerExternalCommand,
 	removeExternalCommand,
+	syncCommandKeymap,
 } from "cm/commandRegistry";
 import createEditorView, {
 	isCanvasRendererSupported,
@@ -99,6 +100,7 @@ import {
 } from "cm/editorUtils";
 import { indentedLineWrapping } from "cm/indentedLineWrapping";
 import indentGuides from "cm/indentGuides";
+import keyboardSuggestions from "cm/keyboardSuggestions";
 import { lineBreakMarker } from "cm/lineBreakMarker";
 import quickToolsModifierInput from "cm/quickToolsModifierInput";
 import rainbowBrackets, { getRainbowBracketColors } from "cm/rainbowBrackets";
@@ -252,6 +254,7 @@ async function EditorManager($header, $body) {
 		"save-file": [],
 		"file-loaded": [],
 		"file-loading-preview": [],
+		"file-load-error": [],
 		"file-content-changed": [],
 		"add-folder": [],
 		"remove-folder": [],
@@ -1000,6 +1003,8 @@ async function EditorManager($header, $body) {
 	const readOnlyCompartment = new Compartment();
 	// Compartment for scrolling past the end of the file
 	const scrollPastEndCompartment = new Compartment();
+	// Compartment for the software keyboard's suggestions
+	const keyboardSuggestionsCompartment = new Compartment();
 	// Compartment for language mode (allows async loading/reconfigure)
 	const languageCompartment = new Compartment();
 	// Compartment for LSP extensions so we can swap per file
@@ -1044,6 +1049,8 @@ async function EditorManager($header, $body) {
 		const config = {
 			activateOnTyping: live,
 			activateOnTypingDelay: isCoarsePointerDevice() ? 220 : 100,
+			// The base extensions have it, below the user's shortcuts.
+			defaultKeymap: false,
 		};
 
 		if (appSettings?.value?.languageCompletion === false) {
@@ -1378,6 +1385,15 @@ async function EditorManager($header, $body) {
 				};
 				const factor = factorMap[value] ?? 1.0;
 				return scrollPastEndCustom(factor);
+			},
+		},
+		{
+			keys: ["keyboardMode"],
+			compartments: [keyboardSuggestionsCompartment],
+			build() {
+				return keyboardSuggestions(
+					appSettings.value.keyboardMode === appSettings.KEYBOARD_MODE_NORMAL,
+				);
 			},
 		},
 	];
@@ -3114,7 +3130,11 @@ async function EditorManager($header, $body) {
 					createEditorReadOnlyExtension(true, { canvas: canvasRenderer }),
 				),
 				...(text === undefined
-					? [placeholder(`Loading ${file.filename || "file"}...`)]
+					? [
+							placeholder(
+								file.loadError || `Loading ${file.filename || "file"}...`,
+							),
+						]
 					: []),
 			],
 		});
@@ -3188,9 +3208,12 @@ async function EditorManager($header, $body) {
 			extensionSignature,
 		);
 
+		const viewport = restoreScroll ? getShownViewport(file) : null;
+
 		if (!forceRecreate && isReusableEditorState(file, extensionSignature)) {
 			const reusedState = getRawEditorState(file.session);
 			editor.setState(reusedState);
+			syncCommandKeymap(editor);
 			applyCurrentEditorOptions(file, { targetEditor: editor });
 			syncEmmetForFile(file, editor);
 
@@ -3211,7 +3234,7 @@ async function EditorManager($header, $body) {
 				}
 			}
 
-			if (restoreScroll) restoreFileScrollPosition(file);
+			if (restoreScroll) restoreViewport(file, viewport);
 			if (scheduleLsp) scheduleLspForFile(file);
 			return;
 		}
@@ -3322,8 +3345,33 @@ async function EditorManager($header, $body) {
 			);
 		}
 
-		if (restoreScroll) restoreFileScrollPosition(file);
+		if (restoreScroll) restoreViewport(file, viewport);
 		if (scheduleLsp) scheduleLspForFile(file);
+	}
+
+	/**
+	 * Where the editor is scrolled, as a document position, if it already shows
+	 * this file. Applying a state resets CodeMirror's measured line heights, so
+	 * a pixel offset would land on other text until they are measured again.
+	 */
+	function getShownViewport(file) {
+		const isShown =
+			editor.scrollDOM?.clientHeight > 0 &&
+			editor.state.doc === getRawEditorState(file.session)?.doc;
+		return isShown ? (editor.scrollSnapshot?.() ?? null) : null;
+	}
+
+	function restoreViewport(file, viewport) {
+		if (!viewport) {
+			restoreFileScrollPosition(file);
+			return;
+		}
+		cancelPendingScrollRestore();
+		suppressCursorReveal(450);
+		editor.dispatch({ effects: viewport });
+		// Reading the layout scrolls there now instead of on the next frame, as
+		// the file may be applied again or its scroll position saved before that.
+		editor.elementAtHeight(0);
 	}
 
 	function restoreFileScrollPosition(file) {
@@ -3859,6 +3907,10 @@ async function EditorManager($header, $body) {
 		applyOptions(["scrollPastEnd"]);
 	});
 
+	appSettings.on("update:keyboardMode", function () {
+		applyOptions(["keyboardMode"]);
+	});
+
 	appSettings.on("update:autoCloseTags", function () {
 		recreateActiveEditorState();
 	});
@@ -4018,7 +4070,7 @@ async function EditorManager($header, $body) {
 		}
 	});
 
-	manager.on(["file-loaded"], (file) => {
+	manager.on(["file-loaded", "file-load-error"], (file) => {
 		if (!file || file.type !== "editor") return;
 		const pane = getFilePane(file);
 		if (pane?.activeFile?.id === file.id) {

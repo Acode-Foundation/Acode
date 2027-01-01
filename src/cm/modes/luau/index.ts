@@ -46,7 +46,7 @@ const controlKeywords = new Set([
 	"while",
 ]);
 
-const modifierKeywords = new Set(["export", "local"]);
+const modifierKeywords = new Set(["const", "export", "local"]);
 const logicalKeywords = new Set(["and", "not", "or"]);
 const typePrimitives = new Set([
 	"any",

@@ -1,1 +1,4 @@
-<resources><string name="app_name">Acode</string></resources>
+<resources>
+    <string name="app_name">Acode</string>
+    <string name="open_in_browser">Open %1$s in your browser?</string>
+</resources>

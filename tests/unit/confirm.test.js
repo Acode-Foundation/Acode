@@ -63,6 +63,16 @@ it("applies the overlay layer without losing RTL and resolves true", async () =>
 	expect(app.children.length).toBe(0);
 	expect(actionStack.length).toBe(0);
 });
+it.each([
+	[undefined, false],
+	[{ danger: false }, false],
+	[{ danger: true }, true],
+])("marks only the confirm button as dangerous with %o", (options, isDanger) => {
+	confirm("Delete", "Delete this file?", false, options);
+	const [cancelButton, okButton] = document.querySelectorAll("button");
+	expect(cancelButton.classList.contains("danger")).toBe(false);
+	expect(okButton.classList.contains("danger")).toBe(isDanger);
+});
 it("preserves checkbox response and ignores subsequent dismissals", async () => {
 	const push = vi.spyOn(actionStack, "push");
 	const remove = vi.spyOn(actionStack, "remove");

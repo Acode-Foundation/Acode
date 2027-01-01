@@ -1,4 +1,4 @@
-import picomatch from "picomatch/posix";
+import globMatcher from "utils/globMatcher";
 import Url from "utils/Url";
 
 /**
@@ -14,7 +14,10 @@ export function isExcludedFileOperationPath(url, patterns = []) {
 	if (!url || !Array.isArray(patterns) || !patterns.length) return false;
 
 	const parsedUrl = Url.parse(url).url;
-	const pathname = Url.pathname(parsedUrl) || parsedUrl;
+	const pathname = Url.unescapeName(
+		parsedUrl,
+		Url.pathname(parsedUrl) || parsedUrl,
+	);
 	const normalizedPath = pathname.replace(/\\/g, "/").replace(/\/+$/, "");
 	const relativePath = normalizedPath.replace(/^\/+/, "");
 	const candidates = [
@@ -28,11 +31,11 @@ export function isExcludedFileOperationPath(url, patterns = []) {
 		if (typeof pattern !== "string" || !pattern.trim()) return false;
 
 		try {
-			return candidates.some((candidate) =>
-				picomatch.isMatch(candidate, pattern.trim(), {
-					matchBase: !pattern.includes("/") && !pattern.includes("\\"),
-				}),
+			const matches = globMatcher(
+				pattern.trim(),
+				!pattern.includes("/") && !pattern.includes("\\"),
 			);
+			return candidates.some((candidate) => matches(candidate));
 		} catch (error) {
 			console.warn(`Invalid file exclusion pattern: ${pattern}`, error);
 			return false;

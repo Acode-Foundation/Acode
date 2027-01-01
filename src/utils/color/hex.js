@@ -31,7 +31,7 @@ export default class Hex {
 
 	/**
 	 * Gets the color as a string
-	 * @param {boolean} alpha Whether to include alpha
+	 * @param {boolean} [alpha] Whether to include alpha
 	 */
 	toString(alpha) {
 		let r = this.r.toString(16);

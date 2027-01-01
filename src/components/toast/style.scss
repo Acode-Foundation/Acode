@@ -1,3 +1,5 @@
+@use "../../styles/mixins.scss";
+
 #toast {
   position: fixed;
   bottom: 10px;
@@ -7,7 +9,7 @@
   margin: 0 auto;
   // Follow the theme's popup surface so toasts match menus and dialogs
   background-color: rgba(9, 14, 29, 0.9);
-  background-color: var(--popup-background-color);
+  @include mixins.floating-surface(var(--popup-background-color));
   border: 1px solid var(--border-color, rgba(122, 122, 122, 0.2));
   box-shadow: 0 4px 16px var(--box-shadow-color, rgba(0, 0, 0, 0.3));
   color: white;
@@ -32,10 +34,11 @@
 
   .message {
     padding: 10px 14px;
+    overflow-wrap: anywhere;
   }
 
   .icon {
-    background-color: inherit;
+    background-color: transparent;
     color: inherit;
     border: none;
     min-height: 30px;

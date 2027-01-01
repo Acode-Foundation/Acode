@@ -36,6 +36,8 @@ interface Intent {
 	extras: {
 		[key: string]: any;
 	};
+	/** Set on iOS, where the page confirms each intent it receives. */
+	deliveryId?: string;
 }
 
 interface RewardStatus {

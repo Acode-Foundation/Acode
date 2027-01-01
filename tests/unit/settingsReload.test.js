@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { loadSourceModule } from "../helpers/loadSourceModule";
+import loadSettings, { INVALID } from "../helpers/loadSettings";
 
 vi.mock("components/toast", () => ({ default: vi.fn() }));
 vi.mock("utils/helpers", () => ({
@@ -19,7 +19,6 @@ import reloadSettings from "lib/reloadSettings";
 import settingEffects from "lib/settingEffects";
 import appSettings from "lib/settings";
 
-const INVALID = "Invalid settings format";
 let file;
 let writeFile;
 
@@ -140,43 +139,31 @@ it("applies side effects for changed settings and offers a reload only when need
 	expect(toast).toHaveBeenLastCalledWith(INVALID);
 });
 
+it("keeps other listeners when one that isn't registered is removed", async () => {
+	const settings = await initSettings({ tabSize: 2 });
+	const onTabSize = vi.fn();
+	const removed = vi.fn();
+	settings.on("update:tabSize", removed);
+	settings.on("update:tabSize", onTabSize);
+
+	settings.off("update:tabSize", removed);
+	settings.off("update:tabSize", removed);
+	settings.off("update:fontSize", removed);
+	await settings.update({ tabSize: 4, fontSize: "16px" }, false);
+
+	expect(removed).not.toHaveBeenCalled();
+	expect(onTabSize.mock.calls).toEqual([[4]]);
+});
+
 function editFile(settings) {
 	file = JSON.stringify({ appTheme: "dark", ...settings });
 }
 
 async function initSettings(initial) {
 	editFile(initial);
-	class ThemeBuilder {
-		static fromJSON = () => new ThemeBuilder();
-		toJSON = () => ({});
-	}
-	const { default: settings } = loadSourceModule(
-		"src/lib/settings.js",
-		{
-			fileSystem: () => ({
-				exists: async () => true,
-				readFile: async () => file,
-				writeFile,
-			}),
-			"theme/builder": ThemeBuilder,
-			"theme/list": { update: vi.fn() },
-			"theme/preInstalled": { getSystemEditorTheme: () => "one_dark" },
-			"utils/helpers": { parseJSON: JSON.parse },
-			"utils/Url": { join: (...parts) => parts.join("/") },
-			"./config": {},
-			"./lang": {},
-			"./systemConfiguration": { isDeviceDarkTheme: () => true },
-		},
-		{
-			DATA_STORAGE: "file:///data",
-			devicePixelRatio: 1,
-			strings: { "backup invalid settings": INVALID },
-			// Shared with the test realm so constructor checks match.
-			Object,
-			JSON,
-			structuredClone,
-		},
-	);
-	await settings.init();
-	return settings;
+	return loadSettings({
+		exists: async () => true,
+		readFile: async () => file,
+		writeFile,
+	});
 }

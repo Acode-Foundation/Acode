@@ -198,6 +198,21 @@ export default function editorSettings() {
 			category: categories.editing,
 		},
 		{
+			key: "maxFileSize",
+			text: strings["max file size"],
+			value: values.maxFileSize,
+			prompt: strings["max file size"],
+			promptType: "number",
+			promptOptions: {
+				test(value) {
+					value = Number(value);
+					return Number.isInteger(value) && value >= 1 && value <= 100;
+				},
+			},
+			info: strings["settings-info-editor-max-file-size"],
+			category: categories.editing,
+		},
+		{
 			key: "liveAutoCompletion",
 			text: strings["live autocompletion"],
 			checkbox: values.liveAutoCompletion,
@@ -413,6 +428,7 @@ export default function editorSettings() {
 
 			case "stickyScrollMaxLines":
 			case "cursorBlinkRate":
+			case "maxFileSize":
 				appSettings.update({ [key]: Number.parseInt(value) });
 				break;
 

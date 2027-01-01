@@ -91,19 +91,11 @@ public class BackgroundExecutor extends Service {
 
                 sendPayload(callbackContext, pid, true);
 
-                // Stream stdout
-                new Thread(() -> StreamHandler.streamOutput(
-                    process.getInputStream(), 
-                    line -> sendPluginMessage(pid, "stdout:" + line)
-                )).start();
-                
-                // Stream stderr
-                new Thread(() -> StreamHandler.streamOutput(
-                    process.getErrorStream(), 
+                int exitCode = StreamHandler.streamUntilExit(
+                    process,
+                    line -> sendPluginMessage(pid, "stdout:" + line),
                     line -> sendPluginMessage(pid, "stderr:" + line)
-                )).start();
-
-                int exitCode = process.waitFor();
+                );
                 sendPluginMessage(pid, "exit:" + exitCode);
                 cleanup(pid);
             } catch (Exception e) {

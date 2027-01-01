@@ -9,6 +9,7 @@ import "res/file-icons/style.css";
 import "styles/overrideAceStyle.scss";
 import "styles/wideScreen.scss";
 // Editor tabs use a shadow root that only links build/main.css.
+import "pages/keyBindings/keyBindings.scss";
 import "pages/welcome/welcome.scss";
 // Terminal code loads on demand; keep its styles in main.css as before.
 import "@xterm/xterm/css/xterm.css";
@@ -20,7 +21,7 @@ import "handlers/editorWorkaround";
 
 import fsOperation from "fileSystem";
 import sidebarApps from "sidebarApps";
-import { setKeyBindings } from "cm/commandRegistry";
+import { isKeyBindingFileChanged, setKeyBindings } from "cm/commandRegistry";
 import { hasConnectedServers } from "cm/lsp/connectionState";
 import {
 	getModeForPath,
@@ -30,16 +31,20 @@ import {
 } from "cm/modelist";
 import Contextmenu from "components/contextmenu";
 import Sidebar from "components/sidebar";
-import { loadTerminalManager } from "components/terminal/loader";
+import {
+	hasPersistedSessions,
+	loadTerminalManager,
+} from "components/terminal/loader";
 import tile from "components/tile";
 import toast from "components/toast";
 import { initIconTooltips } from "components/tooltip";
 import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
-import intentHandler, {
+import {
 	processPendingIntents,
 	startPluginGracePeriod,
-} from "handlers/intent";
+} from "handlers/incomingFiles";
+import intentHandler from "handlers/intent";
 import keyboardHandler, { keydownState } from "handlers/keyboard";
 import quickToolsInit from "handlers/quickToolsInit";
 import installSwipeBack from "handlers/swipeBack";
@@ -50,6 +55,10 @@ import actionStack from "lib/actionStack";
 import adRewards from "lib/adRewards";
 import ajax from "lib/ajax";
 import applySettings from "lib/applySettings";
+import getBuildFlavor, {
+	acceptsBuildFlavor,
+	BUILD_FLAVOR_HEADER,
+} from "lib/buildFlavor";
 import checkFiles from "lib/checkFiles";
 import { canSaveFile } from "lib/commands";
 import config from "lib/config";
@@ -60,21 +69,24 @@ import fileIcons from "lib/fileIcons";
 import { initFileList } from "lib/fileList";
 import fonts from "lib/fonts";
 import lang from "lib/lang";
+import { startPurchaseLinking } from "lib/linkPurchases";
 import loadPlugins from "lib/loadPlugins";
+import lockPaidTheme from "lib/lockPaidTheme";
 import Logger from "lib/logger";
 import notificationManager from "lib/notificationManager";
 import openFolder, { addedFolder } from "lib/openFolder";
 import platform from "lib/platform";
+import getPromotionsURL from "lib/promotions";
+import startPurchaseNotices from "lib/purchaseNotices";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
+import { enablePro } from "lib/removeAds";
 import requestStoragePermissions from "lib/requestStoragePermissions";
 import restoreFiles from "lib/restoreFiles";
 import reviewPrompt from "lib/reviewPrompt";
 import settings from "lib/settings";
+import { loadState } from "lib/settingsSync/state";
 import { migrateLegacySftpProfiles } from "lib/sftpProfiles";
-import startAd, {
-	BANNER_SUPPRESSION_REASON,
-	setBannerSuppressed,
-} from "lib/startAd";
+import startAd from "lib/startAd";
 import { discardStartupLogs } from "lib/startupLogBuffer";
 import verifyProPurchase from "lib/verifyProPurchase";
 import mustache from "mustache";
@@ -104,8 +116,11 @@ ajax.response = (xhr) => {
 };
 
 ajax.configure = (xhr, url) => {
-	if (parseAcodeAPIURL(url, window.location.href)) {
-		xhr.withCredentials = true;
+	const apiURL = parseAcodeAPIURL(url, window.location.href);
+	if (!apiURL) return;
+	xhr.withCredentials = true;
+	if (acceptsBuildFlavor(apiURL)) {
+		xhr.setRequestHeader(BUILD_FLAVOR_HEADER, getBuildFlavor());
 	}
 };
 
@@ -118,8 +133,8 @@ TouchEvent.prototype.preventDefault = function () {
 loadPolyFill.apply(window);
 loginEvents.addListener(onLogin);
 window.addEventListener("resize", windowResize);
-document.addEventListener("pause", pauseHandler);
-document.addEventListener("resume", resumeHandler);
+document.addEventListener("appbackground", pauseHandler);
+document.addEventListener("appforeground", resumeHandler);
 document.addEventListener("keydown", keyboardHandler);
 document.addEventListener("deviceready", onDeviceReady);
 document.addEventListener("backbutton", backButtonHandler);
@@ -241,8 +256,9 @@ async function onDeviceReady() {
 			window.ANDROID_SDK_INT < 33
 		) {
 			await requestStoragePermissions(system, logger);
+		} else {
+			await ensurePermission("android.permission.POST_NOTIFICATIONS");
 		}
-		await ensurePermission("android.permission.POST_NOTIFICATIONS");
 	}
 
 	const { versionCode } = BuildInfo;
@@ -326,8 +342,7 @@ async function onDeviceReady() {
 		toast(`Error: ${error.message}`);
 	} finally {
 		// Only the purchase check can upgrade a non-Pro user, so settle it before
-		// the UI is usable: restoreTheme() resets a paid theme while HAS_PRO is
-		// false.
+		// the UI is usable and Pro features look locked.
 		if (!config.HAS_PRO) {
 			await proPurchaseCheck;
 		}
@@ -452,27 +467,25 @@ async function getAndroidSdkInt() {
 /**
  * Hides the splash and loads everything that is not needed for the first
  * frame: plugins, login state and ads.
- * @param {Promise<void>} proPurchaseCheck
+ * @param {Promise<boolean>} proPurchaseCheck
  */
 async function onAppRendered(proPurchaseCheck) {
 	reviewPrompt.recordLaunch();
 	document.body.removeAttribute("data-small-msg");
 	app.classList.remove("loading", "splash");
+	themes.dimSystemBarsAfterSplash();
 	if (typeof iap !== "undefined") {
 		void proPurchaseCheck
 			.then(() => import("pages/sponsor/recovery"))
 			.then(({ default: startSponsorRecovery }) => startSponsorRecovery())
 			.catch(console.error);
+		void proPurchaseCheck.then(startPurchaseNotices).catch(console.error);
 	}
 	if (settings.value.developerMode) setTimeout(startDevTools);
 
 	// load plugins
 	startPluginGracePeriod();
 	try {
-		// Plugins may use the synchronous terminal APIs, so have them ready.
-		await loadTerminalManager().catch((error) => {
-			console.error("Failed to load terminal module:", error);
-		});
 		await proStatusReady;
 		await loadPlugins();
 		fileIcons.refreshRenderedIcons();
@@ -505,23 +518,37 @@ async function onAppRendered(proPurchaseCheck) {
 	applySettings.afterRender();
 
 	// The purchase result must be applied before login can upgrade to Pro.
-	await proPurchaseCheck;
+	const isPurchaseCheckFinal = await proPurchaseCheck;
 
 	// Check login status before emitting events
 	try {
 		const user = await auth.getLoggedInUser();
 		if (user) {
-			if (Boolean(user.acode_pro)) {
-				config.HAS_PRO = true;
-			}
+			if (user.acode_pro) enablePro();
 			loginEvents.emit();
+		}
+		// Where the store can't sell Pro it never answers, and only a login grants it.
+		if (isPurchaseCheckFinal || helpers.shouldAllowExternalPurchase()) {
+			lockPaidTheme();
 		}
 	} catch (error) {
 		console.error("Error checking login status:", error);
 	}
 
+	startPurchaseLinking();
+	startSettingsSync();
 	fetchPromotions();
 	startAd();
+}
+
+async function startSettingsSync() {
+	if (!loadState()) return;
+	try {
+		const { default: settingsSync } = await import("lib/settingsSync");
+		settingsSync.start();
+	} catch (error) {
+		console.error("Failed to start settings sync:", error);
+	}
 }
 
 async function startDevTools() {
@@ -568,12 +595,7 @@ async function onLogin() {
 	try {
 		const user = await auth.getLoggedInUser();
 		if (!user) return;
-		if (Boolean(user.acode_pro)) {
-			config.HAS_PRO = true;
-		}
-		if (config.HAS_PRO) {
-			setBannerSuppressed(BANNER_SUPPRESSION_REASON.PRO, true);
-		}
+		if (user.acode_pro || config.HAS_PRO) enablePro();
 	} catch (error) {
 		console.error(error);
 	}
@@ -581,7 +603,7 @@ async function onLogin() {
 
 async function fetchPromotions() {
 	try {
-		const res = await fetch(`${config.API_BASE}/promotions`);
+		const res = await fetch(getPromotionsURL());
 		if (res.ok) {
 			const data = await res.json();
 			if (Array.isArray(data)) {
@@ -773,7 +795,10 @@ async function loadApp() {
 	editorManager.on("file-loaded", onFileUpdate);
 	navigator.app.overrideButton("menubutton", true);
 	system.setIntentHandler(intentHandler, intentHandler.onError);
-	system.getIntent(intentHandler, intentHandler.onError);
+	system.getIntent(
+		(intent) => intentHandler(intent, { isLaunch: true }),
+		intentHandler.onError,
+	);
 	settings.on("update:openFileListPos", () => {
 		setMainMenu();
 		setFileMenu();
@@ -791,6 +816,7 @@ async function loadApp() {
 		if (file.uri === settings.settingsFile) acode.exec("reload-settings");
 	});
 	sdcard.watchFile(KEYBINDING_FILE, async () => {
+		if (!(await isKeyBindingFileChanged())) return;
 		const conflicts = await setKeyBindings(editorManager.editor);
 		if (conflicts.length) {
 			const conflict = conflicts[0];
@@ -862,16 +888,18 @@ async function loadApp() {
 	acode.exec("save-state");
 	initFileList();
 
-	loadTerminalManager().then(
-		(TerminalManager) => {
-			TerminalManager.restorePersistedSessions().catch((error) => {
-				console.error("Terminal restoration failed:", error);
-			});
-		},
-		(error) => {
-			console.error("Failed to load terminal module:", error);
-		},
-	);
+	if (hasPersistedSessions()) {
+		loadTerminalManager().then(
+			(TerminalManager) => {
+				TerminalManager.restorePersistedSessions().catch((error) => {
+					console.error("Terminal restoration failed:", error);
+				});
+			},
+			(error) => {
+				console.error("Failed to load terminal module:", error);
+			},
+		);
+	}
 
 	/**
 	 *

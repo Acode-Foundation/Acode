@@ -617,8 +617,7 @@ function execOperation(type, action, url, $target, name) {
 				).readFile("utf8"),
 			);
 			const { default: installPlugin } = await import("lib/installPlugin");
-			await installPlugin(url, manifest.name);
-			toast(strings["success"], 3000);
+			installPlugin(url, manifest.name).catch(console.error);
 		} catch (error) {
 			helpers.error(error);
 			console.error(error);
@@ -698,7 +697,10 @@ function execOperation(type, action, url, $target, name) {
 
 	async function deleteFile() {
 		const msg = strings["delete entry"].replace("{name}", name);
-		const confirmation = await confirm(strings.warning, msg);
+		const confirmation = await confirm(strings.warning, msg, false, {
+			confirmText: strings.delete,
+			danger: true,
+		});
 		if (!confirmation) return;
 		startLoading();
 		if (!(await deleteEntry(url, type))) return;
@@ -738,7 +740,7 @@ function execOperation(type, action, url, $target, name) {
 			newUrl = await fs.renameTo(newName);
 		}
 
-		newName = Url.basename(newUrl);
+		newName = Url.entryName(newUrl);
 		if (helpers.isFile(type)) {
 			let file = editorManager.getFile(url, "uri");
 			if (file) {
@@ -785,7 +787,7 @@ function execOperation(type, action, url, $target, name) {
 				return;
 			}
 
-			newName = Url.basename(newUrl.uri);
+			newName = Url.entryName(newUrl.uri);
 			appendEntryToOpenFolder(url, newUrl.uri, newUrl.type);
 
 			FileList.append(url, newUrl.uri);
@@ -1000,8 +1002,8 @@ async function pasteEntry({ url: srcUrl, type: srcType }, targetUrl, action) {
 	}
 
 	const fs = fsOperation(srcUrl);
-	const itemName = Url.basename(srcUrl);
-	const possibleConflictUrl = Url.join(targetUrl, itemName);
+	const itemName = Url.entryName(srcUrl);
+	const possibleConflictUrl = Url.joinName(targetUrl, itemName);
 	const doesExist = await fsOperation(possibleConflictUrl).exists();
 	if (doesExist) {
 		const confirmation = await confirm(
@@ -1009,6 +1011,8 @@ async function pasteEntry({ url: srcUrl, type: srcType }, targetUrl, action) {
 			strings["already exists"]
 				? strings["already exists"].replace("{name}", itemName)
 				: `"${itemName}" already exists in this location.`,
+			false,
+			{ danger: true },
 		);
 		if (!confirmation) return null;
 	}
@@ -1158,7 +1162,7 @@ export function getRelativePath(url, rootUrl) {
 
 	if (rootPath && targetPath) {
 		// Both pathnames extracted successfully
-		return Path.convertToRelative(rootPath, targetPath);
+		return Url.unescapeName(url, Path.convertToRelative(rootPath, targetPath));
 	}
 
 	// Fallback: Use simple string comparison for URIs where pathname extraction fails
@@ -1264,7 +1268,10 @@ async function handleSelectionAction(action, items, targetUrl) {
  */
 async function deleteEntries(items) {
 	const msg = strings["delete entries"].replace("{count}", items.length);
-	const confirmation = await confirm(strings.warning, msg);
+	const confirmation = await confirm(strings.warning, msg, false, {
+		confirmText: strings.delete,
+		danger: true,
+	});
 	if (!confirmation) return false;
 
 	const $titles = new Set(
@@ -1512,7 +1519,7 @@ function appendEntryToOpenFolder(parentUrl, entryUrl, type) {
 	const filesApp = sidebarApps.get("files");
 	const $els = filesApp.getAll(`[data-url="${parentUrl}"]`);
 	const isDirectory = type === "folder";
-	const name = Url.basename(entryUrl);
+	const name = Url.entryName(entryUrl);
 
 	Array.from($els).forEach(($el) => {
 		if (!(helpers.isDir($el.dataset.type) || $el.dataset.type === "root")) {

@@ -48,7 +48,11 @@ final class AppIconTests: BridgeTestCase {
                     return {id:button.dataset.icon,x:r.x,y:r.y,width:r.width,height:r.height,hit:hit?.dataset.icon,element:element?.outerHTML.slice(0,200)};
                 });
                 return {targets,correct:targets.length===16&&targets.every(t=>t.hit===t.id)};
-            }finally{dialog.querySelector('.button-container button').click();}
+            }finally{
+                dialog.querySelector('.button-container button').click();
+                acode.require('settings').uiSettings['main-settings'].hide();
+                for(let n=0;document.querySelector('.main-settings-page')&&n<100;n++)await new Promise(r=>setTimeout(r,50));
+            }
             """, arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
         XCTAssertEqual(result?["correct"] as? Bool, true, String(describing: result))
     }

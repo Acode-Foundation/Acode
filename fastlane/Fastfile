@@ -1,0 +1,36 @@
+# Skips the upload when App Store Connect already has this build, so a failed submission can be re-run.
+lane :upload_build do |options|
+  version = FastlaneCore::IpaFileAnalyser.fetch_app_version(options[:ipa])
+  build = FastlaneCore::IpaFileAnalyser.fetch_app_build(options[:ipa])
+
+  Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.from(filepath: options[:api_key_path])
+  app = Spaceship::ConnectAPI::App.find(options[:app_identifier])
+  UI.user_error!("App Store Connect has no app #{options[:app_identifier]}") unless app
+  uploaded = Spaceship::ConnectAPI.get_build_uploads(
+    app_id: app.id,
+    filter: {
+      cfBundleShortVersionString: version,
+      cfBundleVersion: build,
+      platform: "IOS",
+      state: "PROCESSING,COMPLETE"
+    },
+    limit: 1
+  ).first
+
+  if uploaded
+    UI.success("#{version} (#{build}) is already uploaded")
+  else
+    upload_to_app_store(
+      api_key_path: options[:api_key_path],
+      app_identifier: options[:app_identifier],
+      ipa: options[:ipa],
+      skip_metadata: true,
+      skip_screenshots: true,
+      skip_app_version_update: true,
+      run_precheck_before_submit: false,
+      # fastlane/metadata holds platform folders, which fastlane would reject as unknown languages.
+      ignore_language_directory_validation: true,
+      force: true
+    )
+  end
+end

@@ -19,16 +19,14 @@ export default [
 const $header = (
 	<div className="header">
 		<div className="title">
-			{strings["notifications"]}
+			<span className="title-text">{strings["notifications"]}</span>
 			<button
 				type="button"
-				className="icon-button"
+				className="icon-button icon delete_outline"
 				title={strings["clear all"]}
 				aria-label={strings["clear all"]}
 				onclick={() => notificationManager.clearAll()}
-			>
-				<span data-action="clear" className="icon delete_outline"></span>
-			</button>
+			/>
 		</div>
 	</div>
 );

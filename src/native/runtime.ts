@@ -30,8 +30,10 @@ export function initialize() {
 	for (const button of ["back", "volumeup", "volumedown"]) {
 		const name = `${button}button`;
 		const events = runtime.addDocumentEventHandler(name);
+		const onError =
+			button === "back" ? null : createUnsupportedButtonWarning(name);
 		events.onHasSubscribersChange = () =>
-			runtime.exec(null, null, "App", "overrideButton", [
+			runtime.exec(null, onError, "App", "overrideButton", [
 				name,
 				events.numHandlers > 0,
 			]);
@@ -117,6 +119,15 @@ function addHandler(name: string, sticky: boolean) {
 	const event = sticky ? channel.createSticky(name) : channel.create(name);
 	documentChannels.set(name, event);
 	return event;
+}
+/** Plugins can subscribe on every focus change, so each button warns only once. */
+function createUnsupportedButtonWarning(name: string) {
+	let warned = false;
+	return () => {
+		if (warned) return;
+		warned = true;
+		console.warn(`"${name}" is not supported on ${runtime.platformId}.`);
+	};
 }
 function fireDocumentEvent(name: string, data: Record<string, unknown> = {}) {
 	const event = Object.assign(new Event(name), data);

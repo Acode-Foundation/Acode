@@ -1,8 +1,8 @@
 {
   "name": "acode-app",
   "displayName": "Acode",
-  "version": "1.13.11",
-  "versionCode": 1033,
+  "version": "1.13.12",
+  "versionCode": 1034,
   "androidPackageId": "com.foxdebug.acode",
   "appleAppId": "app.acode",
   "description": "Powerful code editor and terminal for IOS and Android",
@@ -75,7 +75,7 @@
     "ws": "^8.21.3"
   },
   "dependencies": {
-    "@acode.app/canvas-view": "^0.0.19",
+    "@acode.app/canvas-view": "^0.0.21",
     "@acode.app/lsp-client": "^6.2.5",
     "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.11.0",
@@ -128,7 +128,7 @@
     "codemirror": "^6.0.2",
     "core-js": "^3.50.0",
     "dayjs": "^1.11.23",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "escape-string-regexp": "^5.0.0",
     "esprima": "^4.0.1",
     "filesize": "^11.0.22",

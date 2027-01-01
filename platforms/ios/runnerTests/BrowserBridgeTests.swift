@@ -66,6 +66,12 @@ final class BrowserBridgeTests: BridgeTestCase {
         XCTAssertTrue(callbacks?.allSatisfy { $0["keep"] as? Bool == false } == true)
     }
 
+    func testToolbarColorsReadAlphaFirstLikeAndroid() {
+        XCTAssertEqual(UIColor(androidHexString: "#80112233"), UIColor(hexString: "#11223380"))
+        XCTAssertEqual(UIColor(androidHexString: "#112233"), UIColor(hexString: "#112233"))
+        XCTAssertNil(UIColor(androidHexString: "#12"))
+    }
+
     func testCustomTabsPresentSafariAndRejectInvalidSchemes() async throws {
         let webView = try await appWebView()
         let invalid = try await webView.callAsyncJavaScript("""
@@ -85,7 +91,7 @@ final class BrowserBridgeTests: BridgeTestCase {
         let fixture = try HTTPFixture()
         try await fixture.start()
         defer { fixture.stop() }
-        _ = try await webView.callAsyncJavaScript("window.browserEvents=[]; await new Promise((resolve,reject)=>CustomTabs.open(url,{toolbarColor:'#123456',reportLifecycle:true},event=>{browserEvents.push(event.type);resolve();},reject));", arguments: ["url": fixture.origin], in: nil, contentWorld: .page)
+        _ = try await webView.callAsyncJavaScript("window.browserEvents=[]; await new Promise((resolve,reject)=>CustomTabs.open(url,{toolbarColor:'#FF123456',reportLifecycle:true},event=>{browserEvents.push(event.type);resolve();},reject));", arguments: ["url": fixture.origin], in: nil, contentWorld: .page)
         let browser = try XCTUnwrap(controller.presentedViewController as? SFSafariViewController)
         if #unavailable(iOS 26) { XCTAssertEqual(browser.preferredBarTintColor, UIColor(hexString: "#123456")) }
         XCTAssertEqual(browser.dismissButtonStyle, .close)

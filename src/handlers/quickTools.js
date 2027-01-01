@@ -19,7 +19,10 @@ import {
 	findQuickToolCommand,
 	mapQuickToolShiftText,
 } from "cm/quickToolsModifierKeys";
-import { runQuickToolKey } from "cm/quickToolsNavigation";
+import {
+	createQuickToolKeyEvent,
+	runQuickToolKey,
+} from "cm/quickToolsNavigation";
 import findSearchMatch, {
 	selectionMatchesQuery,
 } from "cm/searchMatchNavigation";
@@ -31,6 +34,7 @@ import searchHistory from "lib/searchHistory";
 import appSettings from "lib/settings";
 import searchSettings from "settings/searchSettings";
 import KeyboardEvent from "utils/keyboardEvent";
+import { finishChord, startChord } from "./quickToolsChord";
 import {
 	clearModifierState,
 	clearQuickToolsButtonFeedback,
@@ -687,11 +691,16 @@ function clearReadOnlyCaptureSession() {
 
 function runCodeMirrorQuickToolKey(keyCode, keyCombination) {
 	const view = getCodeMirrorInputView(input);
-	return view ? runQuickToolKey(view, keyCode, keyCombination) : false;
+	if (!view) return false;
+	const { key } = createQuickToolKeyEvent(keyCode);
+	if (finishChord(view, key, keyCombination)) return true;
+	return runQuickToolKey(view, keyCode, keyCombination);
 }
 
 export function handleCodeMirrorQuickToolsTextInput(view, input) {
-	if (!Object.values(state).includes(true)) return false;
+	if (!Object.values(state).includes(true)) {
+		return input.text?.length === 1 && finishChord(view, input.text);
+	}
 	if (!view?.state || !view.contentDOM) return false;
 	if (isSelectedRangeDeletion(view, input)) {
 		setQuicktoolsUsed();
@@ -711,6 +720,7 @@ function runCodeMirrorQuickToolsTextKey(view, text, keyCombination) {
 	resetKeys();
 
 	try {
+		if (finishChord(view, text, keyCombination)) return true;
 		if (
 			keyCombination.shiftKey &&
 			!keyCombination.ctrlKey &&
@@ -733,6 +743,8 @@ function runCodeMirrorQuickToolsTextKey(view, text, keyCombination) {
 		) {
 			return false;
 		}
+
+		if (startChord(view, text, keyCombination)) return true;
 
 		const command = findQuickToolCommand(
 			getRegisteredCommands(),
@@ -1008,11 +1020,15 @@ function find(skip, backward) {
 		const editor = editorManager.editor;
 		const searchValue = getRefValue($searchInput);
 		const query = applySearchQuery(editor, searchValue);
+		const previousQuery = lastValidSearchQueries.get(activeFile) ?? null;
+		if (query?.search === "") {
+			findSearchMatch(editor, 0, backward, previousQuery);
+			lastValidSearchQueries.delete(activeFile);
+		}
 		if (!query || !query.search || !query.valid) {
 			updateSearchState();
 			return;
 		}
-		const previousQuery = lastValidSearchQueries.get(activeFile) ?? null;
 		if (activeFile) lastValidSearchQueries.set(activeFile, query);
 
 		const normalizedSkip = Number(skip) || 0;

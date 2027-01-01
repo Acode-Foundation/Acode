@@ -26,14 +26,16 @@ it.each([
 });
 
 it.each([
-	"resume",
+	"appforeground",
 	"online",
 ])("retries a failed registration on %s, preserving the original profile", async (event) => {
 	const f = setup();
 	f.fetch.mockRejectedValueOnce(new Error("Offline"));
 	await f.service.default();
 	expect(f.pending.list()).toHaveLength(1);
-	(event === "resume" ? f.document : f.window).dispatchEvent(new Event(event));
+	(event === "appforeground" ? f.document : f.window).dispatchEvent(
+		new Event(event),
+	);
 	await vi.waitFor(() => expect(f.pending.list()).toEqual([]));
 	expect(f.recoverDetails).not.toHaveBeenCalled();
 	expect(f.iap.consume).toHaveBeenCalledOnce();
@@ -145,7 +147,7 @@ it("retries observer registration after a bridge failure without duplicating lif
 	await f.service.default();
 	await f.service.default();
 	expect(f.iap.addPurchaseUpdatedListener).toHaveBeenCalledTimes(2);
-	f.document.dispatchEvent(new Event("resume"));
+	f.document.dispatchEvent(new Event("appforeground"));
 	await vi.waitFor(() => expect(f.iap.getPurchases).toHaveBeenCalledTimes(3));
 });
 
@@ -247,10 +249,16 @@ function setup(packageName = "app.acode", available = true) {
 		addPurchaseUpdatedListener: vi.fn(),
 		purchase: vi.fn(),
 	});
+	const { default: queryPurchases } = loadSourceModule(
+		"src/lib/queryPurchases.js",
+		{},
+		{ setTimeout, clearTimeout, iap: fixture.iap },
+	);
 	const service = loadSourceModule(
 		"src/pages/sponsor/recovery.js",
 		{
 			"dialogs/dialog": dialog,
+			"lib/queryPurchases": queryPurchases,
 			"utils/helpers": { error: fixture.error },
 			"./pending": fixture.pending,
 			"./purchases": fixture.createProcessor,

@@ -15,6 +15,7 @@ final class WebTerminalRuntime {
     private var host = ""
     private var socket: LocalWebSocket?
     private var view: WKWebView?
+    private(set) var awake: PageAwake?
     private var jobs = [String: WebTerminalJob]()
     private var ready: ((String?) -> Void)?
     private var terminal = [String: Int]()
@@ -52,6 +53,7 @@ final class WebTerminalRuntime {
                 config.websiteDataStore = .nonPersistent()
                 config.preferences.inactiveSchedulingPolicy = .none
                 self.view = WKWebView(frame: .zero, configuration: config)
+                self.awake = PageAwake(self.view)
                 self.view?.load(URLRequest(url: address))
             }
         }
@@ -81,8 +83,12 @@ final class WebTerminalRuntime {
         socket?.close()
         socket = nil
         server.stop()
-        DispatchQueue.main.async { [self] in view?.stopLoading(); view = nil }
+        DispatchQueue.main.async { [self] in awake?.stop(); view?.stopLoading(); view = nil }
         callback?(nil)
+    }
+
+    func setUnattended(_ unattended: Bool) {
+        DispatchQueue.main.async { [self] in unattended ? awake?.start() : awake?.stop() }
     }
 
     func resize(rows: Int, cols: Int) {

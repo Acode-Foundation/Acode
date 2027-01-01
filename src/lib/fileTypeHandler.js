@@ -18,6 +18,8 @@ const HANDLED_EXTENSIONS_KEY = "pluginHandledExtensions";
 
 class FileTypeHandlerRegistry {
 	#handlers = new Map();
+	/** @type {((id: string) => void) | undefined} Called when a handler is registered */
+	onRegister;
 
 	/**
 	 * Register a file type handler
@@ -50,6 +52,7 @@ class FileTypeHandlerRegistry {
 			handleFile,
 		});
 		rememberHandledExtensions(normalizedExts);
+		this.onRegister?.(id);
 	}
 
 	/**

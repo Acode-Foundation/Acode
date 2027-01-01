@@ -1,6 +1,6 @@
 import AcodeAlpine
 import Foundation
-import UIKit
+import os
 
 final class AlpineRuntime {
     static let shared = AlpineRuntime()
@@ -11,7 +11,7 @@ final class AlpineRuntime {
     private var booted = false
     private var prepared = false
     private var preparing: [() -> Void]?
-    private var suspended = false
+    private let userCommands = OSAllocatedUnfairLock(initialState: 0)
     private(set) var maintaining = false
     private var sharedPaths = Set<String>()
 
@@ -31,16 +31,11 @@ final class AlpineRuntime {
          "BUN_JSC_numberOfGCMarkers=1", "BUN_JSC_useConcurrentGC=0"].joined(separator: "\0") + "\0\0"
     }
 
-    private init() {
-        // Guest servers keep listening across suspension; iOS reclaims their host sockets meanwhile.
-        let center = NotificationCenter.default
-        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.suspend()
-        }
-        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.resume()
-        }
-    }
+    /// Whether a command outside a terminal, such as the terminal installation, is running.
+    /// Readable from any thread because `queue` can be held by a long guest call.
+    var busy: Bool { userCommands.withLock { $0 > 0 } }
+
+    private init() {}
 
     func extract() throws {
         guard !FileManager.default.fileExists(atPath: root.path) else { return }
@@ -99,6 +94,7 @@ final class AlpineRuntime {
         try check(pid)
         process.pid = pid
         processes[process.id] = process
+        if process.isUserCommand { userCommands.withLock { $0 += 1 } }
         process.observe(on: queue)
         return process
     }
@@ -216,21 +212,12 @@ final class AlpineRuntime {
 
     private func didExit(pid: Int32, status: Int32) {
         terminals.removeValue(forKey: pid)?.finish(status)
-        if let process = processes.values.first(where: { $0.pid == pid }) { process.finish(status) }
+        if let process = processes.values.first(where: { $0.pid == pid && $0.status == nil }) {
+            if process.isUserCommand { userCommands.withLock { $0 -= 1 } }
+            process.finish(status)
+        }
         alpine_reap()
         processes = processes.filter { $0.value.status == nil || $0.value.completion != nil || $0.value.listener != nil }
-    }
-
-    private func suspend() {
-        guard !suspended else { return }
-        suspended = true
-        alpine_suspend()
-    }
-
-    private func resume() {
-        guard suspended else { return }
-        suspended = false
-        alpine_resume()
     }
 
     private func check(_ result: Int32) throws {

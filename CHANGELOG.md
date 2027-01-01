@@ -1,5 +1,39 @@
 # Change Log
 
+## v1.13.12
+
+- Settings sync: Acode Pro users can sync settings and key bindings through their Acode account. If the device and the account both changed, Acode asks which settings to keep. Passwords, tokens and keys found in plugin settings stay on the device.
+- Themes: the custom theme editor is rebuilt. Make a theme from an accent and a background color with a live preview, undo, saved themes and shareable theme codes. Custom themes are now Acode Pro only; free users go back to the System theme, and their colors and saved themes are kept.
+- Themes: the Glass themes blur what's behind pages, menus and dialogs on devices that can handle it, and follow Reduce Transparency.
+- Themes: removed the Legacy theme.
+- Acode Pro: a new page shows what Pro includes and its price before checkout.
+- Search in Files: recent patterns are suggested, and large searches are faster and no longer scroll on their own.
+- Editor: files over the size limit can be opened after a warning, up to 500 MB, and running out of memory shows an error instead of crashing or emptying the tab.
+- Editor: typing is faster in large files, and long wrapped, tab-indented files are measured faster.
+- Editor: File properties works for unsaved tabs.
+- Editor: added the `selectMoreAfter` and `findAll` commands, unbound by default.
+- Editor: clearing the search field also clears the selected match, and the scrollbar follows the restored scroll position.
+- Settings: edits to settings.json apply when you save it, and a "Reload settings" command covers changes made elsewhere.
+- Settings: choosing a formatter saves the choice and formats the file.
+- Dialogs: actions that delete data are shown in red.
+- Startup: pages scroll while the app is still starting.
+- Sidebar: plugin icons are shown in one color and the same size.
+- File tabs: tabs no longer get stuck after an interrupted long press.
+- File browser: the list refreshes when its settings page closes.
+- Terminal (Android): Java works again.
+- Android: startup no longer hangs on the notification permission on Android 12 and older.
+- Android: SFTP, FTP and SSH ask for local network access, which Android 17 requires for servers on your network.
+- Android: the preview browser can download blob and data files instead of crashing.
+- Android: popups and links that open a new window from plugins open in your browser instead of replacing the app.
+- Android: websites shown inside the app can no longer reach the native bridge.
+- Android: built-in storage opens when the SD card is the default storage.
+- Android: PDF, Word, Excel and PowerPoint files shared from other apps suggest the plugin that opens them.
+- iOS: the command palette stays open the first time it is opened from quick tools, and selects a row on the first tap.
+- iOS: the app opens in your theme's color instead of flashing a dark splash screen.
+- Syntax: Luau `const` declarations are highlighted.
+- Security: updated DOMPurify to 3.5.0.
+- Translations: updated Hungarian (hu-hu), Spanish (es-sv), and Simplified and Traditional Chinese.
+
 ## v1.13.11
 
 - Terminal (iOS): Vite 6 and other tools that use esbuild-wasm start again in the built-in runtime instead of aborting with "newosproc: not implemented".

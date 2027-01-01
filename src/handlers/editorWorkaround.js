@@ -32,17 +32,12 @@ document.addEventListener(
 
 // Avoid toggling pointer-events on the scrollable quick-tools container. Older
 // Android WebViews repaint its normally hidden horizontal scrollbar each time.
-for (const eventName of [
-	"touchstart",
-	"mousedown",
-	"click",
-	"contextmenu",
-	"wheel",
-]) {
-	document.addEventListener(eventName, (e) => interactionGuard.suppress(e), {
-		capture: true,
-		passive: false,
-	});
+for (const eventName of ["mousedown", "click", "contextmenu"]) {
+	document.addEventListener(
+		eventName,
+		(e) => interactionGuard.suppress(e),
+		true,
+	);
 }
 
 document.addEventListener("selectionchange", () => {
@@ -54,3 +49,17 @@ document.addEventListener("selectionchange", () => {
 	const el = node.nodeType === 3 ? node.parentElement : node;
 	if (el?.closest(".editor-container")) setTouched();
 });
+
+/**
+ * Guards touch and wheel input on one element. These listeners are blocking, so
+ * on `document` they would hold up scrolling everywhere while JS is busy.
+ * @param {HTMLElement} $el
+ */
+export default function guardScrollInput($el) {
+	for (const eventName of ["touchstart", "wheel"]) {
+		$el.addEventListener(eventName, (e) => interactionGuard.suppress(e), {
+			capture: true,
+			passive: false,
+		});
+	}
+}

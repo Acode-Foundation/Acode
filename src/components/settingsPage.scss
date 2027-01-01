@@ -7,7 +7,6 @@
 		margin: 0 auto;
 		padding: 0.5rem 0 5.5rem;
 		box-sizing: border-box;
-		background: var(--secondary-color);
 
 		> *:not(:first-child) {
 			margin-top: 1.2rem;
@@ -59,7 +58,6 @@
 }
 
 wc-page.main-settings-page {
-	background: var(--secondary-color);
 	@include settings-page-shell(".main-settings-list");
 
 	.main-settings-list>.list-item,
@@ -416,7 +414,6 @@ wc-page.main-settings-page {
 }
 
 wc-page.detail-settings-page {
-	background: var(--secondary-color);
 	@include settings-page-shell(".detail-settings-list");
 
 	.detail-settings-list>.list-item,

@@ -393,6 +393,9 @@ static FilteredSysnum proot_sysnums[] = {
 	{ PR_mknod,		0 },
 	{ PR_mknodat,		0 },
 	{ PR_mount,		FILTER_SYSEXIT },
+#ifdef __ANDROID__
+	{ PR_mprotect,		0 },
+#endif
 	{ PR_mount_setattr,	0 },
 	{ PR_move_mount,	0 },
 	{ PR_name_to_handle_at,	0 },

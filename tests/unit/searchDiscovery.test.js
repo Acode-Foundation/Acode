@@ -20,6 +20,8 @@ function setup() {
 		$search: { value: "needle" },
 		getOptions: () => ({}),
 		toRegex: () => /needle/g,
+		searchPatterns: { hold() {} },
+		getSearchPattern: () => ({ value: "needle" }),
 		searchVersion: 1,
 		pendingDiscoveryVersion: null,
 		waitForFileList: () => ready,

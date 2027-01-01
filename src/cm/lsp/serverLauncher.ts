@@ -920,7 +920,9 @@ async function startInteractiveServer(
 	serverId: string,
 	logOutput: LauncherConfig["logOutput"] = "all",
 ): Promise<string> {
-	const executor = getExecutor();
+	// Closing the last terminal stops every Executor process, and those also keep
+	// Acode running behind other apps. Language servers need neither.
+	const executor = getBackgroundExecutor();
 	const callback: ExecutorCallback = (type, data) => {
 		if (type === "stderr" && PROOT_FD_BINDING_WARNING.test(data)) return;
 		if (type === "stdout" && /listening on/i.test(data)) {
@@ -1187,7 +1189,7 @@ export async function ensureServerRunning(
 		});
 		const entry = managedServers.get(key);
 		if (entry) {
-			getExecutor()
+			getBackgroundExecutor()
 				.stop(entry.uuid)
 				.catch((err: Error) => {
 					console.warn(
@@ -1209,17 +1211,13 @@ export function stopManagedServer(serverId: string): void {
 	const entry = managedServers.get(serverId);
 	if (!entry) return;
 	addLspLog(serverId, "info", "Stopping managed server");
-	const executor = getExecutor();
-	executor.stop(entry.uuid).catch((error: Error) => {
-		console.warn(`Failed to stop language server ${serverId}`, error);
-	});
+	getBackgroundExecutor()
+		.stop(entry.uuid)
+		.catch((error: Error) => {
+			console.warn(`Failed to stop language server ${serverId}`, error);
+		});
 	managedServers.delete(serverId);
 	announcedServers.delete(serverId);
-
-	// Stop foreground service when all servers are stopped
-	if (managedServers.size === 0) {
-		executor.stopService().catch(() => {});
-	}
 }
 
 export function resetManagedServers(): void {
@@ -1227,10 +1225,6 @@ export function resetManagedServers(): void {
 		stopManagedServer(id);
 	}
 	managedServers.clear();
-	// Ensure foreground service is stopped
-	getExecutor()
-		.stopService()
-		.catch(() => {});
 }
 
 /**

@@ -1,0 +1,152 @@
+// Sizes match dialogs/style.scss and components/contextmenu/style.scss. The
+// real classes can't be reused: the app looks them up to find open dialogs.
+.theme-preview {
+  .mock-dialogs,
+  .mock-menu {
+    zoom: 0.6;
+    font-size: 1rem;
+  }
+
+  .mock-dialogs {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.4);
+    pointer-events: none;
+  }
+
+  .mock-shadow {
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 10px;
+    pointer-events: auto;
+  }
+
+  .mock-border {
+    position: relative;
+    z-index: 0;
+    border: 1px solid var(--popup-border-color);
+    border-radius: var(--popup-border-radius);
+    box-shadow: 0 0 16px var(--box-shadow-color);
+
+    &::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: -6px;
+    }
+  }
+
+  .mock-popup {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: inherit;
+    color: var(--popup-text-color);
+    background: var(--popup-background-color);
+  }
+
+  .mock-prompt {
+    flex: 0 1 340px;
+  }
+
+  .mock-message {
+    box-sizing: border-box;
+    min-height: 40px;
+    padding: 10px;
+    font-size: 1.2em;
+  }
+
+  .mock-input {
+    display: flex;
+    align-items: center;
+    height: 40px;
+    margin: 2.5px 10px;
+    border-bottom: 1px solid var(--active-color);
+  }
+
+  .mock-actions {
+    display: flex;
+    gap: 4px;
+    margin-top: 20px;
+    padding: 0 8px 8px;
+
+    span {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      font-size: 0.83em;
+      font-weight: 500;
+      text-transform: capitalize;
+
+      &:last-child {
+        font-weight: 600;
+      }
+    }
+  }
+
+  .mock-select {
+    flex: 0 0 240px;
+  }
+
+  .mock-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    margin: 5px 10px 0;
+    font-size: 1.25em;
+    font-weight: bold;
+    text-align: center;
+    color: var(--secondary-text-color);
+  }
+
+  .mock-options {
+    padding: 10px;
+
+    span {
+      display: flex;
+      align-items: center;
+      height: 40px;
+
+      &:not(:last-child) {
+        border-bottom: 1px solid var(--border-color);
+      }
+    }
+
+    .selected {
+      color: var(--popup-active-color);
+      background: rgba(0, 0, 0, 0.1);
+    }
+  }
+
+  .mock-menu {
+    position: absolute;
+    top: 44px;
+    right: 0;
+    width: 240px;
+
+    .mock-border {
+      box-shadow: 0 0 4px var(--box-shadow-color);
+    }
+  }
+
+  .mock-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 50px;
+    padding: 0 10px;
+
+    .icon {
+      width: 40px;
+      height: 40px;
+      font-size: 1.3em;
+      color: var(--popup-icon-color);
+    }
+  }
+}

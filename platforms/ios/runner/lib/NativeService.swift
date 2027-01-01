@@ -116,6 +116,8 @@ final class NativeService: BaseService {
         guard let theme = parseTheme(args[safe: 1]) ?? parseTheme(args[safe: 0]) else {
             callback.error("Invalid theme JSON"); return
         }
+        // The bar color is dimmed while a dialog is open, so the theme's own color is saved.
+        SavedTheme.save(theme)
         DispatchQueue.main.async { [weak self] in
             let backgroundHex = systemBarColor ?? theme["primaryColor"] as? String
             if let backgroundHex, let color = UIColor(hexString: backgroundHex) {

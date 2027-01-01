@@ -845,8 +845,10 @@ function createIncrementalHarness({
 		activeReplaceTasks: 0,
 		nativeSearchId: null,
 		currentSearchRegex: query ? new RegExp(query, "gm") : null,
-		pendingResultText: "",
+		pendingResultTexts: [],
+		RESULT_LINES_AHEAD: 2000,
 		pendingResultFlush: 0,
+		hasOutdatedHeaders: false,
 		pendingDiscoveryVersion: null,
 		TIMEOUT: Symbol("timeout"),
 		$search: { value: query },
@@ -928,6 +930,7 @@ function createIncrementalHarness({
 		context.searchResult = resultView;
 	} else {
 		context.searchResult = {
+			linesBelowViewport: 0,
 			setValue(value) {
 				ghostText = null;
 				text = value;

@@ -1,3 +1,9 @@
+// Box that every sidebar icon is fitted in by utils/fitIcon, and the size it gives
+// a square icon
+$icon-box: 1.1em;
+$icon-square: $icon-box * 0.8;
+$idle-opacity: 0.55;
+
 body.no-animation {
   #sidebar {
     border-right: solid 1px rgba(0, 0, 0, 0.2);
@@ -83,6 +89,87 @@ body.no-animation {
       }
     }
 
+    // Icons measured by sidebarApps/iconNormalizer. A plugin keeps its own image
+    // with `--sidebar-icon: original`
+    .icon[data-icon-paint]:not(:hover):not(.active) {
+      opacity: var(--icon-opacity, $idle-opacity);
+    }
+
+    // A block has a line of its own, which the glyph is centred on, and unlike an
+    // inline box it can be transformed
+    .icon[data-icon-paint="glyph"]::before {
+      display: block;
+      line-height: inherit;
+      font-size: calc(var(--glyph-scale) * #{$icon-box});
+      position: relative;
+      left: var(--glyph-x);
+      top: var(--glyph-y);
+      margin: 0;
+      transform: var(--glyph-transform);
+      translate: none;
+    }
+
+    .app-icons-container {
+      .icon[data-icon-paint="mask"],
+      .icon[data-icon-paint="picture"] {
+        background-image: none !important;
+        -webkit-mask: none !important;
+        mask: none !important;
+
+        &:not(:hover):not(.active) {
+          background-color: transparent;
+        }
+
+        &::before {
+          content: "" !important;
+          position: absolute;
+          inset: 0;
+          width: $icon-box;
+          height: $icon-box;
+          font-size: inherit;
+          margin: auto;
+          transform: none;
+        }
+      }
+
+      .icon[data-icon-paint="mask"]::before {
+        background: currentColor !important;
+        -webkit-mask: var(--icon-image) no-repeat center / contain;
+        mask: var(--icon-image) no-repeat center / contain;
+      }
+
+      .icon[data-icon-paint="picture"] {
+        filter: grayscale(1);
+
+        &::before {
+          background: var(--icon-image) no-repeat center / contain !important;
+          -webkit-mask: none;
+          mask: none;
+        }
+      }
+
+      // The image can't be read, so its visible part is unknown and
+      // assumed to be a full square
+      .icon[data-icon-paint="unmeasured"] {
+        filter: grayscale(1);
+        background-position: center !important;
+        background-repeat: no-repeat !important;
+        background-size: $icon-square !important;
+
+        &::before {
+          position: absolute;
+          inset: 0;
+          width: $icon-square;
+          height: $icon-square;
+          font-size: inherit;
+          margin: auto;
+          background-position: center !important;
+          background-repeat: no-repeat !important;
+          background-size: contain !important;
+        }
+      }
+    }
+
     .user-icon-container {
       position: sticky;
       bottom: 0;
@@ -153,7 +240,7 @@ body.no-animation {
       color: currentColor;
       font-size: 1.3em;
       border-radius: 10px;
-      opacity: 0.55;
+      opacity: $idle-opacity;
       transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
       margin: 0 auto;
       cursor: pointer;

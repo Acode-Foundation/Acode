@@ -13,7 +13,7 @@ export default class Rgb {
 
 	/**
 	 * Get the color as a string
-	 * @param {boolean} alpha Whether to include alpha channel
+	 * @param {boolean} [alpha] Whether to include alpha channel
 	 * @returns
 	 */
 	toString(alpha) {

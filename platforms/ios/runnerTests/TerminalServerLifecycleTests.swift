@@ -131,7 +131,7 @@ final class TerminalServerLifecycleTests: XCTestCase {
         XCTAssertEqual(replies.count, 2)
         XCTAssertEqual(replies.compactMap { $0 as? NWError }, [.posix(.EADDRINUSE)])
 
-        notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        notifications.post(name: BackgroundSession.didResume, object: nil)
         start(shell: "sh")
         try send(.ready)
         XCTAssertEqual(listeners.count, 3)
@@ -142,11 +142,11 @@ final class TerminalServerLifecycleTests: XCTestCase {
     func testStopCancelsPendingRecoveryAndImmediateRestartWaitsForCancellation() throws {
         start()
         try send(.ready)
-        notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        notifications.post(name: BackgroundSession.didResume, object: nil)
         start()
         server.stop()
         try send(.cancelled)
-        notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        notifications.post(name: BackgroundSession.didResume, object: nil)
         XCTAssertFalse(server.isRunning)
         XCTAssertEqual(replies.compactMap { ($0 as? URLError)?.code }, [.cancelled])
         XCTAssertEqual(listeners.count, 1)

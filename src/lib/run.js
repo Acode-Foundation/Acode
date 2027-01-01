@@ -18,6 +18,7 @@ import $_markdown from "views/markdown.hbs";
 import config from "./config";
 import EditorFile from "./editorFile";
 import openFolder, { getRelativePath } from "./openFolder";
+import previewBackground from "./previewBackground";
 import appSettings from "./settings";
 
 /**@type {Server} */
@@ -199,6 +200,7 @@ async function run(
 	 * @param {string} req.path
 	 */
 	function handleRequest(req) {
+		previewBackground.recordRequest();
 		const reqId = req.requestId;
 		let reqPath = req.path.substring(1);
 
@@ -583,15 +585,17 @@ async function run(
 	/**
 	 * Opens the preview in browser
 	 */
-	function openBrowser() {
+	async function openBrowser() {
 		console.count("openBrowser");
 		const path = filename.split("/").map(encodeURIComponent).join("/");
 		const src = `http://127.0.0.1:${port}/${path}`;
 		if (target === "browser") {
+			await previewBackground.start(port, filename);
 			system.openInBrowser(src);
 			return;
 		}
 
+		previewBackground.stop();
 		browser.open(src, isConsole);
 	}
 }

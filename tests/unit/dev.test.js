@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 const require = createRequire(import.meta.url);
 const { getAppConfig } = require("../../dev/config.js");
 const { parseOptions } = require("../../dev/scripts/android.js");
+const { createRelauncher } = require("../../dev/scripts/dev.js");
 const { parseOptions: parseIOSOptions } = require("../../dev/scripts/ios.js");
 const packagePath = path.resolve(import.meta.dirname, "../../package.json");
 
@@ -44,7 +45,6 @@ test.each([
 		variant: "free",
 		mode: "Release",
 		target: "simulator",
-		device: false,
 	});
 	vi.stubEnv("ACODE_PLATFORM", "ios");
 	expect(getAppConfig()).toEqual({ targetId: "app.acode", variant: "free" });
@@ -90,4 +90,27 @@ test.each([
 	expect(() => parseOptions([argument, "dev", "apk"])).toThrow(
 		/androidPackageId/,
 	);
+});
+
+test("native changes during a launch run one more launch after it finishes", async () => {
+	const finish = [];
+	const launch = vi.fn(
+		() => new Promise((resolve, reject) => finish.push({ resolve, reject })),
+	);
+	vi.spyOn(console, "log").mockImplementation(() => {});
+	const relaunch = createRelauncher(launch);
+	const running = relaunch();
+	void relaunch();
+	void relaunch();
+	expect(launch).toHaveBeenCalledTimes(1);
+
+	finish[0].reject(new Error("build failed"));
+	await vi.waitFor(() => expect(launch).toHaveBeenCalledTimes(2));
+	finish[1].resolve();
+	await running;
+	expect(launch).toHaveBeenCalledTimes(2);
+
+	void relaunch();
+	expect(launch).toHaveBeenCalledTimes(3);
+	finish[2].resolve();
 });

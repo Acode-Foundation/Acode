@@ -1,7 +1,8 @@
 import helpers from "utils/helpers";
 import config from "./config";
 import platform from "./platform";
-import { BANNER_SUPPRESSION_REASON, setBannerSuppressed } from "./startAd";
+import { isProProduct } from "./proProductId";
+import { enablePro } from "./removeAds";
 
 /**
  * A billing service that never answers must not keep the app on the splash
@@ -17,15 +18,18 @@ export const PRO_CHECK_TIMEOUT_MS = 5000;
  * has already moved on with the current status.
  * @param {boolean} isFreePackage
  * @param {{log(level: string, message: unknown): void}} logger
+ * @returns {Promise<boolean>} Whether the answer is final: false when the store
+ * failed or was too slow, so a missing purchase proves nothing
  */
 export default async function verifyProPurchase(isFreePackage, logger) {
 	const initialHasPro = config.HAS_PRO;
 	let timedOut = false;
+	let isFinal = typeof iap === "undefined";
 	const check = findProPurchase(logger).then((isPro) => {
+		if (isPro !== null) isFinal = true;
 		if (isPro) {
-			config.HAS_PRO = true;
-			// Ads may have started while a slow check was still pending.
-			setBannerSuppressed(BANNER_SUPPRESSION_REASON.PRO, true);
+			// Ads or the Pro page may be showing if the check was slow.
+			enablePro();
 			// Lets the next Android launch skip waiting for this check.
 			localStorage.setItem("acode_pro", "true");
 		} else if (isPro === false) {
@@ -56,6 +60,7 @@ export default async function verifyProPurchase(isFreePackage, logger) {
 		};
 		check.then(() => settle(), settle);
 	});
+	return isFinal;
 }
 
 /**
@@ -75,7 +80,7 @@ async function findProPurchase(logger) {
 		return purchases.some(
 			(purchase) =>
 				purchase.purchaseState === iap.PURCHASE_STATE_PURCHASED &&
-				purchase.productIds.includes("acode_pro_new"),
+				purchase.productIds.some(isProProduct),
 		);
 	} catch (error) {
 		logger.log("error", "Purchase error");

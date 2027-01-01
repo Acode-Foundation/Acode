@@ -25,6 +25,8 @@ in place across app updates. The Node limits below apply to Linux commands.
 The Swift session sends the first output after an idle period immediately
 and batches bursts for up to 8 ms, flushing earlier at 8 KiB.
 The AXS binary stays in the guest as `axs` for users and plugins.
+While Acode is in the background the server answers new requests with 503,
+because other apps can reach its port. Open terminals stay connected.
 
 The native Executor services use guest processes and pipes. Apple
 Network.framework supplies the raw process WebSocket transport for
@@ -100,8 +102,16 @@ SIGUSR1` in Xcode's debug console, then `continue`.
   signal mask is restored.
 - `Bridge/AlpineTerminal.c` connects guest pseudo-terminals to Swift through
   `pty_open_fake`, as iSH does for its terminal view.
-- `alpine_suspend`/`alpine_resume` run upstream `sockrestart` when the app moves
-  to the background and back, so guest servers keep their listening sockets.
+- `alpine_suspend`/`alpine_resume` run upstream `sockrestart` when
+  `runner/lib/terminal/BackgroundSession.swift` pauses the guest in the background
+  and when the app returns, so guest servers keep their listening sockets.
+- `alpine_terminal_busy` reports whether a terminal has a running job, or a shell
+  that is not waiting for input. `fs/poll.c` marks tasks that poll a terminal. An
+  idle shell never keeps the app running in the background.
+- `alpine_terminal_serving` finds network servers that left their terminal's
+  session, such as daemons. `struct tgroup` carries a `from_terminal` flag across
+  forks and `fs/sockrestart.c` records it for each listening socket, so language
+  servers and plugin processes are not counted.
 
 The guest root lives at `Library/Alpine`, outside every host bind mount. `/public`,
 `/home` and `/root` share Acode's Terminal Public directory. `/acode` maps app data,
@@ -152,8 +162,20 @@ optimizing/concurrent JIT and concurrent garbage collection are disabled through
 `procps-ng` because daemon-based CLIs require process inspection options missing
 from BusyBox `ps`. GNU `tar` and `gzip` replace BusyBox archive extraction to
 reduce the CPU cost of unpacking large CLI binaries. The upstream optional
-WebAssembly polyfills are not bundled. iOS may suspend or terminate the app in
-the background. PRoot debug mode has no effect on iOS.
+WebAssembly polyfills are not bundled. PRoot debug mode has no effect on iOS.
+
+A running command continues in the background while the **Keep running in
+background** setting is on. iOS 26 and later grant a `BGContinuedProcessingTask`,
+shown as a Live Activity with a Stop button and capped by Acode at one hour. It is
+requested two seconds into a command, while Acode is still open. Earlier
+versions, and any refused request, get only the short UIKit grace period. The guest
+is then paused until the app returns. iOS may end either early or terminate the app.
+
+Plugins ask for background time through `acode.require("background")`, implemented
+in `src/lib/background.ts` for both platforms. The terminal is one of its sources.
+`PageAwake` keeps the WebKit processes that do the work from being suspended.
+Acode's own code listens for `appbackground` and `appforeground`, which always fire.
+`pause` and `resume` are held back while the background is in use.
 Physical-device performance, memory pressure and background behavior need their
 own validation. iOS backups preserve Linux metadata and exclude host mounts;
 Android proot backup archives have a different layout.

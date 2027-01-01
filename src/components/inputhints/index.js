@@ -5,6 +5,7 @@ import DOMPurify from "dompurify";
  * @typedef {Object} HintObj
  * @property {string} value
  * @property {string} text
+ * @property {string} [search] Text to match the query with, instead of `text`
  * @property {boolean} [active]
  */
 
@@ -37,7 +38,6 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	const $ul = <Ul />;
 	const LIMIT = 100;
 
-	let preventUpdate = false;
 	let updateUlTimeout;
 	let pages = 0;
 	let currentHints = [];
@@ -66,15 +66,13 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	}
 
 	/**
-	 * Retain the focus on the input field
+	 * Retain the focus on the input field.
+	 * Focusing it again from a tap opens the iOS keyboard, which moves the list
+	 * before the click lands.
+	 * @param {MouseEvent} e Event
 	 */
-	function handleMouseDown() {
-		preventUpdate = true;
-	}
-
-	function handleMouseUp() {
-		$input.focus();
-		preventUpdate = false;
+	function handleMouseDown(e) {
+		e.preventDefault();
 	}
 
 	/**
@@ -87,12 +85,11 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		if (action !== "hint") return;
 		const value = $el.getAttribute("value");
 		if (!value) {
-			onblur();
+			$input.blur();
 			return;
 		}
 		$input.value = $el.textContent;
 		if (onSelect) onSelect(value);
-		preventUpdate = false;
 		onblur();
 	}
 
@@ -172,8 +169,8 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		const matched = [];
 		const regexp = new RegExp(escapeRegExp(toTest), "i");
 		hints.forEach((hint) => {
-			const { value, text } = hint;
-			if (regexp.test(value) || regexp.test(text)) {
+			const { value, text, search = text } = hint;
+			if (regexp.test(value) || regexp.test(search)) {
 				matched.push(hint);
 			}
 		});
@@ -181,8 +178,6 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	}
 
 	function onfocus() {
-		if (preventUpdate) return;
-
 		$input.addEventListener("keypress", handleKeypress);
 		$input.addEventListener("keydown", handleKeydown);
 		$input.addEventListener("blur", onblur);
@@ -198,8 +193,6 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	 * @returns
 	 */
 	function onblur() {
-		if (preventUpdate) return;
-
 		clearTimeout(updateUlTimeout);
 		clearTimeout(dynamicUpdateTimeout);
 		dynamicUpdateVersion += 1;
@@ -287,9 +280,6 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		window.addEventListener("resize", position);
 		$ul.addEventListener("click", handleClick);
 		$ul.addEventListener("mousedown", handleMouseDown);
-		$ul.addEventListener("mouseup", handleMouseUp);
-		$ul.addEventListener("touchstart", handleMouseDown);
-		$ul.addEventListener("touchend", handleMouseUp);
 		$ul.addEventListener("scroll", updatePage);
 	}
 
@@ -297,9 +287,6 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		window.removeEventListener("resize", position);
 		$ul.removeEventListener("click", handleClick);
 		$ul.removeEventListener("mousedown", handleMouseDown);
-		$ul.removeEventListener("mouseup", handleMouseUp);
-		$ul.removeEventListener("touchstart", handleMouseDown);
-		$ul.removeEventListener("touchend", handleMouseUp);
 		$ul.removeEventListener("scroll", updatePage);
 	}
 

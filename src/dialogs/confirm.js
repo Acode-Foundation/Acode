@@ -10,7 +10,8 @@ let nextConfirmId = 0;
  * @param {string} titleText Title text
  * @param {string} [message] Alert message
  * @param {boolean} [isHTML] Whether the message is HTML
- * @param {{checkboxText?: string, confirmText?: string, hideCancel?: boolean, returnState?: boolean, signal?: AbortSignal, direction?: "ltr" | "rtl", aboveOverlay?: boolean}} [options]
+ * @param {{checkboxText?: string, confirmText?: string, hideCancel?: boolean, danger?: boolean, returnState?: boolean, signal?: AbortSignal, direction?: "ltr" | "rtl", aboveOverlay?: boolean}} [options]
+ * `danger` marks the confirm button red. Use it when confirming deletes, overwrites or discards something.
  * @returns {Promise<boolean | {confirmed: boolean, checked: boolean}>}
  */
 function confirm(titleText, message, isHTML, options = {}) {
@@ -51,6 +52,7 @@ function confirm(titleText, message, isHTML, options = {}) {
 			};
 		};
 		const okBtn = tag("button", {
+			className: options.danger ? "danger" : "",
 			textContent: options.confirmText || strings.ok,
 			onclick: () => close(true),
 		});

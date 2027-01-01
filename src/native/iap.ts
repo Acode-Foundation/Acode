@@ -103,6 +103,11 @@ const api = {
 		onSuccess: NativeCallback,
 		onFail: NativeCallback,
 	) {
+		// The server does it on Google Play.
+		if (Bridge.platformId !== "ios") {
+			onSuccess?.();
+			return;
+		}
 		exec(onSuccess, onFail, "acknowledgePurchase", [purchaseToken]);
 	},
 	isIapAvailable() {

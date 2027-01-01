@@ -3,6 +3,21 @@ const path = require("node:path");
 const ads = require("../ads.json");
 const ID_PAID = "com.foxdebug.acode";
 const ID_FREE = "com.foxdebug.acodefree";
+const COMMAND_HELP = {
+	dev: `Builds and launches the app with live reload.
+  android              Installs on the connected Android device or emulator
+  ios                  Installs on a connected iPhone or simulator, asking
+                       which one when several are available
+`,
+	build: `Builds a release by default.
+  android              APK (add "bundle" for an AAB)
+  ios                  Signed archive in Xcode's Organizer
+`,
+	start: `Builds, installs and launches the app without live reload.
+  android              Installs on the connected Android device or emulator
+  ios                  Installs on a connected iPhone or simulator
+`,
+};
 const BUILD_MODES = {
 	d: "dev",
 	dev: "dev",
@@ -17,7 +32,28 @@ module.exports = {
 	getWebBundlePath,
 	getAdConfig,
 	getRequestedMode,
+	getRequestedPlatform,
 };
+
+function getRequestedPlatform(args, command) {
+	const platform = args
+		.find((arg) => /^(android|ios)$/i.test(arg))
+		?.toLowerCase();
+	if (platform) return platform;
+	console.error(`Error: choose a platform.
+
+Usage: npm run ${command} -- <android|ios> [options]
+
+${COMMAND_HELP[command]}
+Options:
+  dev | prod           Debug or release configuration
+  --target=<id>        Android device serial or iOS device/simulator UDID
+  --skip-web           Reuse the existing web bundle
+  -e, --emulator       Android: use the running emulator
+  fdroid               Android: F-Droid channel
+`);
+	process.exit(1);
+}
 
 function getRequestedMode(args) {
 	const modes = args

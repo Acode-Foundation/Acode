@@ -3,6 +3,7 @@ package com.foxdebug.acode.runtime.webview
 import android.Manifest
 import android.graphics.Color
 import android.net.Uri
+import android.os.Message
 import android.util.Log
 import android.view.View
 import android.webkit.ConsoleMessage
@@ -22,6 +23,7 @@ import com.foxdebug.acode.runtime.BaseWebActivity
 class AcodeChromeClient(
     private val activity: BaseWebActivity,
     private val webView: AppWebView,
+    private val externalPages: ExternalPages,
 ) : WebChromeClient() {
     private val dialogs = Dialogs(activity)
     private val fileChooser = FileChooser(activity.getHost())
@@ -79,6 +81,7 @@ class AcodeChromeClient(
     fun reset() {
         onHideCustomView()
         dialogs.destroyLastDialog()
+        externalPages.reset()
     }
 
     override fun onShowCustomView(
@@ -110,6 +113,16 @@ class AcodeChromeClient(
         fullscreenCallback = null
         callback?.onCustomViewHidden()
         ViewCompat.requestApplyInsets(activity.contentView)
+    }
+
+    override fun onCreateWindow(
+        view: WebView,
+        isDialog: Boolean,
+        isUserGesture: Boolean,
+        resultMsg: Message,
+    ): Boolean {
+        externalPages.openPopup(resultMsg, isUserGesture)
+        return true
     }
 
     override fun onShowFileChooser(

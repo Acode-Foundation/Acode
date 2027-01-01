@@ -308,6 +308,8 @@ export default function RunningProcesses() {
 		const shouldKill = await confirm(
 			text("kill process", "Kill process"),
 			`${text("kill process confirmation", "Terminate this process?")} (PID: ${proc.pid} - ${displayName(proc)})\nUnsaved data will be lost.`,
+			false,
+			{ danger: true },
 		);
 		if (!shouldKill) return;
 

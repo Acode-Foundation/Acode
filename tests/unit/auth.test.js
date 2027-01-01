@@ -78,7 +78,7 @@ test("a rejected account refresh clears cached account state", async () => {
 });
 
 test("an idle resume cannot time out a later browser sign-in", async () => {
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	await vi.advanceTimersByTimeAsync(50_000);
 	const completed = vi.fn();
 	loginEvents.addListener(completed);
@@ -99,11 +99,11 @@ test("returning to the browser cancels the resume deadline until the next return
 		() => "success",
 		(error) => error.message,
 	);
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	await vi.advanceTimersByTimeAsync(30_000);
-	document.dispatchEvent(new Event("pause"));
+	document.dispatchEvent(new Event("appbackground"));
 	await vi.advanceTimersByTimeAsync(90_000);
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	exec.mock.calls[0][0]();
 	expect(await outcome).toBe("success");
 });
@@ -122,7 +122,7 @@ test("preserves actionable native errors for every waiter and permits a new atte
 	await retry;
 
 	const timedOut = expect(auth.login()).rejects.toThrow("Sign-in timed out");
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	await vi.advanceTimersByTimeAsync(60_000);
 	await timedOut;
 	const nextAttempt = expect(auth.login()).rejects.toThrow(
@@ -187,4 +187,12 @@ test("falls back to the account request when the sign-in state is unreadable", a
 	request.mockResolvedValueOnce(new Response(JSON.stringify({ id: 7 })));
 	await expect(auth.getLoggedInUser()).resolves.toEqual({ id: 7 });
 	expect(request).toHaveBeenCalledOnce();
+});
+
+test("signing out forgets which purchases were linked, so that the next login asks again", async () => {
+	localStorage.linked_purchases = '{"userId":7,"answers":{"token":"taken"}}';
+	request.mockResolvedValue(new Response("{}"));
+	exec.mockImplementation((resolve) => resolve());
+	expect(await auth.logout()).toBe(true);
+	expect(localStorage.linked_purchases).toBeUndefined();
 });

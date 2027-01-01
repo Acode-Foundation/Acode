@@ -14,6 +14,7 @@ final class TerminalSession {
     private var scrollback = Data()
     private var pending = Data()
     private var unsent = 0
+    private var unattended = false
     private var flushTimer: DispatchSourceTimer?
     private var coalesceUntil = DispatchTime.now()
     private var socket: LocalWebSocket?
@@ -41,7 +42,21 @@ final class TerminalSession {
     var congested: Bool {
         output.lock()
         defer { output.unlock() }
-        return flushTimer != nil && unsent > Self.unsentLimit
+        guard flushTimer != nil, unsent > Self.unsentLimit else { return false }
+        guard unattended else { return true }
+        // The tab reconnects and replays recent output once the app is in front again.
+        queue.async { [weak self] in self?.socket?.close() }
+        return false
+    }
+
+    var busy: Bool { handle.map(alpine_terminal_busy) ?? false }
+
+    /// While the app is in the background its WebView stops reading, which must not block the command.
+    func setUnattended(_ value: Bool) {
+        output.lock()
+        unattended = value
+        output.unlock()
+        webRuntime?.setUnattended(value)
     }
 
     func started(pid: Int32, handle: OpaquePointer) {

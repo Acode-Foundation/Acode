@@ -34,18 +34,23 @@ open class Callback(private val id: Long, private val webView: AppWebView) {
             payload.keepCallback
         ) return
         try {
-            val json = payload.toJSON(id, generation).toString()
+            val script = try {
+                createScript(payload)
+            } catch (error: OutOfMemoryError) {
+                Log.e("Acode", "Result is too large to send", error)
+                createScript(Payload(Payload.Status.ERROR, error.toString()))
+            }
             val bridge = webView.bridge!!
             bridge.postToMain {
                 if (generation == bridge.generation) {
-                    webView.evaluateJavascript(
-                        "window.Android.callback($json);",
-                        null
-                    )
+                    webView.evaluateJavascript(script, null)
                 }
             }
         } catch (exception: JSONException) {
             Log.e("Acode", "Unable to serialize callback", exception)
         }
     }
+
+    private fun createScript(payload: Payload): String =
+        "window.Android.callback(${payload.toJSON(id, generation)});"
 }

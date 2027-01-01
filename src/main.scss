@@ -875,6 +875,26 @@ input[type="search"]::-webkit-search-results-decoration {
     white-space: wrap;
     box-sizing: border-box;
     will-change: transform, opacity;
+
+    .notification-footer {
+      justify-content: flex-end;
+    }
+
+    // Keeps cancel beside the progress instead of on a line of its own.
+    &.has-progress {
+      flex-flow: row wrap;
+      align-items: center;
+
+      .notification-content {
+        flex: 1;
+        width: auto;
+        min-width: 0;
+      }
+
+      .notification-footer {
+        width: auto;
+      }
+    }
   }
 
   >* {

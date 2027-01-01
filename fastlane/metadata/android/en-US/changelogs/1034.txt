@@ -1,0 +1,9 @@
+- Sync settings and key bindings with your Acode account (Pro)
+- New custom theme editor with live preview and shareable themes (Pro)
+- See-through Glass themes
+- Recent patterns and faster results in Search in Files
+- Open files over the size limit after a warning
+- settings.json changes apply without a restart
+- Java works again in the terminal
+- Fixed startup hanging on Android 12 and older
+- SFTP, FTP and SSH ask for local network access on Android 17

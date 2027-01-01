@@ -1,3 +1,4 @@
+import * as proProductId from "lib/proProductId";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
@@ -9,24 +10,26 @@ afterEach(() => vi.useRealTimers());
  */
 function setup({ hasPro, cached = false }) {
 	let answer;
+	let fail;
 	const storage = new Map(cached ? [["acode_pro", "true"]] : []);
 	const config = { HAS_PRO: hasPro };
-	const setBannerSuppressed = vi.fn();
+	const enablePro = vi.fn(() => {
+		config.HAS_PRO = true;
+	});
 	const { default: verifyProPurchase, PRO_CHECK_TIMEOUT_MS } = loadSourceModule(
 		"src/lib/verifyProPurchase.js",
 		{
 			"utils/helpers": {
 				__esModule: true,
 				default: {
-					promisify: (fn) => new Promise((resolve) => fn(resolve)),
+					promisify: (fn) =>
+						new Promise((resolve, reject) => fn(resolve, reject)),
 				},
 			},
 			"./config": { __esModule: true, default: config },
 			"./platform": { __esModule: true, default: { isIOS: false } },
-			"./startAd": {
-				BANNER_SUPPRESSION_REASON: { PRO: "pro" },
-				setBannerSuppressed,
-			},
+			"./proProductId": proProductId,
+			"./removeAds": { enablePro },
 		},
 		{
 			setTimeout,
@@ -41,8 +44,9 @@ function setup({ hasPro, cached = false }) {
 				PURCHASE_STATE_PURCHASED: 1,
 				startConnection: (resolve) => resolve(),
 				// The store answers whenever the test decides.
-				getPurchases: (resolve) => {
+				getPurchases: (resolve, reject) => {
 					answer = resolve;
+					fail = reject;
 				},
 			},
 		},
@@ -51,20 +55,23 @@ function setup({ hasPro, cached = false }) {
 	return {
 		config,
 		storage,
-		setBannerSuppressed,
+		enablePro,
 		check: verifyProPurchase(true, logger),
-		answer: async (owned) => {
+		answer: async (owned, productId = "acode_pro_new") => {
 			while (!answer) await Promise.resolve();
-			answer(
-				owned ? [{ purchaseState: 1, productIds: ["acode_pro_new"] }] : [],
-			);
+			answer(owned ? [{ purchaseState: 1, productIds: [productId] }] : []);
+			await vi.advanceTimersByTimeAsync(0);
+		},
+		fail: async () => {
+			while (!fail) await Promise.resolve();
+			fail(new Error("store error"));
 			await vi.advanceTimersByTimeAsync(0);
 		},
 		timeOut: () => vi.advanceTimersByTimeAsync(PRO_CHECK_TIMEOUT_MS),
 	};
 }
 
-it("applies a purchase that arrives after the timeout, including hiding ads", async () => {
+it("applies a purchase that arrives after the timeout, including notifying the app", async () => {
 	const f = setup({ hasPro: false });
 	await f.timeOut();
 	await f.check;
@@ -72,8 +79,23 @@ it("applies a purchase that arrives after the timeout, including hiding ads", as
 
 	await f.answer(true);
 	expect(f.config.HAS_PRO).toBe(true);
-	expect(f.setBannerSuppressed).toHaveBeenCalledWith("pro", true);
+	expect(f.enablePro).toHaveBeenCalledOnce();
 	expect(f.storage.get("acode_pro")).toBe("true");
+});
+
+it("keeps Pro for owners of the original product", async () => {
+	const f = setup({ hasPro: false });
+	await f.answer(true, "acode_pro");
+	await f.check;
+	expect(f.config.HAS_PRO).toBe(true);
+	expect(f.storage.get("acode_pro")).toBe("true");
+});
+
+it("does not take another product for Pro", async () => {
+	const f = setup({ hasPro: false });
+	await f.answer(true, "acode_pro_theme");
+	await f.check;
+	expect(f.config.HAS_PRO).toBe(false);
 });
 
 it("clears a revoked cached purchase even when the result is late", async () => {
@@ -102,4 +124,14 @@ it("keeps Pro and its cache when a purchase or login upgraded the session meanwh
 	await f.check;
 	expect(f.config.HAS_PRO).toBe(true);
 	expect(f.storage.get("acode_pro")).toBe("true");
+});
+
+it.each([
+	["the store answers", (f) => f.answer(false), true],
+	["the store is too slow", (f) => f.timeOut(), false],
+	["the store fails", (f) => f.fail(), false],
+])("tells whether the result is final when %s", async (name, settle, isFinal) => {
+	const f = setup({ hasPro: false });
+	await settle(f);
+	expect(await f.check).toBe(isFinal);
 });

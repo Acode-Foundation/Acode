@@ -191,6 +191,23 @@ int restart_original_syscall(Tracee *tracee)
 					peek_reg(tracee, ORIGINAL, SYSARG_6));
 }
 
+/**
+ * Remove the next chained syscall of @tracee without running it.  The
+ * node is freed; callers must only cancel a syscall they queued
+ * themselves, otherwise the queue silently loses a requested call.
+ */
+void cancel_next_chained_syscall(Tracee *tracee)
+{
+	struct chained_syscall *syscall;
+
+	if (tracee->chain.syscalls == NULL || STAILQ_EMPTY(tracee->chain.syscalls))
+		return;
+
+	syscall = STAILQ_FIRST(tracee->chain.syscalls);
+	STAILQ_REMOVE_HEAD(tracee->chain.syscalls, link);
+	talloc_free(syscall);
+}
+
 int restart_current_syscall_as_chained(Tracee *tracee)
 {
 	assert(tracee->chain.sysnum_workaround_state == SYSNUM_WORKAROUND_INACTIVE);

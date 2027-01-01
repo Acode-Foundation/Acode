@@ -18,6 +18,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         AppDelegate.shared = self
         UNUserNotificationCenter.current().delegate = NotificationService.shared
+        BackgroundSession.shared.observe(.default)
         return true
     }
 

@@ -1,4 +1,5 @@
 import config from "./config";
+import answers from "./linkPurchases/answers";
 
 /**
  * @typedef {object} User
@@ -55,10 +56,10 @@ class AuthService {
 			}
 			this.#loginCallbacks.clear();
 		});
-		document.addEventListener("pause", () => {
+		document.addEventListener("appbackground", () => {
 			clearTimeout(this.#loginTimeout);
 		});
-		document.addEventListener("resume", () => {
+		document.addEventListener("appforeground", () => {
 			clearTimeout(this.#loginTimeout);
 			if (!this.#loginCallbacks.size) return;
 			// Browser sign-in can take minutes; only bound the handoff back to Acode.
@@ -104,6 +105,8 @@ class AuthService {
 
 		loggedInUser = null;
 		localStorage.removeItem(CACHE_USER_KEY);
+		// The next login asks again, also if Android closes the app meanwhile.
+		answers.forget();
 
 		try {
 			await this.#exec("logout");

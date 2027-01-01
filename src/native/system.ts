@@ -442,11 +442,19 @@ function visibleIntentHandler(
 ) {
 	return (intent: Intent) => {
 		if (!document.body.classList.contains("loading")) {
-			void Promise.resolve(handler(intent)).catch(onFail);
+			void Promise.resolve(receiveIntent(intent, handler)).catch(onFail);
 			return;
 		}
 		void whenAppVisible()
-			.then(() => handler(intent))
+			.then(() => receiveIntent(intent, handler))
 			.catch(onFail);
 	};
+}
+
+/** iOS sends an intent again after a page reload until it is confirmed. */
+function receiveIntent(intent: Intent, handler: (intent: Intent) => void) {
+	if (intent?.deliveryId) {
+		exec(null, null, "confirm-intent", [intent.deliveryId]);
+	}
+	return handler(intent);
 }
