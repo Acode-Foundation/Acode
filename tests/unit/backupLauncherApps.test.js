@@ -1,3 +1,4 @@
+import isValidUserApp from "lib/appLauncher/isValidUserApp";
 import { expect, it, vi } from "vitest";
 import english from "../../src/lang/en-us.json";
 import { loadSourceModule } from "../helpers/loadSourceModule";
@@ -60,6 +61,10 @@ function setup(files = new Map()) {
 				},
 				isUserApp: (app) => "action" in app,
 			},
+			"lib/appLauncher/isValidUserApp": asDefault(isValidUserApp),
+			"utils/codeHighlight": {
+				escapeHtml: (text) => text.replaceAll("<", "&lt;"),
+			},
 			"lib/config": asDefault({}),
 			"lib/platform": asDefault({}),
 			"lib/settings": asDefault({ value: {}, update: async () => {} }),
@@ -100,6 +105,14 @@ it.each([
 	["no apps", undefined],
 	["something else", "apps"],
 	["damaged apps", [null, { id: "a" }, { ...userApp, action: {} }]],
+	[
+		"unsafe apps",
+		[
+			{ ...userApp, action: { type: "script", value: "run" } },
+			{ ...userApp, action: { type: "website", value: "javascript:run()" } },
+			{ ...userApp, icon: {} },
+		],
+	],
 ])("restores a backup with %s", async (description, launcherApps) => {
 	const backup = JSON.stringify({ version: 2, metadata: {}, launcherApps });
 	const { saveUserApps, alert, confirm, openPage } = setup(
@@ -109,4 +122,14 @@ it.each([
 	expect(saveUserApps).not.toHaveBeenCalled();
 	expect(alert).not.toHaveBeenCalled();
 	expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it("shows the terminal commands of a backup before restoring them", async () => {
+	const action = { type: "terminal", value: "cat < notes | sh" };
+	const launcherApps = [{ id: "example-terminal", title: "Terminal", action }];
+	const backup = JSON.stringify({ version: 2, metadata: {}, launcherApps });
+	const { confirm, openPage } = setup(new Map([["backup", backup]]));
+	await openPage.restore("backup");
+	const [[, question]] = confirm.mock.calls;
+	expect(question).toContain("Terminal: <code>cat &lt; notes | sh</code>");
 });

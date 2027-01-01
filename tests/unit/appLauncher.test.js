@@ -97,6 +97,14 @@ describe("apps of a plugin", () => {
 });
 
 describe("example apps", () => {
+	beforeEach(() => {
+		vi.stubGlobal("strings", {
+			documentation: "Documentation",
+			terminal: "Terminal",
+			"change theme": "Change theme",
+		});
+	});
+
 	it("are there at first, and stay away once the user deleted them", async () => {
 		await appLauncher.load();
 		const ids = appLauncher.apps.map(({ id }) => id);
@@ -165,6 +173,14 @@ describe("user apps", () => {
 		await appLauncher.saveUserApps(userApp);
 		expect(files.get("data/.app-launcher.damaged.json")).toBe("{broken");
 		expect(JSON.parse(files.get(FILE))).toEqual([userApp]);
+	});
+
+	it("leaves out damaged apps and keeps a copy of the file", async () => {
+		const content = JSON.stringify([null, userApp, { id: "a", title: "A" }]);
+		files.set(FILE, content);
+		await appLauncher.load();
+		expect(appLauncher.apps).toEqual([userApp]);
+		expect(files.get("data/.app-launcher.damaged.json")).toBe(content);
 	});
 
 	it("doesn't overwrite saved apps it couldn't read", async () => {

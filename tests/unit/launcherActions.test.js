@@ -9,9 +9,8 @@ vi.mock("lib/openFolder", () => ({ addedFolder: [] }));
 vi.mock("native/browser", () => ({ default: {} }));
 vi.mock("pages/fileBrowser", () => ({ default: {} }));
 
-const { default: runAction, toWebsiteUrl } = await import(
-	"lib/appLauncher/actions"
-);
+const { default: toWebsiteUrl } = await import("lib/appLauncher/websiteUrl");
+const { default: runAction } = await import("lib/appLauncher/actions");
 
 it.each([
 	["example.com", "https://example.com"],

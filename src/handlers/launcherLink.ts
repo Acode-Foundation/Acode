@@ -1,4 +1,4 @@
-import { getRegisteredCommands } from "cm/commandRegistry";
+import { getRegisteredCommands, onCommandAdded } from "cm/commandRegistry";
 import toast from "components/toast";
 import appLauncher, { isUserApp } from "lib/appLauncher";
 import type { LauncherApp } from "lib/appLauncher/types";
@@ -45,33 +45,45 @@ async function findApp(id: string): Promise<LauncherApp | undefined> {
 	const app = appLauncher.get(id);
 	if (app && !(await needsPlugins(app))) return app;
 	await waitForInitialPluginLoad();
-	return appLauncher.get(id) ?? waitForLateApp(id);
+	if (!canLaunch(id)) await waitForSlowPlugin(id);
+	return appLauncher.get(id);
 }
 
 async function needsPlugins(app: LauncherApp): Promise<boolean> {
-	if (!isUserApp(app)) return true;
+	if (!isUserApp(app) || isCommandMissing(app)) return true;
 	const { type, value } = app.action;
-	if (type === "command")
-		return !getRegisteredCommands().some(({ name }) => name === value);
 	if (type !== "file" && type !== "folder") return false;
 	return mayNeedPluginHandler([value]);
 }
 
-/** Startup doesn't wait for a slow plugin, which may still add the app. */
-async function waitForLateApp(id: string): Promise<LauncherApp | undefined> {
+function canLaunch(id: string): boolean {
+	const app = appLauncher.get(id);
+	return Boolean(app && !isCommandMissing(app));
+}
+
+function isCommandMissing(app: LauncherApp): boolean {
+	if (!isUserApp(app) || app.action.type !== "command") return false;
+	return !getRegisteredCommands().some(({ name }) => name === app.action.value);
+}
+
+/**
+ * Startup doesn't wait for a slow plugin, which may still add the app or the
+ * command that it runs.
+ */
+async function waitForSlowPlugin(id: string): Promise<void> {
 	let stopListening = () => {};
-	const added = new Promise<LauncherApp>((resolve) => {
-		stopListening = appLauncher.onChange(() => {
-			const app = appLauncher.get(id);
-			if (app) resolve(app);
-		});
+	const ready = new Promise<void>((resolve) => {
+		const check = () => {
+			if (canLaunch(id)) resolve();
+		};
+		const listeners = [appLauncher.onChange(check), onCommandAdded(check)];
+		stopListening = () => {
+			for (const stop of listeners) stop();
+		};
 	});
 	toast(strings["loading plugins"]);
 	try {
-		return await Promise.race([
-			added,
-			waitForSlowPlugins().then(() => undefined),
-		]);
+		await Promise.race([ready, waitForSlowPlugins()]);
 	} finally {
 		stopListening();
 	}

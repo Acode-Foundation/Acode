@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("components/toast", () => ({ default: mocks.toast }));
 vi.mock("cm/commandRegistry", () => ({
 	getRegisteredCommands: () => mocks.commands,
+	onCommandAdded: (listener) => mocks.launcher.onChange(listener),
 }));
 vi.mock("lib/restoredTabs", () => ({
 	waitForRestoredTabs: () => mocks.tabsRestored,
@@ -145,8 +146,25 @@ it.each([
 	await settle();
 	expect(mocks.launcher.launch).toHaveBeenCalledTimes(isOpened ? 1 : 0);
 	mocks.finishPlugins();
+	await settle();
+	mocks.finishSlowPlugins();
 	await opening;
 	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
+});
+
+it("waits for a slow plugin to add the command that an app runs", async () => {
+	const action = { type: "command", value: "slowCommand" };
+	mocks.launcher.get.mockReturnValue({ id: "mine", action });
+	const opening = openLauncherLink("mine", false);
+	await settle();
+	mocks.finishPlugins();
+	await settle();
+	expect(mocks.launcher.launch).not.toHaveBeenCalled();
+	mocks.commands = [{ name: "slowCommand" }];
+	for (const listener of mocks.listeners) listener();
+	await opening;
+	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
+	expect(mocks.listeners.size).toBe(0);
 });
 
 it("opens a command that Acode has already without waiting for plugins", async () => {

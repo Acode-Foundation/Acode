@@ -148,6 +148,7 @@ let resolvedKeyBindingsVersion = 0;
 
 /** @type {Set<() => void>} */
 const keyBindingListeners = new Set();
+const commandListeners = new Set();
 
 /** Settles once every key binding edit made so far is on disk and applied. */
 let keyBindingsSaved = Promise.resolve();
@@ -2022,7 +2023,17 @@ export function registerExternalCommand(descriptor = {}) {
 	}
 
 	invalidateKeymap();
+	for (const listener of commandListeners) listener();
 	return stored;
+}
+
+/**
+ * @param {() => void} listener called after a plugin adds a command
+ * @returns {() => void} a function that stops listening
+ */
+export function onCommandAdded(listener) {
+	commandListeners.add(listener);
+	return () => commandListeners.delete(listener);
 }
 
 export function removeExternalCommand(name) {

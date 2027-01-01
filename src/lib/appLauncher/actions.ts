@@ -6,10 +6,7 @@ import { addedFolder } from "lib/openFolder";
 import browser from "native/browser";
 import FileBrowser from "pages/fileBrowser";
 import type { AppAction, AppActionType, UserApp } from "./types";
-
-const SCHEME = /^(?:tel|sms):|^[a-z][a-z\d+.-]*:(?!\d{1,5}(?:[/?#]|$))/i;
-/** Served without a certificate, such as by a dev server */
-const LOCAL_HOST = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?=[:/?#]|$)/i;
+import toWebsiteUrl from "./websiteUrl";
 
 /** A document that Android gives access to without its folder */
 const SINGLE_DOCUMENT = /^content:(?!.*\/tree\/)/i;
@@ -51,13 +48,6 @@ const RUNNERS: Record<AppActionType, (app: UserApp) => unknown> = {
 /** Does what the user set their app to do */
 export default async function runAction(app: UserApp): Promise<void> {
 	await RUNNERS[app.action.type](app);
-}
-
-/** Lets a website be typed without its scheme */
-export function toWebsiteUrl(value: string): string {
-	const url = value.trim();
-	if (SCHEME.test(url)) return url;
-	return `${LOCAL_HOST.test(url) ? "http" : "https"}://${url}`;
 }
 
 async function openOutside(

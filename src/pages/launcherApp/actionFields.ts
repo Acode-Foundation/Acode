@@ -1,7 +1,7 @@
 import { getRegisteredCommands } from "cm/commandRegistry";
 import palette from "components/palette";
-import { toWebsiteUrl } from "lib/appLauncher/actions";
 import type { AppActionType } from "lib/appLauncher/types";
+import { isUrl, isWebsite } from "lib/appLauncher/websiteUrl";
 import platform from "lib/platform";
 import FileBrowser from "pages/fileBrowser";
 
@@ -104,17 +104,5 @@ async function pickPath(
 	} catch {
 		// Closed without a choice
 		return undefined;
-	}
-}
-
-function isWebsite(value: string): boolean {
-	return isUrl(value) && /^https?:/i.test(toWebsiteUrl(value));
-}
-
-function isUrl(value: string): boolean {
-	try {
-		return Boolean(new URL(toWebsiteUrl(value)));
-	} catch {
-		return false;
 	}
 }

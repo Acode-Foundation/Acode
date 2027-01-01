@@ -3176,7 +3176,7 @@ public class System extends Service {
         PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
         PackageManager.DONT_KILL_APP
       );
-      moveShortcuts(launcher);
+      ShortcutMover.move(context, launcher);
 
       for (Map.Entry<String, String> entry : APP_ICON_ALIASES.entrySet()) {
         if (entry.getKey().equals(key)) {
@@ -3192,29 +3192,6 @@ public class System extends Service {
     } catch (Exception e) {
       callback.error(e.toString());
     }
-  }
-
-  /** Android removes the shortcuts of a launcher component that gets disabled. */
-  private void moveShortcuts(ComponentName launcher) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return;
-    ShortcutManager shortcutManager = context.getSystemService(
-      ShortcutManager.class
-    );
-    Map<String, ShortcutInfo> shortcuts = new HashMap<>();
-    List<ShortcutInfo> current = new ArrayList<>(
-      shortcutManager.getDynamicShortcuts()
-    );
-    current.addAll(shortcutManager.getPinnedShortcuts());
-    for (ShortcutInfo shortcut : current) {
-      if (shortcut.isImmutable()) continue;
-      shortcuts.put(
-        shortcut.getId(),
-        new ShortcutInfo.Builder(context, shortcut.getId())
-          .setActivity(launcher)
-          .build()
-      );
-    }
-    shortcutManager.updateShortcuts(new ArrayList<>(shortcuts.values()));
   }
 
   private void extractAsset(

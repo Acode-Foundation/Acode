@@ -1,11 +1,14 @@
-export type AppActionType =
-	| "website"
-	| "link"
-	| "command"
-	| "file"
-	| "folder"
-	| "terminal"
-	| "phoneApp";
+export const ACTION_TYPES = [
+	"website",
+	"link",
+	"command",
+	"file",
+	"folder",
+	"terminal",
+	"phoneApp",
+] as const;
+
+export type AppActionType = (typeof ACTION_TYPES)[number];
 
 export interface AppAction {
 	type: AppActionType;

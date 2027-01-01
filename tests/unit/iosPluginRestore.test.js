@@ -78,6 +78,8 @@ function setup(platformId) {
 				create: () => ({ show() {}, hide() {}, destroy() {}, setMessage() {} }),
 			},
 			"lib/appLauncher": {},
+			"lib/appLauncher/isValidUserApp": {},
+			"utils/codeHighlight": {},
 			"lib/config": { API_BASE: "https://fixture.invalid" },
 			"lib/platform": platform,
 			"lib/settings": {},

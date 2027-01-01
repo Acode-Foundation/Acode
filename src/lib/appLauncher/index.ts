@@ -3,6 +3,7 @@ import helpers from "utils/helpers";
 import Url from "utils/Url";
 import writeOrCreateFile from "utils/writeOrCreateFile";
 import createExampleApps from "./examples";
+import isValidUserApp from "./isValidUserApp";
 import type { LauncherApp, PluginApp, UserApp } from "./types";
 
 const FILE_NAME = ".app-launcher.json";
@@ -107,13 +108,13 @@ async function readUserApps(): Promise<void> {
 	}
 	const content = (await file.readFile("utf-8")) as string;
 	const apps = helpers.parseJSON(content);
-	if (!Array.isArray(apps)) {
+	const validApps = Array.isArray(apps) ? apps.filter(isValidUserApp) : [];
+	if (!Array.isArray(apps) || validApps.length < apps.length) {
 		// The next save replaces the file, so keep what may still be recovered
 		await writeOrCreateFile(DATA_STORAGE, DAMAGED_FILE_NAME, content);
 		console.error("Launcher apps are damaged, see", DAMAGED_FILE_NAME);
-		return;
 	}
-	userApps = apps;
+	userApps = validApps;
 	notify();
 }
 
