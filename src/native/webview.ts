@@ -71,6 +71,8 @@ export default {
 		call<Record<string, unknown>>("getSettings", [id]),
 	getInfo: (id: string) => call<Record<string, unknown>>("getInfo", [id]),
 	destroy: (id: string) => call("destroy", [id]),
+	/** Deletes what pages saved in a profile that no WebView uses. */
+	clearProfile: (profileName: string) => call("clearProfile", [profileName]),
 };
 
 function withOptional(args: unknown[], extra?: Record<string, unknown>) {

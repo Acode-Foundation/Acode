@@ -112,6 +112,7 @@ const BEHAVIOUR_KEYS = [
 	"mode",
 	"title",
 	"visible",
+	"standalone",
 	"incognito",
 	"profileName",
 	"allowNavigation",

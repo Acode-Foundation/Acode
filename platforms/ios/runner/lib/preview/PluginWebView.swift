@@ -1,3 +1,4 @@
+import CryptoKit
 import WebKit
 
 @MainActor
@@ -5,6 +6,7 @@ final class PluginWebView: NSObject, WKScriptMessageHandler {
     let id = "wv_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)
     let controller: PreviewViewController
     let fullscreen: Bool
+    let profileName: String?
     private let allowNavigation: Bool
     private var ready: Bool
     private var requestedURL: URL?
@@ -17,9 +19,11 @@ final class PluginWebView: NSObject, WKScriptMessageHandler {
         fullscreen = options["mode"] as? String == "fullscreen"
         ready = !fullscreen
         allowNavigation = options["allowNavigation"] as? Bool ?? true
-        controller = PreviewViewController(url: URL(string: "about:blank")!, theme: [:], console: true)
+        profileName = options["profileName"] as? String
+        controller = PreviewViewController(url: URL(string: "about:blank")!, theme: [:], console: true, dataStore: profileName.map(Self.dataStore))
         super.init()
         controller.consoleEnabled = false
+        controller.standalone = options["standalone"] as? Bool ?? false
         controller.title = options["title"] as? String
         controller.allowsDownloads = options["allowDownloads"] as? Bool ?? false
         controller.externalSchemesAllowed = false
@@ -34,6 +38,13 @@ final class PluginWebView: NSObject, WKScriptMessageHandler {
         content.add(WeakScriptMessageHandler(self), name: "webviewMessage")
         content.addUserScript(WKUserScript(source: Self.messagingScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if ready { controller.loadViewIfNeeded() }
+    }
+
+    /// Pages that share a profile name share their saved data, and nothing else does.
+    static func dataStore(profileName: String) -> WKWebsiteDataStore {
+        let bytes = Array(SHA256.hash(data: Data(profileName.utf8)))
+        let identifier = NSUUID(uuidBytes: bytes) as UUID
+        return WKWebsiteDataStore(forIdentifier: identifier)
     }
 
     func show(from presenter: UIViewController, callback: Callback? = nil) {

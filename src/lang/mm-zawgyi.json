@@ -1098,5 +1098,10 @@
 	"launcher:open-failed": "No app on this phone can open '{name}'.",
 	"launcher:added": "Added to Apps in the sidebar.",
 	"launcher:empty": "No apps yet. Tap + to add one.",
-	"launcher:uninstall-plugin": "Uninstall plugin"
+	"launcher:uninstall-plugin": "Uninstall plugin",
+	"launcher:open-project": "Open web project",
+	"launcher:choose-project": "Choose a folder with an index.html",
+	"launcher:add-project": "Add to app drawer",
+	"launcher:no-index-page": "This folder has no index.html, so it can't be opened as an app.",
+	"launcher:port-in-use": "Unable to open '{name}', because another app uses port {port}. Close that app, then try again."
 }

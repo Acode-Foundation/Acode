@@ -4,6 +4,7 @@ import Url from "utils/Url";
 import writeOrCreateFile from "utils/writeOrCreateFile";
 import createExampleApps from "./examples";
 import isValidUserApp from "./isValidUserApp";
+import withProjectPort from "./projectPort";
 import type { LauncherApp, PluginApp, UserApp } from "./types";
 
 const FILE_NAME = ".app-launcher.json";
@@ -66,7 +67,9 @@ export default {
 	/** Adds the apps, each in place of the one with the same id if there is one. */
 	saveUserApps(...saved: UserApp[]): Promise<void> {
 		return updateUserApps((apps) => {
-			const appsById = new Map([...apps, ...saved].map((app) => [app.id, app]));
+			const appsById = new Map(apps.map((app) => [app.id, app]));
+			for (const app of saved)
+				appsById.set(app.id, withProjectPort(app, [...appsById.values()]));
 			return [...appsById.values()];
 		});
 	},

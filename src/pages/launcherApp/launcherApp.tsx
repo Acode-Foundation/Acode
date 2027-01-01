@@ -12,8 +12,11 @@ import pickIcon from "./pickIcon";
 
 const ACTION_ID = "launcher-app";
 
-/** Page to make an app for the app drawer, or to change one the user made */
-export default function editLauncherApp(app?: UserApp): void {
+/**
+ * Page to make an app for the app drawer, or to change one the user made.
+ * @param app without an id, it only fills in a new app
+ */
+export default function editLauncherApp(app?: Partial<UserApp>): void {
 	const id = app?.id ?? helpers.uuid();
 	const fields = getActionFields();
 	const getField = () => fields.get(action.type) as ActionField;
@@ -43,7 +46,9 @@ export default function editLauncherApp(app?: UserApp): void {
 	const $value = (<div className="value"></div>) as HTMLElement;
 	const $error = (<p className="error" role="alert" hidden></p>) as HTMLElement;
 
-	const $page = Page(app ? strings["launcher:edit"] : strings["launcher:add"]);
+	const $page = Page(
+		app?.id ? strings["launcher:edit"] : strings["launcher:add"],
+	);
 	$page.id = ACTION_ID;
 	$page.body = (
 		<form className="main scroll" onsubmit={save}>
@@ -115,7 +120,12 @@ export default function editLauncherApp(app?: UserApp): void {
 			default: action.type,
 		})) as AppActionType | undefined;
 		if (!type || type === action.type) return;
-		Object.assign(action, { type, value: "", label: undefined });
+		Object.assign(action, {
+			type,
+			value: "",
+			label: undefined,
+			port: undefined,
+		});
 		showAction();
 	}
 
@@ -161,7 +171,7 @@ export default function editLauncherApp(app?: UserApp): void {
 				action: { ...action, value },
 			});
 			$page.hide();
-			if (!app) toast(strings["launcher:added"]);
+			if (!app?.id) toast(strings["launcher:added"]);
 		} catch (error) {
 			helpers.error(error as Error);
 		}

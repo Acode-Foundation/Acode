@@ -52,7 +52,7 @@ async function findApp(id: string): Promise<LauncherApp | undefined> {
 async function needsPlugins(app: LauncherApp): Promise<boolean> {
 	if (!isUserApp(app) || isCommandMissing(app)) return true;
 	const { type, value } = app.action;
-	if (type !== "file" && type !== "folder") return false;
+	if (!["file", "folder", "project"].includes(type)) return false;
 	return mayNeedPluginHandler([value]);
 }
 

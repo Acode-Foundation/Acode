@@ -17,6 +17,8 @@ final class PreviewViewController: UIViewController {
     var consoleAvailable = false
     var disableCache = false
     var showTools = true
+    /// Shows only the page, without a toolbar. The area around it takes the page's color.
+    var standalone = false
     var allowsDownloads = true
     var externalSchemesAllowed = true
     var navigationPolicy: ((WKNavigationAction) -> Bool)?
@@ -73,6 +75,7 @@ final class PreviewViewController: UIViewController {
         webView.isInspectable = true
         #endif
         configureToolbar(foreground: foreground)
+        toolbar.isHidden = standalone
         for child in [toolbar, content] { child.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(child) }
         content.addSubview(webView)
         contentBottom = content.bottomAnchor.constraint(equalTo: ProcessInfo.processInfo.isiOSAppOnMac
@@ -82,7 +85,8 @@ final class PreviewViewController: UIViewController {
             toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             toolbar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             toolbar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor), toolbar.heightAnchor.constraint(equalToConstant: 45),
-            content.topAnchor.constraint(equalTo: toolbar.bottomAnchor), content.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
+            content.topAnchor.constraint(equalTo: standalone ? toolbar.topAnchor : toolbar.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor),
         ])
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardFrameChanged), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
@@ -98,7 +102,27 @@ final class PreviewViewController: UIViewController {
         ]
         updateMenu()
         installSwipeBack()
+        if standalone { followPageColor() }
         load(initialURL)
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        guard standalone, let color = view.backgroundColor else { return .default }
+        return color.isLight ? .darkContent : .lightContent
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        close()
+        return true
+    }
+
+    private func followPageColor() {
+        observations.append(webView.observe(\.underPageBackgroundColor, options: [.initial, .new]) { [weak self] webView, _ in
+            MainActor.assumeIsolated {
+                self?.view.backgroundColor = webView.underPageBackgroundColor
+                self?.setNeedsStatusBarAppearanceUpdate()
+            }
+        })
     }
 
     override func viewDidLayoutSubviews() {

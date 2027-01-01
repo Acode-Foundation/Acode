@@ -1102,6 +1102,11 @@ declare type LangStrings = {
 	"launcher:added": string;
 	"launcher:empty": string;
 	"launcher:uninstall-plugin": string;
+	"launcher:open-project": string;
+	"launcher:choose-project": string;
+	"launcher:add-project": string;
+	"launcher:no-index-page": string;
+	"launcher:port-in-use": string;
 };
 
 declare var strings: LangStrings;

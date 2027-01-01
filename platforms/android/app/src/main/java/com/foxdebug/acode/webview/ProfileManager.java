@@ -180,6 +180,19 @@ final class ProfileManager {
     }
   }
 
+  /** Clears the data of a named profile that no instance uses. Runs on the UI thread. */
+  static void clear(String profileName, Runnable onDone) {
+    if (refCounts.containsKey(profileName)) {
+      throw new IllegalStateException("Profile \"" + profileName + "\" is in use.");
+    }
+    Profile profile = isSupported() ? ProfileStore.getInstance().getProfile(profileName) : null;
+    if (profile == null) {
+      onDone.run();
+      return;
+    }
+    clearProfile(profile, onDone);
+  }
+
   /**
    * Deletes auto-generated incognito profiles left behind by a previous
    * process (for example when the app was killed before cleanup ran).

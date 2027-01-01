@@ -105,7 +105,7 @@ async function showMenu(app: LauncherApp): Promise<void> {
 			return;
 		}
 		if (action === "edit") await editApp(app);
-		if (action === "delete") await deleteApp(app.id, app.title);
+		if (action === "delete") await deleteApp(app);
 	} catch (error) {
 		helpers.error(error as Error);
 	}
@@ -125,10 +125,13 @@ async function editApp(app?: UserApp): Promise<void> {
 	editLauncherApp(app);
 }
 
-async function deleteApp(id: string, title: string): Promise<void> {
+async function deleteApp({ id, title, action }: UserApp): Promise<void> {
 	const message = strings["delete entry"].replace("{name}", title);
 	if (!(await confirm(strings.warning, message, false, { danger: true })))
 		return;
 	await appLauncher.deleteUserApp(id);
 	removeShortcut(id);
+	if (action.type !== "project") return;
+	const { deleteProjectData } = await import("lib/appLauncher/project");
+	await deleteProjectData(id);
 }

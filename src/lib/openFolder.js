@@ -475,6 +475,7 @@ async function handleContextmenu(type, url, name, $target) {
 		strings["install as plugin"] || "Install as Plugin",
 		"extension",
 	];
+	const ADD_TO_APPS = ["add-to-apps", strings["launcher:add-project"], "apps"];
 	const OPEN_SSH_TERMINAL = [
 		"open-ssh-terminal",
 		strings["open ssh terminal"] || "Open SSH Terminal",
@@ -512,6 +513,7 @@ async function handleContextmenu(type, url, name, $target) {
 		} else if (/^sftp:/.test(url)) {
 			options.push(OPEN_SSH_TERMINAL);
 		}
+		options.push(ADD_TO_APPS);
 	} else if (type === "root") {
 		options = [];
 
@@ -532,7 +534,7 @@ async function handleContextmenu(type, url, name, $target) {
 			options.push(OPEN_SSH_TERMINAL);
 		}
 
-		options.push(REFRESH, COLLAPSE_ALL, CLOSE_FOLDER);
+		options.push(ADD_TO_APPS, REFRESH, COLLAPSE_ALL, CLOSE_FOLDER);
 	}
 
 	if (clipBoard.action) options.push(CANCEL);
@@ -550,7 +552,7 @@ async function handleContextmenu(type, url, name, $target) {
 
 /**
  * @param {"dir"|"file"|"root"} type
- * @param {"select"|"copy"|"cut"|"delete"|"rename"|"paste"|"new file"|"new folder"|"cancel"|"open-folder"|"install-plugin"|"open-in-terminal"|"open-ssh-terminal"|"copy-relative-path"} action
+ * @param {"select"|"copy"|"cut"|"delete"|"rename"|"paste"|"new file"|"new folder"|"cancel"|"open-folder"|"install-plugin"|"open-in-terminal"|"open-ssh-terminal"|"copy-relative-path"|"add-to-apps"} action
  * @param {string} url target url
  * @param {HTMLElement} $target target element
  * @param {string} name Name of file or folder
@@ -608,6 +610,25 @@ function execOperation(type, action, url, $target, name) {
 
 		case "copy-relative-path":
 			return copyRelativePath();
+
+		case "add-to-apps":
+			return addToApps();
+	}
+
+	async function addToApps() {
+		const { hasIndexPage } = await import("./appLauncher/project");
+		if (!(await hasIndexPage(url))) {
+			alert(strings.info, strings["launcher:no-index-page"]);
+			return;
+		}
+		const { default: editLauncherApp } = await import(
+			/* webpackChunkName: "launcherApp" */ "pages/launcherApp"
+		);
+		Sidebar.hide();
+		editLauncherApp({
+			title: name,
+			action: { type: "project", value: url, label: name },
+		});
 	}
 
 	async function installPlugin() {

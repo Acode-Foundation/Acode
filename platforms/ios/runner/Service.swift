@@ -32,6 +32,12 @@ extension Array {
 }
 
 extension UIColor {
+    var isLight: Bool {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        getRed(&red, green: &green, blue: &blue, alpha: nil)
+        return 0.299 * red + 0.587 * green + 0.114 * blue > 0.5
+    }
+
     convenience init?(hexString: String) {
         let hex = hexString.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         var int: UInt64 = 0

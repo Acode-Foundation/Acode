@@ -169,6 +169,10 @@ public class WebViewInstance {
     return "fullscreen".equals(options.mode);
   }
 
+  boolean isStandalone() {
+    return options.standalone;
+  }
+
   boolean isIncognito() {
     return options.incognito;
   }
@@ -759,6 +763,7 @@ public class WebViewInstance {
     String pageTitle = view.getTitle();
     currentTitle = pageTitle != null ? pageTitle : "";
     loading = false;
+    if (hostingActivity != null) hostingActivity.onPageShown();
     emit(EVENT_PAGE_FINISHED, data()
       .put("url", currentUrl)
       .put("title", currentTitle));
@@ -1023,6 +1028,7 @@ public class WebViewInstance {
     public void onPageCommitVisible(WebView view, String url) {
       super.onPageCommitVisible(view, url);
       if (url != null) currentUrl = url;
+      if (hostingActivity != null) hostingActivity.onPageShown();
       emit(EVENT_PAGE_COMMIT_VISIBLE, data().put("url", url != null ? url : ""));
     }
 

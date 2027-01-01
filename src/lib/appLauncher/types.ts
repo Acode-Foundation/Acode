@@ -4,6 +4,7 @@ export const ACTION_TYPES = [
 	"command",
 	"file",
 	"folder",
+	"project",
 	"terminal",
 	"phoneApp",
 ] as const;
@@ -16,6 +17,8 @@ export interface AppAction {
 	value: string;
 	/** Shown instead of a value that is not readable, such as a file URL */
 	label?: string;
+	/** The port of a project, which the data that its page saves belongs to */
+	port?: number;
 }
 
 interface BaseApp {

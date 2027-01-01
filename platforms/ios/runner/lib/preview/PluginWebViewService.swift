@@ -17,6 +17,11 @@ final class PluginWebViewService: BaseService {
             if action == "setMessageCallback" {
                 self.messageCallback?.release(); self.messageCallback = callback; return
             }
+            if action == "clearProfile" {
+                guard let name = args[safe: 0] as? String, !name.isEmpty else { callback.error("Invalid profile name"); return }
+                PluginWebView.dataStore(profileName: name).removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { callback.success() }
+                return
+            }
             if action == "create" {
                 let options = args[safe: 0] as? [String: Any] ?? [:]
                 guard ["hidden", "fullscreen"].contains(options["mode"] as? String ?? "hidden") else { callback.error("Unsupported WebView mode"); return }
@@ -36,7 +41,9 @@ final class PluginWebViewService: BaseService {
                     }
                     instance.show(from: presenter)
                 }
-                callback.success(instance.id)
+                var result: [String: Any] = ["id": instance.id, "isolated": instance.profileName != nil]
+                result["profileName"] = instance.profileName
+                callback.success(result)
                 return
             }
             guard let id = args[safe: 0] as? String, let instance = self.instances[id] else { callback.error("WebView not found"); return }

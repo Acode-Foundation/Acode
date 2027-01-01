@@ -46,6 +46,7 @@ const DEFAULT_OPTIONS = {
 	mode: "hidden",
 	title: "",
 	visible: true,
+	standalone: false,
 	incognito: false,
 	allowNavigation: true,
 	allowDownloads: false,

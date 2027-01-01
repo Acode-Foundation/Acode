@@ -6,6 +6,7 @@ vi.mock("components/terminal/runInTerminal", () => ({ default: vi.fn() }));
 const openFile = vi.hoisted(() => vi.fn());
 vi.mock("lib/openFile", () => ({ default: openFile }));
 vi.mock("lib/openFolder", () => ({ addedFolder: [] }));
+vi.mock("lib/appLauncher/project", () => ({ default: vi.fn() }));
 vi.mock("native/browser", () => ({ default: {} }));
 vi.mock("pages/fileBrowser", () => ({ default: {} }));
 

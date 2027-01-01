@@ -5,6 +5,7 @@ import openFile from "lib/openFile";
 import { addedFolder } from "lib/openFolder";
 import browser from "native/browser";
 import FileBrowser from "pages/fileBrowser";
+import openProject from "./project";
 import type { AppAction, AppActionType, UserApp } from "./types";
 import toWebsiteUrl from "./websiteUrl";
 
@@ -33,6 +34,7 @@ const RUNNERS: Record<AppActionType, (app: UserApp) => unknown> = {
 			mode: SINGLE_DOCUMENT.test(action.value) ? "single" : undefined,
 		}),
 	folder: ({ action }) => showFolder(action),
+	project: openProject,
 	terminal: ({ action, title }) =>
 		runInTerminal(action.value, { name: title, render: true }),
 	phoneApp: (app) =>

@@ -1,3 +1,4 @@
+import { isProjectPort } from "./projectPort";
 import { ACTION_TYPES, type UserApp } from "./types";
 import { isWebsite } from "./websiteUrl";
 
@@ -7,10 +8,10 @@ export default function isValidUserApp(app: unknown): app is UserApp {
 	if (![id, title, action?.type, action?.value].every(isText)) return false;
 	if (icon !== undefined && typeof icon !== "string") return false;
 
-	const { type, value } = action as UserApp["action"];
-	return (
-		ACTION_TYPES.includes(type) && (type !== "website" || isWebsite(value))
-	);
+	const { type, value, port } = action as UserApp["action"];
+	if (type === "website") return isWebsite(value);
+	if (type === "project") return isProjectPort(port);
+	return ACTION_TYPES.includes(type);
 }
 
 function isText(value: unknown): boolean {

@@ -1,5 +1,7 @@
 import { getRegisteredCommands } from "cm/commandRegistry";
 import palette from "components/palette";
+import alert from "dialogs/alert";
+import { hasIndexPage } from "lib/appLauncher/project";
 import type { AppActionType } from "lib/appLauncher/types";
 import { isUrl, isWebsite } from "lib/appLauncher/websiteUrl";
 import platform from "lib/platform";
@@ -55,6 +57,12 @@ export default function getActionFields(): Map<AppActionType, ActionField> {
 			placeholder: strings["launcher:choose-folder"],
 			pick: () => pickPath("folder"),
 		},
+		project: {
+			label: strings["launcher:open-project"],
+			icon: "play_arrow",
+			placeholder: strings["launcher:choose-project"],
+			pick: pickProject,
+		},
 		terminal: {
 			label: strings["launcher:run-in-terminal"],
 			icon: "terminal",
@@ -105,4 +113,11 @@ async function pickPath(
 		// Closed without a choice
 		return undefined;
 	}
+}
+
+async function pickProject(): Promise<PickedValue | undefined> {
+	const folder = await pickPath("folder");
+	if (!folder || (await hasIndexPage(folder.value))) return folder;
+	alert(strings.info, strings["launcher:no-index-page"]);
+	return undefined;
 }
