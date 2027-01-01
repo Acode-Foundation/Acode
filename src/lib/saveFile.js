@@ -154,18 +154,21 @@ async function saveFile(
 			let unchanged = source.eq(file.session.doc);
 			if (!unchanged && baseline) {
 				unchanged = source.eq(baseline);
-			} else if (!unchanged) {
-				unchanged = await matchesSavedMtime();
+			} else if (!unchanged && file.savedMtime != null) {
+				const stat = await fileOnDevice.stat?.().catch(() => null);
 				if (!isCurrent()) return false;
+				unchanged = helpers.getStatMtime(stat) === file.savedMtime;
 			}
 			const diskEol = detectEol(diskText);
 			if (unchanged && file.savedEol === null) {
 				file.adoptEol(diskEol);
 			} else if (unchanged && file.savedEol !== diskEol) {
-				// Older versions could store a different EOL for the same file.
-				unchanged = await matchesSavedMtime();
-				if (!isCurrent()) return false;
-				if (unchanged && diskText.includes("\n")) file.adoptEol(diskEol);
+				// Older versions saved "windows" for any file containing a "\r".
+				if (file.savedEol === "windows" && diskText.includes("\r")) {
+					file.adoptEol(diskEol);
+				} else {
+					unchanged = !diskText.includes("\n");
+				}
 			}
 			if (!unchanged) {
 				file.hasDiskConflict = true;
@@ -253,12 +256,6 @@ async function saveFile(
 			if (!saved) file.isSaving = false;
 			resetText();
 		}
-	}
-
-	async function matchesSavedMtime() {
-		if (file.savedMtime == null) return false;
-		const stat = await fileOnDevice.stat?.().catch(() => null);
-		return helpers.getStatMtime(stat) === file.savedMtime;
 	}
 
 	function resetText() {

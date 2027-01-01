@@ -830,6 +830,53 @@ it("keeps a plugin tab's location when its new provider cannot find the file yet
 	expect(file.isUnsaved).toBe(false);
 });
 
+it.each([
+	["its provider registers", true],
+	["the launch check runs", false],
+])("checks a cached remote tab that is still loading when %s", async (_description, isPluginTab) => {
+	const f = setup();
+	f.settings.value.checkFiles = true;
+	let finishCacheRead;
+	f.read.mockImplementationOnce(
+		() =>
+			new Promise((resolve) => {
+				finishCacheRead = () => resolve("one\ntwo\n");
+			}),
+	);
+	const restored = restorePluginFile(
+		f,
+		isPluginTab ? undefined : "sftp://example/file.js",
+	);
+	await vi.waitFor(() => expect(finishCacheRead).toBeTypeOf("function"));
+	const [file] = f.manager.files;
+	if (isPluginTab) {
+		f.fs.extend((uri) => uri.startsWith("gh:"), f.remoteFactory);
+		await vi.advanceTimersByTimeAsync(0);
+	} else {
+		await f.checkFiles();
+	}
+	expect(file.loaded).toBe(false);
+
+	finishCacheRead();
+	await restored;
+	await vi.waitFor(() => expect(file.eol).toBe("unix"));
+	expect(f.confirm).not.toHaveBeenCalled();
+});
+
+it("does not read an uncached tab again after loading it from disk", async () => {
+	const f = setup();
+	f.settings.value.checkFiles = true;
+	await f.restoreFiles([
+		{ id: "uncached", uri: "gh://example/file.js", filename: "file.js" },
+	]);
+	const [file] = f.manager.files;
+	await file.load();
+	f.fs.extend((uri) => uri.startsWith("gh:"), f.remoteFactory);
+	await vi.waitFor(() => expect(file.loaded).toBe(true));
+	await vi.runAllTimersAsync();
+	expect(f.remote.readFile).toHaveBeenCalledOnce();
+});
+
 it("asks once when file checks overlap", async () => {
 	const f = setup();
 	const file = await restorePluginFile(f);
@@ -1066,11 +1113,12 @@ it.each([
 });
 
 it.each([
-	["a manual save", {}],
-	["autosave", { automatic: true }],
-])("saves an unchanged mixed file restored from an older version through %s", async (_description, options) => {
+	["a manual save", {}, 1],
+	["autosave", { automatic: true }, 1],
+	["autosave without a saved modification time", { automatic: true }, null],
+])("saves an unchanged mixed file restored from an older version through %s", async (_description, options, savedMtime) => {
 	const f = setup();
-	const file = await restoreMixedEolFile(f);
+	const file = await restoreMixedEolFile(f, { savedMtime });
 
 	expect(await f.saveFile(file, false, options)).toBe(true);
 	expect(f.confirm).not.toHaveBeenCalled();
@@ -1079,21 +1127,39 @@ it.each([
 	expect(file.savedEol).toBe("unix");
 });
 
-it("still warns when only the line endings changed on disk", async () => {
+it("autosaves edits to a mixed file restored without a saved modification time", async () => {
 	const f = setup();
-	const file = await restoreMixedEolFile(f);
-	f.stat.mockResolvedValue({ modifiedDate: 2 });
+	const file = await restoreMixedEolFile(f, { savedMtime: null });
+	const savedDoc = file.session.doc;
+	file.session.setValue("a\nb\nc\nd\n");
+
+	expect(await f.saveFile(file, false, { automatic: true, savedDoc })).toBe(
+		true,
+	);
+	expect(f.cache.get(file.uri)).toBe("a\nb\nc\nd\n");
+});
+
+it.each([
+	["windows", "a\nb\nc\n"],
+	["unix", "a\r\nb\r\nc\r\n"],
+])("still warns when a %s file got other line endings on disk", async (savedEol, diskText) => {
+	const f = setup();
+	const file = await restoreMixedEolFile(f, {
+		savedMtime: null,
+		eol: savedEol,
+		savedEol,
+	});
+	f.cache.set(file.uri, diskText);
 
 	expect(await file.save()).toBe(false);
 	expect(f.confirm).toHaveBeenCalledOnce();
-	expect(f.cache.get(file.uri)).toBe("a\nb\r\nc\n");
+	expect(f.cache.get(file.uri)).toBe(diskText);
 });
 
 it("keeps the EOL chosen for a file without line breaks", async () => {
 	const f = setup();
 	const uri = "file:///one-line.txt";
 	f.cache.set(uri, "one");
-	f.stat.mockResolvedValue({ modifiedDate: 1 });
 	const file = new f.EditorFile("one-line.txt", {
 		id: "one-line",
 		uri,
@@ -1389,7 +1455,7 @@ it("keeps an edit to a tab shown in an unfocused pane and autosaves it", async (
 	view.destroy();
 });
 
-async function restoreMixedEolFile(f) {
+async function restoreMixedEolFile(f, options) {
 	const uri = "file:///old-mixed.txt";
 	f.cache.set(uri, "a\nb\r\nc\n");
 	f.cache.set("file:///cache/old-mixed", "a\nb\nc\n");
@@ -1400,22 +1466,22 @@ async function restoreMixedEolFile(f) {
 			uri,
 			filename: "old-mixed.txt",
 			isUnsaved: false,
-			savedMtime: 1,
 			eol: "windows",
 			savedEol: "windows",
+			...options,
 		},
 	]);
 	return f.manager.files[0];
 }
 
-async function restorePluginFile(f) {
+async function restorePluginFile(f, uri = "gh://example/file.js") {
 	f.cache.set("file:///cache/plugin-tab", "one\ntwo\n");
 	f.stat.mockResolvedValue({ modifiedDate: 2 });
 	f.remote.readFile.mockResolvedValue("one\ntwo\n");
 	await f.restoreFiles([
 		{
 			id: "plugin-tab",
-			uri: "gh://example/file.js",
+			uri,
 			filename: "file.js",
 			isUnsaved: false,
 			docVersion: 0,

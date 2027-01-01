@@ -6,6 +6,7 @@ import { detectEol } from "utils/eol";
 import helpers from "utils/helpers";
 
 const filesBeingChecked = new WeakSet();
+const filesCheckedOnLoad = new WeakSet();
 let checkFileEnabled = true;
 
 Object.defineProperty(checkFiles, "check", {
@@ -34,11 +35,36 @@ export default async function checkFiles(providerTest) {
 	const { editor } = editorManager;
 
 	for (const file of [...files].reverse()) {
-		if (filesBeingChecked.has(file)) continue;
 		if (providerTest && !(file.uri && providerTest(file.uri))) continue;
+		if (file.type === "editor" && file.tab && !file.loaded) {
+			checkOnLoad(file);
+			continue;
+		}
+		await checkOnce(file, !providerTest);
+	}
+
+	/**
+	 * Checks a tab once its cached text is loaded, as that text can be outdated
+	 * @param {EditorFile} file
+	 */
+	function checkOnLoad(file) {
+		if (filesCheckedOnLoad.has(file)) return;
+		filesCheckedOnLoad.add(file);
+		file.on("load", () => {
+			if (file.loadedFromCache) void checkOnce(file, false);
+		});
+	}
+
+	/**
+	 * Checks a file unless another check of it is still running
+	 * @param {EditorFile} file
+	 * @param {boolean} reportDeleted Whether a missing file counts as deleted
+	 */
+	async function checkOnce(file, reportDeleted) {
+		if (filesBeingChecked.has(file)) return;
 		filesBeingChecked.add(file);
 		try {
-			await checkFile(file);
+			await checkFile(file, reportDeleted);
 		} catch (error) {
 			console.warn("Failed to check file", error);
 		} finally {
@@ -53,9 +79,10 @@ export default async function checkFiles(providerTest) {
 	/**
 	 * Checks a file for changes
 	 * @param {EditorFile} file File to check
+	 * @param {boolean} reportDeleted Whether a missing file counts as deleted
 	 * @returns {Promise<void>}
 	 */
-	async function checkFile(file) {
+	async function checkFile(file, reportDeleted) {
 		if (file?.type !== "editor" || !file.tab || !file.loaded || file.loading)
 			return;
 
@@ -65,7 +92,7 @@ export default async function checkFiles(providerTest) {
 			const exists = fs.exists ? await fs.exists() : true;
 			if (!file.tab) return;
 			// A provider may register before it is ready to find its files.
-			if (!exists && providerTest) return;
+			if (!exists && !reportDeleted) return;
 
 			if (!exists && !file.readOnly) {
 				file.isUnsaved = true;
