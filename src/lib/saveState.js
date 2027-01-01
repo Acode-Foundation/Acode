@@ -1,4 +1,5 @@
 import { getAllFolds, getScrollPosition, getSelection } from "cm/editorUtils";
+import { EOL_VERSION } from "utils/eol";
 import config from "./config";
 import { addedFolder } from "./openFolder";
 import appSettings from "./settings";
@@ -109,6 +110,7 @@ export default function saveState() {
 			eol: file.eol,
 			savedEol: file.savedEol,
 			eolOverridden: file.eolOverridden,
+			eolVersion: EOL_VERSION,
 			render: activeFile?.id === file.id,
 			folds: file.restoredFolds ?? getAllFolds(file.session),
 		};

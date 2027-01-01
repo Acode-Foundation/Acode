@@ -475,6 +475,11 @@ export default class EditorFile {
 	 */
 	#isUnsaved = false;
 	#hasVersionMetadata = false;
+	/**
+	 * Whether the loaded text came from the tab's backup instead of the file itself
+	 * @type {boolean}
+	 */
+	loadedFromCache = false;
 	#cacheWriteTimer = null;
 	#cacheWritePromise = null;
 	#hasCache = false;
@@ -2064,6 +2069,7 @@ export default class EditorFile {
 			}
 			this.#loadOptions = null;
 			this.markChanged = true;
+			this.loadedFromCache = cacheExists;
 			this.loaded = true;
 			this.loading = false;
 			if (!cacheExists) void this.scheduleCacheWrite(0);

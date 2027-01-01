@@ -474,6 +474,8 @@ async function onAppRendered(proPurchaseCheck) {
 	document.body.removeAttribute("data-small-msg");
 	app.classList.remove("loading", "splash");
 	themes.dimSystemBarsAfterSplash();
+	// Restored tabs show cached text, which may be older than the file on disk.
+	acode.exec("check-files");
 	if (typeof iap !== "undefined") {
 		void proPurchaseCheck
 			.then(() => import("pages/sponsor/recovery"))

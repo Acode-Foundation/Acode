@@ -118,6 +118,7 @@ import SideButton, { sideButtonContainer } from "components/sideButton";
 import keyboardHandler, { keydownState } from "handlers/keyboard";
 import scrollTabListOnWheel from "handlers/tabListWheel";
 import { animate } from "motion";
+import checkFiles from "./checkFiles";
 import config from "./config";
 import EditorFile, { AUTO_SAVE } from "./editorFile";
 import openFile from "./openFile";
@@ -4080,6 +4081,7 @@ async function EditorManager($header, $body) {
 				void file.load().catch(console.error);
 			}
 		}
+		if (appSettings.value.checkFiles) void checkFiles(test);
 	});
 
 	manager.on(["file-loaded", "file-load-error"], (file) => {
