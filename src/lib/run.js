@@ -206,8 +206,13 @@ async function run(
 	 * @param {string} req.path
 	 */
 	function handleRequest(req) {
-		previewBackground.recordRequest();
 		const reqId = req.requestId;
+		if (!isFromPreview(req.headers, port)) {
+			webServer?.send(reqId, { status: 403, body: "Forbidden" });
+			return;
+		}
+
+		previewBackground.recordRequest();
 		let reqPath = req.path.substring(1);
 
 		if (hasTraversalSegment(reqPath)) {
@@ -637,6 +642,28 @@ async function run(
 		previewBackground.stop();
 		browser.open(src, isConsole);
 	}
+}
+
+/**
+ * Whether a request comes from a page of this preview and not from another
+ * site, such as one that points its own domain at 127.0.0.1.
+ * @param {Record<string, string> | null} [headers]
+ * @param {number} port
+ */
+function isFromPreview(headers, port) {
+	const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+	const header = (name) =>
+		Object.entries(headers ?? {}).find(
+			([key]) => key.toLowerCase() === name,
+		)?.[1];
+	const host = String(header("host") || "").toLowerCase();
+	const origin = String(header("origin") || "").toLowerCase();
+	if (!hosts.includes(host)) return false;
+	return (
+		!origin ||
+		origin === "null" ||
+		hosts.some((allowed) => origin === `http://${allowed}`)
+	);
 }
 
 export default run;

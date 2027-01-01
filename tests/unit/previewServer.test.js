@@ -246,6 +246,39 @@ describe("preview request lookup", () => {
 	});
 });
 
+describe("preview server access", () => {
+	beforeEach(() => openProject("file:///app", "file:///app/"));
+
+	it("serves its own pages", async () => {
+		await preview("page.html", [".env"]);
+
+		expect(
+			await send({ path: "/.env", headers: { host: "localhost:8158" } }),
+		).toBe(".env");
+		expect(
+			await send({
+				path: "/.env",
+				headers: { host: "127.0.0.1:8158", origin: "http://127.0.0.1:8158" },
+			}),
+		).toBe(".env");
+	});
+
+	it("refuses other sites", async () => {
+		await preview("page.html", [".env"]);
+
+		expect(
+			await send({ path: "/.env", headers: { host: "evil.test:8158" } }),
+		).toBe(403);
+		expect(
+			await send({
+				path: "/.env",
+				headers: { host: "127.0.0.1:8158", origin: "https://evil.test" },
+			}),
+		).toBe(403);
+		expect(await send({ path: "/.env" })).toBe(403);
+	});
+});
+
 function openProject(folderUrl, childPrefix, query = "") {
 	addedFolder.splice(0, addedFolder.length, { url: folderUrl });
 	toUri = (path) => childPrefix + path + query;
@@ -267,9 +300,14 @@ async function preview(path, otherPaths = []) {
 
 /** Requests a link of the opened page; returns the served file or the status. */
 async function request(link) {
-	const { pathname } = new URL(link, browser.open.mock.calls[0][0]);
+	const { pathname, host } = new URL(link, browser.open.mock.calls[0][0]);
+	return send({ path: decodeURIComponent(pathname), headers: { Host: host } });
+}
+
+/** Sends a raw request to the preview server; returns the served file or the status. */
+async function send(req) {
 	server.send.mockClear();
-	server.handle({ requestId: "1", path: decodeURIComponent(pathname) });
+	server.handle({ requestId: "1", ...req });
 	await vi.waitFor(() => expect(server.send).toHaveBeenCalled());
 
 	const [, { status, path, body }] = server.send.mock.calls[0];
