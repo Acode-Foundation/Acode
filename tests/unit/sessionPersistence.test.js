@@ -67,6 +67,7 @@ import HandleIntent from "handlers/intent";
 import { promoteSessionPersistence } from "lib/fileSessionPersistence";
 import saveState from "lib/saveState";
 import FileBrowser from "pages/fileBrowser";
+import { EOL_VERSION } from "utils/eol";
 
 describe("file session persistence", () => {
 	beforeEach(() => {
@@ -175,6 +176,7 @@ describe("file session persistence", () => {
 		expect(savedFile.eol).toBe("windows");
 		expect(savedFile.savedEol).toBe("unix");
 		expect(savedFile.eolOverridden).toBe(true);
+		expect(savedFile.eolVersion).toBe(EOL_VERSION);
 	});
 
 	it("keeps the restored cursor while a remote tab is still loading", () => {

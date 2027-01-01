@@ -159,16 +159,10 @@ async function saveFile(
 				if (!isCurrent()) return false;
 				unchanged = helpers.getStatMtime(stat) === file.savedMtime;
 			}
-			const diskEol = detectEol(diskText);
 			if (unchanged && file.savedEol === null) {
-				file.adoptEol(diskEol);
-			} else if (unchanged && file.savedEol !== diskEol) {
-				// Older versions saved "windows" for any file containing a "\r".
-				if (file.savedEol === "windows" && diskText.includes("\r")) {
-					file.adoptEol(diskEol);
-				} else {
-					unchanged = !diskText.includes("\n");
-				}
+				file.adoptEol(detectEol(diskText));
+			} else if (unchanged && /[\r\n]/.test(diskText)) {
+				unchanged = detectEol(diskText) === file.savedEol;
 			}
 			if (!unchanged) {
 				file.hasDiskConflict = true;

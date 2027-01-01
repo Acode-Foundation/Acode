@@ -1,3 +1,8 @@
+/**
+ * Saved with each tab. Increase it when `detectEol` returns something else for the same text.
+ */
+export const EOL_VERSION = 2;
+
 export function detectEol(text) {
 	const content = String(text ?? "");
 	let windowsLines = 0;

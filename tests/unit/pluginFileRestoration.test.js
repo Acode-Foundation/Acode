@@ -14,7 +14,12 @@ import {
 	createEditorReadOnlyExtension,
 } from "cm/editorReadOnly";
 import tag from "html-tag-js";
-import { detectEol, getEolSeparator, normalizeEol } from "utils/eol";
+import {
+	detectEol,
+	EOL_VERSION,
+	getEolSeparator,
+	normalizeEol,
+} from "utils/eol";
 import { readRemoteFilePreview } from "utils/remoteFilePreview";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
@@ -242,7 +247,11 @@ function setup() {
 	};
 	const { default: restoreFiles } = loadSourceModule(
 		"src/lib/restoreFiles.js",
-		{ fileSystem: filesystem, "./editorFile": EditorFile },
+		{
+			fileSystem: filesystem,
+			"utils/eol": { EOL_VERSION },
+			"./editorFile": EditorFile,
+		},
 	);
 	return {
 		AUTO_SAVE,
@@ -1140,20 +1149,48 @@ it("autosaves edits to a mixed file restored without a saved modification time",
 });
 
 it.each([
-	["windows", "a\nb\nc\n"],
-	["unix", "a\r\nb\r\nc\r\n"],
-])("still warns when a %s file got other line endings on disk", async (savedEol, diskText) => {
+	["windows", "a\nb\nc\n", null],
+	["windows", "a\nb\r\nc\n", null],
+	["windows", "a\nb\r\nc\n", 1],
+	["unix", "a\r\nb\r\nc\r\n", null],
+])("still blocks autosave when a %s file became %j on disk with saved time %s", async (savedEol, diskText, savedMtime) => {
 	const f = setup();
 	const file = await restoreMixedEolFile(f, {
-		savedMtime: null,
+		savedMtime,
 		eol: savedEol,
 		savedEol,
+		eolVersion: EOL_VERSION,
 	});
 	f.cache.set(file.uri, diskText);
+	f.stat.mockResolvedValue({ modifiedDate: 2 });
+	const savedDoc = file.session.doc;
+	file.session.setValue("a\nb\nc\nmine\n");
 
-	expect(await file.save()).toBe(false);
-	expect(f.confirm).toHaveBeenCalledOnce();
+	expect(await f.saveFile(file, false, { automatic: true, savedDoc })).toBe(
+		false,
+	);
 	expect(f.cache.get(file.uri)).toBe(diskText);
+	expect(file.hasDiskConflict).toBe(true);
+});
+
+it("blocks autosave when a file opened in this session became mixed on disk", async () => {
+	const f = setup();
+	const uri = "file:///opened-crlf.txt";
+	f.cache.set(uri, "a\r\nb\r\nc\r\n");
+	const file = new f.EditorFile("opened-crlf.txt", {
+		id: "opened-crlf",
+		uri,
+		render: false,
+	});
+	await file.load();
+	const savedDoc = file.session.doc;
+	f.cache.set(uri, "a\nb\r\nc\n");
+	file.session.setValue("a\nb\nc\nmine\n");
+
+	expect(await f.saveFile(file, false, { automatic: true, savedDoc })).toBe(
+		false,
+	);
+	expect(f.cache.get(uri)).toBe("a\nb\r\nc\n");
 });
 
 it("keeps the EOL chosen for a file without line breaks", async () => {
