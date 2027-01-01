@@ -2749,19 +2749,29 @@ public class System extends Service {
 
   /** Keeps access to shared documents and returns those that stay readable after a restart. */
   private JSONArray persistUriAccess(Intent intent, JSONArray uris) throws JSONException {
-    JSONArray persisted = new JSONArray();
+    ContentResolver resolver = context.getContentResolver();
     int flags = intent.getFlags();
     int grants = flags & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-    if (grants == 0 || (flags & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) == 0) return persisted;
-    for (int i = 0; i < uris.length(); i++) {
-      Uri uri = Uri.parse(uris.getString(i));
-      if (!"content".equals(uri.getScheme())) continue;
-      try {
-        context.getContentResolver().takePersistableUriPermission(uri, grants);
-        if ((grants & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) persisted.put(uri.toString());
-      } catch (SecurityException | IllegalArgumentException ignored) {
-        // Temporary access remains valid when a provider cannot persist the grant.
+    if (grants != 0 && (flags & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+      for (int i = 0; i < uris.length(); i++) {
+        Uri uri = Uri.parse(uris.getString(i));
+        if (!"content".equals(uri.getScheme())) continue;
+        try {
+          resolver.takePersistableUriPermission(uri, grants);
+        } catch (SecurityException | IllegalArgumentException ignored) {
+          // Temporary access remains valid when a provider cannot persist the grant.
+        }
       }
+    }
+    // Includes access kept earlier, which this intent may not offer again.
+    Set<String> readable = new HashSet<>();
+    for (UriPermission permission : resolver.getPersistedUriPermissions()) {
+      if (permission.isReadPermission()) readable.add(permission.getUri().toString());
+    }
+    JSONArray persisted = new JSONArray();
+    for (int i = 0; i < uris.length(); i++) {
+      String uri = uris.getString(i);
+      if (readable.contains(uri)) persisted.put(uri);
     }
     return persisted;
   }
