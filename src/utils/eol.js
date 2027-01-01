@@ -3,8 +3,14 @@
  */
 export const EOL_VERSION = 2;
 
-export function detectEol(text) {
+/**
+ * @param {string} text
+ * @param {'windows'|'unix'} [fallback] Returned for text without line breaks
+ * @returns {'windows'|'unix'}
+ */
+export function detectEol(text, fallback = "unix") {
 	const content = String(text ?? "");
+	if (!/[\r\n]/.test(content)) return fallback;
 	let windowsLines = 0;
 	let unixLines = 0;
 	let index = content.indexOf("\n");

@@ -1212,6 +1212,36 @@ it("keeps the EOL chosen for a file without line breaks", async () => {
 	expect(f.cache.get(uri)).toBe("one\r\ntwo");
 });
 
+it.each([
+	["an older version", undefined],
+	["this version", EOL_VERSION],
+])("keeps the saved EOL choice of a one-line file restored from %s", async (_description, eolVersion) => {
+	const f = setup();
+	const file = await restoreOneLineFile(f, { eolVersion, savedMtime: 1 });
+
+	expect(await file.save()).toBe(true);
+	expect(file.eol).toBe("windows");
+	file.session.setValue("one\ntwo");
+	expect(await file.save()).toBe(true);
+	expect(f.confirm).not.toHaveBeenCalled();
+	expect(f.cache.get(file.uri)).toBe("one\r\ntwo");
+});
+
+it.each([
+	["its modification time changed", 1],
+	["it has no modification time", null],
+])("keeps the EOL choice of a one-line file during a file check when %s", async (_description, savedMtime) => {
+	const f = setup();
+	const file = await restoreOneLineFile(f, { savedMtime });
+	f.stat.mockResolvedValue({ modifiedDate: 2 });
+
+	await f.checkFiles();
+
+	expect(file.eol).toBe("windows");
+	expect(file.savedEol).toBe("windows");
+	expect(file.isUnsaved).toBe(false);
+});
+
 it("keeps an EOL toggle made during a save unsaved", async () => {
 	const f = setup();
 	const uri = "file:///eol-race.txt";
@@ -1491,6 +1521,27 @@ it("keeps an edit to a tab shown in an unfocused pane and autosaves it", async (
 	expect(file.session.doc.eq(view.state.doc)).toBe(true);
 	view.destroy();
 });
+
+async function restoreOneLineFile(f, options) {
+	const uri = "file:///restored-line.txt";
+	f.cache.set(uri, "one");
+	f.cache.set("file:///cache/restored-line", "one");
+	f.stat.mockResolvedValue({ modifiedDate: 1 });
+	await f.restoreFiles([
+		{
+			id: "restored-line",
+			uri,
+			filename: "restored-line.txt",
+			isUnsaved: false,
+			docVersion: 0,
+			savedVersion: 0,
+			eol: "windows",
+			savedEol: "windows",
+			...options,
+		},
+	]);
+	return f.manager.files[0];
+}
 
 async function restoreMixedEolFile(f, options) {
 	const uri = "file:///old-mixed.txt";

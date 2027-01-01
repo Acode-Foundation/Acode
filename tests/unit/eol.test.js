@@ -16,3 +16,10 @@ it.each([
 ])("detects the line ending of %s", (_description, text, expected) => {
 	expect(detectEol(text)).toBe(expected);
 });
+
+it("uses the fallback only for text without line breaks", () => {
+	expect(detectEol("a", "windows")).toBe("windows");
+	expect(detectEol("", "windows")).toBe("windows");
+	expect(detectEol("a\n", "windows")).toBe("unix");
+	expect(detectEol("a\rb", "windows")).toBe("unix");
+});

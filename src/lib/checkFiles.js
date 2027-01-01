@@ -158,7 +158,7 @@ export default async function checkFiles(providerTest) {
 			) {
 				return;
 			}
-			const diskEol = detectEol(text);
+			const diskEol = detectEol(text, file.eol);
 			const diskDoc = Text.of(String(text ?? "").split(/\r\n?|\n/));
 			const currentDoc = file.session?.doc;
 

@@ -160,9 +160,9 @@ async function saveFile(
 				unchanged = helpers.getStatMtime(stat) === file.savedMtime;
 			}
 			if (unchanged && file.savedEol === null) {
-				file.adoptEol(detectEol(diskText));
-			} else if (unchanged && /[\r\n]/.test(diskText)) {
-				unchanged = detectEol(diskText) === file.savedEol;
+				file.adoptEol(detectEol(diskText, file.eol));
+			} else if (unchanged) {
+				unchanged = detectEol(diskText, file.savedEol) === file.savedEol;
 			}
 			if (!unchanged) {
 				file.hasDiskConflict = true;
