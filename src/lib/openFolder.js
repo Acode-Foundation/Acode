@@ -18,6 +18,7 @@ import copyEntry from "utils/copyEntry";
 import { isExcludedFileOperationPath } from "utils/fileOperationExclusions";
 import haptic from "utils/haptic";
 import helpers from "utils/helpers";
+import { animateEntrance } from "utils/motion";
 import Path from "utils/Path";
 import Uri from "utils/Uri";
 import Url from "utils/Url";
@@ -395,6 +396,7 @@ async function expandList($list) {
 		if ($ul._pendingFileTree !== fileTree) return;
 		$ul._pendingFileTree = null;
 		$ul._fileTree = fileTree;
+		animateEntrance($ul, { y: -8 });
 	} catch (err) {
 		// A newer toggle owns the list now; don't collapse it.
 		if ($ul._pendingFileTree !== fileTree) return;

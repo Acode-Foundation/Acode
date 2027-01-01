@@ -11,15 +11,6 @@
   }
 }
 
-@keyframes mask-enter {
-  0% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 0.4;
-  }
-}
-
 .prompt {
   position: fixed;
   left: 50%;
@@ -44,7 +35,7 @@
   display: flex;
   flex-direction: column;
 
-  animation: prompt-enter 220ms cubic-bezier(0.175, 0.885, 0.32, 1.1) forwards;
+  animation: prompt-enter 220ms cubic-bezier(0.175, 0.885, 0.32, 1.1);
   will-change: transform, opacity;
 
   &.box {
@@ -222,6 +213,8 @@
     z-index: 111;
     background-color: rgb(0, 0, 0);
     opacity: 0.4;
+    animation: mask-enter 160ms ease-out;
+    transition: opacity 120ms ease-in;
 
     &:has(~ .prompt:not(.hide) + .mask) {
       opacity: 0 !important;
@@ -229,10 +222,18 @@
   }
 
   &.hide {
+    // Plugins such as AcodeX hide every `.hide`, which would skip the fade.
+    display: flex;
     animation: none;
-    transition: all 180ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+    transition: all 120ms ease-in;
     transform: translate(-50%, -50%) scale(0.95) translateZ(0) !important;
     opacity: 0 !important;
+
+    // The app underneath is usable while the dialog fades out.
+    &,
+    & + .mask {
+      pointer-events: none;
+    }
 
     & + .mask {
       opacity: 0 !important;

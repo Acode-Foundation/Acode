@@ -108,6 +108,7 @@ async function openChildFolder() {
 			uuid: () => "id",
 			sortDir,
 		},
+		"utils/motion": { animateEntrance() {} },
 		"utils/Url": { getProtocol: () => "file:" },
 		"./fileBrowser.hbs": readTemplate("fileBrowser"),
 		"./list.hbs": readTemplate("list"),

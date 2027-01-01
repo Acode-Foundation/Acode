@@ -14,6 +14,7 @@ const inputhints = loadSourceModule(
 		"./style.scss": {},
 		dompurify: { sanitize: (html) => html },
 		"utils/fuzzyMatch": { __esModule: true, default: rankMatches },
+		"utils/motion": { getTranslation: () => ({ x: 0, y: 0 }) },
 		"./highlightMatches": { __esModule: true, default: highlightMatches },
 	},
 	{

@@ -21,6 +21,9 @@ import Url from "utils/Url";
  * @property {function():void} onshow
  */
 
+/** Length of the hide transition in style.scss, in milliseconds. */
+const HIDE_DURATION = 200;
+
 /**@type {HTMLElement} */
 let $sidebar;
 /**@type {Array<(el:HTMLElement)=>boolean>} */
@@ -454,7 +457,7 @@ function create($container, $toggler) {
 			$el.remove();
 			$container.style.overflow = null;
 			onhide();
-		}, 300);
+		}, HIDE_DURATION);
 		document.ontouchstart = null;
 		resetState();
 

@@ -4,6 +4,7 @@ import VirtualList from "components/virtualList";
 import tag from "html-tag-js";
 import helpers from "utils/helpers";
 import Path from "utils/Path";
+import { animateCollapse, animateExpand } from "./animateToggle";
 
 const VIRTUALIZATION_THRESHOLD = Number.POSITIVE_INFINITY; // FIX: temporary due to some scrolling issues in VirtualList
 const ITEM_HEIGHT = 30;
@@ -183,7 +184,7 @@ export default class FileTree {
 		// Child file tree for nested folders
 		$content._fileTree = null;
 
-		const toggle = async () => {
+		const toggle = async ({ animated = false } = {}) => {
 			const name = $title.dataset.name;
 			const url = $title.dataset.url;
 			const isExpanded = !$wrapper.classList.contains("hidden");
@@ -191,7 +192,9 @@ export default class FileTree {
 
 			if (isExpanded) {
 				// Collapse
-				$wrapper.classList.add("hidden");
+				const hideContent = () => $wrapper.classList.add("hidden");
+				if (animated) animateCollapse($wrapper, hideContent);
+				else hideContent();
 				$indicator.className = helpers.getIconForFolder(name, {
 					expanded: false,
 				});
@@ -220,6 +223,7 @@ export default class FileTree {
 				$content._fileTree = childTree;
 				try {
 					await childTree.load(url);
+					if (animated) animateExpand($wrapper, $content);
 				} finally {
 					$title.classList.remove("loading");
 				}
@@ -229,7 +233,7 @@ export default class FileTree {
 
 		$title.addEventListener("click", (e) => {
 			e.stopPropagation();
-			toggle();
+			toggle({ animated: true });
 		});
 
 		$title.addEventListener("contextmenu", (e) => {

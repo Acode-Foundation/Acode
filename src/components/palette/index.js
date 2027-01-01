@@ -4,6 +4,7 @@ import inputhints from "components/inputhints";
 import keyboardHandler from "handlers/keyboard";
 import actionStack from "lib/actionStack";
 import restoreTheme from "lib/restoreTheme";
+import { animateEntrance } from "utils/motion";
 
 /**
  * @typedef {import('./inputhints').HintCallback} HintCallback
@@ -84,7 +85,7 @@ export default function palette(
 	);
 
 	// Create a palette with input and hints
-	inputhints($input, generateHints, onSelect, {
+	const { container: $hints } = inputhints($input, generateHints, onSelect, {
 		...options,
 		$anchor: $palette,
 	});
@@ -114,6 +115,11 @@ export default function palette(
 
 	// Focus input to show options
 	$input.focus();
+
+	if (!isChained) {
+		animateEntrance($palette, { y: -12 });
+		animateEntrance($hints, { y: -12 });
+	}
 
 	// Add to action stack to remove on back button
 	actionStack.push({

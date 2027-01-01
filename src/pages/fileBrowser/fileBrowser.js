@@ -30,12 +30,15 @@ import copyEntry from "utils/copyEntry";
 import haptic from "utils/haptic";
 import helpers from "utils/helpers";
 import loadMimeTypes from "utils/mimeTypes";
+import { animateEntrance } from "utils/motion";
 import Url from "utils/Url";
 import _addMenu from "./add-menu.hbs";
 import _addMenuHome from "./add-menu-home.hbs";
 import _template from "./fileBrowser.hbs";
 import _list from "./list.hbs";
 import util from "./util";
+
+const NAVIGATION_SLIDE = 20;
 
 /** Losing storage permission restarts the app, so a successful check stays true. */
 let isInternalStorageReadable = false;
@@ -1796,7 +1799,9 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 
 				const dir = await getDir(url, name);
 				if (dir) {
+					const isReload = url === currentDir.url;
 					render(dir);
+					if (!isReload) animateList(-NAVIGATION_SLIDE);
 				}
 				return;
 			}
@@ -1813,6 +1818,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 				}
 				pushToNavbar(name, url, action);
 				render(dir);
+				if (curl) animateList(NAVIGATION_SLIDE);
 			}
 		}
 
@@ -2051,6 +2057,11 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 
 			currentDir = dir;
 			cachedDir.set(dir.url, dir);
+		}
+
+		function animateList(x) {
+			const $list = $content.get("#list");
+			if ($list) animateEntrance($list, { x });
 		}
 
 		function reload() {

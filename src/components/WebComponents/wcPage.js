@@ -1,5 +1,8 @@
 import { animate, press } from "motion";
+import { animateEntrance, animateExit, canAnimate } from "utils/motion";
 import tile from "../tile";
+
+const SLIDE_DISTANCE = 24;
 
 export default class WCPage extends HTMLElement {
 	#leadBtn;
@@ -99,27 +102,10 @@ export default class WCPage extends HTMLElement {
 	connectedCallback() {
 		this.#hiding = false;
 		this.classList.remove("hide");
-		const isPrimary = this.classList.contains("primary");
-		const isNoTransition = this.classList.contains("no-transition");
 
-		if (!isPrimary) {
-			if (document.body.classList.contains("no-animation")) {
-				this.style.opacity = "";
-			} else {
-				this.style.opacity = "0";
-				animate(
-					this,
-					{
-						opacity: 1,
-					},
-					{
-						duration: isNoTransition ? 0.08 : 0.14,
-						ease: "easeOut",
-					},
-				).then(() => {
-					this.style.opacity = "";
-				});
-			}
+		if (!this.classList.contains("primary")) {
+			const isRestored = this.classList.contains("no-transition");
+			animateEntrance(this, isRestored ? undefined : { x: SLIDE_DISTANCE });
 		}
 
 		if (typeof this.onconnect === "function") this.onconnect();
@@ -170,27 +156,18 @@ export default class WCPage extends HTMLElement {
 		this.#hiding = true;
 		if (typeof this.onhide === "function") this.onhide();
 
-		const isPrimary = this.classList.contains("primary");
-		const isNoTransition = this.classList.contains("no-transition");
-
-		if (isPrimary || document.body.classList.contains("no-animation")) {
+		if (this.classList.contains("primary") || !canAnimate(this)) {
 			this.remove();
 			this.handler.remove();
-		} else {
-			animate(
-				this,
-				{
-					opacity: 0,
-				},
-				{
-					duration: isNoTransition ? 0.08 : 0.12,
-					ease: "easeIn",
-				},
-			).then(() => {
-				this.remove();
-				this.handler.remove();
-			});
+			return;
 		}
+
+		// A page swiped back is already moving with the finger.
+		const isSwiped = this.classList.contains("swipe-back");
+		animateExit(this, isSwiped ? undefined : { x: SLIDE_DISTANCE }).then(() => {
+			this.remove();
+			this.handler.remove();
+		});
 	}
 
 	get body() {
