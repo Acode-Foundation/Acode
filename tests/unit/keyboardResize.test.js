@@ -246,6 +246,7 @@ describe("shortcuts of two key presses", () => {
 					{ key: "Ctrl-k s", run: open, scope },
 					{ key: "Ctrl-b", run: () => true, scope },
 					{ key: "s", run: type },
+					{ key: "Enter", run: type },
 				]),
 			}),
 		});
@@ -283,6 +284,14 @@ describe("shortcuts of two key presses", () => {
 
 		expect(press(target, "s")).toBe(false);
 		expect(open).toHaveBeenCalledOnce();
+		expect(type).not.toHaveBeenCalled();
+	});
+
+	it("leave Enter to a button after the first key is pressed twice", () => {
+		const button = document.createElement("button");
+		press(button, "k", { ctrlKey: true });
+		press(button, "k", { ctrlKey: true });
+		expect(press(button, "Enter")).toBe(false);
 		expect(type).not.toHaveBeenCalled();
 	});
 

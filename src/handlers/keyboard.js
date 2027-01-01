@@ -102,7 +102,7 @@ export default function keyboardHandler(e) {
 		altKey,
 		metaKey,
 	});
-	if (isChordStart(e)) chordStartedAt = Date.now();
+	if (!isChordEnd && isChordStart(e)) chordStartedAt = Date.now();
 	if (isChordEnd) e.preventDefault();
 	target?.dispatchEvent?.(event);
 }
