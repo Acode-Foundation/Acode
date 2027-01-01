@@ -57,7 +57,9 @@ import quickToolsActions, {
 	clearQuickToolsModifierState,
 	key as quickToolsKey,
 } from "handlers/quickTools";
+import EditorFile from "lib/editorFile";
 import keyBindings, { CODEMIRROR_COMMAND_NAMES } from "lib/keyBindings";
+import settings from "lib/settings";
 import { TestRunner } from "./tester";
 
 export async function runCodeMirrorTests(writeOutput) {
@@ -1540,6 +1542,52 @@ export async function runCodeMirrorTests(writeOutput) {
 		});
 	});
 
+	runner.test("Rebuilding a wrapped file keeps its top text", async (test) => {
+		const { activeFile: previousFile } = editorManager;
+		const { textWrap } = settings.value;
+		const text = Array.from(
+			{ length: 200 },
+			(_, index) => `${index} ${"word ".repeat((index * 37) % 180)}`,
+		).join("\n");
+		const file = new EditorFile("wrapped.txt", { text, isUnsaved: false });
+
+		try {
+			await settings.update({ textWrap: true }, false);
+			file.makeActive();
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			const { editor } = editorManager;
+			// Show every line on the way, so that their measured heights differ
+			// from the estimates a rebuilt state starts with.
+			const { scrollDOM } = editor;
+			for (let step = 0; step < 300; step++) {
+				if (editor.viewport.from > text.length / 2) break;
+				scrollDOM.scrollTop += scrollDOM.clientHeight;
+				await new Promise(requestAnimationFrame);
+			}
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			const position = getTopPosition(editor);
+			const top = editor.coordsAtPos(position).top;
+			test.assert(position > text.length / 2, "The file should be scrolled");
+
+			// Startup does both in a row once plugins finish loading.
+			editorManager.reapplyActiveFile();
+			editorManager.emit("file-loaded", file);
+
+			for (let frame = 0; frame < 20; frame++) {
+				await new Promise(requestAnimationFrame);
+				const coords = editor.coordsAtPos(position);
+				test.assert(
+					coords && Math.abs(coords.top - top) < editor.defaultLineHeight,
+					`The top text moved on frame ${frame}`,
+				);
+			}
+		} finally {
+			await settings.update({ textWrap }, false);
+			await file.remove(true);
+			previousFile?.makeActive();
+		}
+	});
+
 	runner.test("Viewport info", async (test) => {
 		await withEditor(test, async (view) => {
 			const longDoc = Array(200).fill("some text content").join("\n");
@@ -1890,6 +1938,15 @@ export async function runCodeMirrorTests(writeOutput) {
 	});
 
 	return await runner.run(writeOutput);
+}
+
+function getTopPosition(view) {
+	const { left } = view.contentDOM.getBoundingClientRect();
+	const { top } = view.scrollDOM.getBoundingClientRect();
+	return view.posAtCoords(
+		{ x: left + 20, y: top + view.defaultLineHeight / 2 },
+		false,
+	);
 }
 
 export { runCodeMirrorTests as runAceEditorTests };
