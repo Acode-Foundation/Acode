@@ -12,15 +12,21 @@ import paletteItem from "../paletteItem";
  * @typedef {import('components/inputhints').HintModification} HintModification
  */
 
+/** Matches to collect before the rest of the native index is left out. */
+const ENOUGH_MATCHES = 100;
+
 /**@type {HintModification} */
 let hintsModification;
 
 export default async function findFile() {
+	let latestSearch = 0;
+
 	palette(
 		generateHints,
 		onselect,
 		strings["type filename"],
 		() => {
+			latestSearch++;
 			files.off("add-file", onAddFile);
 			files.off("remove-file", onRemoveFile);
 		},
@@ -36,21 +42,23 @@ export default async function findFile() {
 	 */
 	async function generateHints(hints, query = "") {
 		hintsModification = hints;
+		const search = ++latestSearch;
 		const openFiles = editorManager.files.map(
 			({ id, uri, name, location }) => ({
 				name,
 				path: location
-					? helpers.getVirtualPath(location)
+					? helpers.getVirtualPath(uri)
 					: uri || strings["new file"],
 				url: uri || id,
 			}),
 		);
-		const workspaceFiles = [...files(), ...(await queryNativeIndex(query))];
+		const indexedFiles = await queryNativeIndex(
+			query,
+			() => search !== latestSearch,
+		);
+		const workspaceFiles = [...files(), ...indexedFiles];
 		const items = uniqueByUrl([...openFiles, ...recentFirst(workspaceFiles)]);
-		const matches = rankMatches(query, items, ({ name, path, url }) => [
-			name,
-			path || url,
-		]);
+		const matches = rankMatches(query, items, getSearchFields);
 		const recentFiles = new Set(recents.files);
 		return matches.map((file) => hintItem(file, recentFiles));
 	}
@@ -62,31 +70,55 @@ export default async function findFile() {
 	}
 }
 
+function getSearchFields({ name, path, url }) {
+	return [name, path || url];
+}
+
 /**
  * Files of the folders that the native index covers
  * @param {string} query
+ * @param {() => boolean} isOutdated Whether the results are no longer needed
  * @returns {Promise<Array<{name: string, path: string, url: string}>>}
  */
-async function queryNativeIndex(query) {
+async function queryNativeIndex(query, isOutdated) {
 	const roots = addedFolder
 		.filter(({ url, listFiles }) => listFiles && fileIndex.supports(url))
 		.map(({ url }) => url);
 	if (!roots.length) return [];
 
-	const queries = [{ roots, text: query, fuzzy: true, limit: 300 }];
-	if (!query) {
-		// The first page of a big folder can miss them.
-		queries.push(...recents.files.map((url) => ({ roots, url, limit: 1 })));
-	}
 	try {
-		const results = await Promise.all(
-			queries.map((options) => fileIndex.query(options)),
-		);
+		if (query) return await queryMatches(roots, query, isOutdated);
+
+		// The first page of a big folder can miss the recent files.
+		const results = await Promise.all([
+			fileIndex.query({ roots, limit: 300 }),
+			...recents.files.map((url) => fileIndex.query({ roots, url, limit: 1 })),
+		]);
 		return results.flatMap(({ entries = [] }) => entries);
 	} catch (error) {
 		console.warn("Unable to query native file index:", error);
 		return [];
 	}
+}
+
+/**
+ * The index matches letters that are any distance apart, so a page can have
+ * few files that really match.
+ */
+async function queryMatches(roots, query, isOutdated) {
+	const matches = [];
+	let page = { cursor: 0, hasMore: true };
+	while (page.hasMore && matches.length < ENOUGH_MATCHES && !isOutdated()) {
+		page = await fileIndex.query({
+			roots,
+			text: query,
+			fuzzy: true,
+			limit: page.cursor ? 1000 : 300,
+			cursor: page.cursor,
+		});
+		matches.push(...rankMatches(query, page.entries, getSearchFields));
+	}
+	return matches;
 }
 
 /**

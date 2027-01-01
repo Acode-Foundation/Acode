@@ -101,7 +101,7 @@ function matchSubstring(
 	if (bestStart === -1) return null;
 	return {
 		score: bestScore,
-		positions: Array.from(word, (_, index) => bestStart + index),
+		positions: word.split("").map((_, index) => bestStart + index),
 	};
 }
 
@@ -114,14 +114,16 @@ function matchSpread(
 	text: string,
 	lowerText: string,
 ): TextMatch | null {
-	if (!isSubsequence(word, lowerText)) return null;
+	if (hasSurrogate(word) || !isSubsequence(word, lowerText)) return null;
 
 	const origins: number[][] = [];
-	let scores: number[] = Array.from(lowerText, (character, index) =>
-		character === word[0] && isWordStart(text, index)
-			? CHARACTER_SCORE + WORD_START_BONUS
-			: Number.NEGATIVE_INFINITY,
-	);
+	let scores = lowerText
+		.split("")
+		.map((character, index) =>
+			character === word[0] && isWordStart(text, index)
+				? CHARACTER_SCORE + WORD_START_BONUS
+				: Number.NEGATIVE_INFINITY,
+		);
 
 	for (let wordIndex = 1; wordIndex < word.length; wordIndex++) {
 		const previous = scores;
@@ -158,6 +160,11 @@ function matchSpread(
 	return { score, positions };
 }
 
+/** Whether the text has characters, such as emoji, that take two indexes. */
+function hasSurrogate(text: string): boolean {
+	return /[\uD800-\uDFFF]/.test(text);
+}
+
 function isSubsequence(word: string, text: string): boolean {
 	let index = -1;
 	for (const character of word) {
@@ -188,5 +195,8 @@ function isUpperCase(character: string): boolean {
 /** Keeps the length, so the positions also fit the original text. */
 function lowerCase(text: string): string {
 	const lowerText = text.toLowerCase();
-	return lowerText.length === text.length ? lowerText : text;
+	if (lowerText.length === text.length) return lowerText;
+	return Array.from(text, (character) =>
+		character.toLowerCase().slice(0, character.length),
+	).join("");
 }

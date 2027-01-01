@@ -59,6 +59,12 @@ describe("rankMatches", () => {
 		expect(rankMatches("app index", files, (file) => file)).toEqual([files[0]]);
 	});
 
+	it("finds texts with letters that lower case to two characters", () => {
+		expect(rank("dosya", ["Dosya İndir"])).toEqual(["Dosya İndir"]);
+		expect(rank("indir", ["Dosya İndir"])).toEqual(["Dosya İndir"]);
+		expect(rank("İNDİR", ["Dosya İndir"])).toEqual(["Dosya İndir"]);
+	});
+
 	it("treats special characters as text", () => {
 		expect(rank("c++ (", ["C++ (cpp)", "C"])).toEqual(["C++ (cpp)"]);
 	});
@@ -72,6 +78,12 @@ describe("matchWord", () => {
 
 	it("fits the original text when lower case is longer", () => {
 		expect(matchWord("x", ["İx"]).positions).toEqual([1]);
+	});
+
+	it("marks both halves of an emoji", () => {
+		expect(matchWord("🚀", ["a 🚀"]).positions).toEqual([2, 3]);
+		expect(matchWord("ab", ["🚀 a_b"]).positions).toEqual([3, 5]);
+		expect(matchWord("🚀b", ["🚀 b"])).toBe(null);
 	});
 
 	it("marks the best of several matches", () => {

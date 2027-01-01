@@ -35,7 +35,45 @@ it("ranks matching names before matching folders", async () => {
 		text: "main",
 		fuzzy: true,
 		limit: 300,
+		cursor: 0,
 	});
+});
+
+it("finds an open file by its path", async () => {
+	const { search } = setup({
+		open: [
+			{ id: "1", uri: MAIN.url, name: MAIN.name, location: "file:///app/src" },
+		],
+		indexed: [MAIN],
+	});
+
+	expect(await search("src/main.js")).toEqual([MAIN.url]);
+});
+
+it("looks past pages of files that only have the letters far apart", async () => {
+	const match = file("a/b.txt");
+	const others = Array.from({ length: 1500 }, (_, i) => file(`xaxb${i}.txt`));
+	const { search, query } = setup({ indexed: [...others, match] });
+
+	expect(await search("ab")).toEqual([match.url]);
+	expect(query.mock.calls.map(([{ cursor }]) => cursor)).toEqual([
+		0, 300, 1300,
+	]);
+});
+
+it("stops looking when the text changes or there are enough matches", async () => {
+	const matches = Array.from({ length: 900 }, (_, i) => file(`ab${i}.txt`));
+	const others = Array.from({ length: 900 }, (_, i) => file(`xaxb${i}.txt`));
+	const enough = setup({ indexed: matches });
+	await enough.search("ab");
+	expect(enough.query).toHaveBeenCalledTimes(1);
+
+	const outdated = setup({ indexed: others });
+	const first = outdated.search("ab");
+	await Promise.all([first, outdated.search("xaxb1")]);
+	expect(
+		outdated.query.mock.calls.filter(([{ text }]) => text === "ab"),
+	).toHaveLength(1);
 });
 
 it("shows a file that is open and indexed once", async () => {
@@ -47,13 +85,17 @@ it("shows a file that is open and indexed once", async () => {
 	expect(await search("main")).toEqual([MAIN.url]);
 });
 
-function setup({ open = [], recent = [], indexed = [], pageSize = 300 }) {
+function setup({ open = [], recent = [], indexed = [], pageSize = 1000 }) {
 	const palette = vi.fn();
-	const query = vi.fn(async ({ url }) => ({
-		entries: url
-			? indexed.filter((entry) => entry.url === url)
-			: indexed.slice(0, pageSize),
-	}));
+	const query = vi.fn(async ({ url, limit, cursor = 0 }) => {
+		if (url) return { entries: indexed.filter((entry) => entry.url === url) };
+		const end = cursor + Math.min(limit, pageSize);
+		return {
+			entries: indexed.slice(cursor, end),
+			hasMore: end < indexed.length,
+			cursor: end < indexed.length ? end : null,
+		};
+	});
 	const files = Object.assign(() => [], { on: vi.fn(), off: vi.fn() });
 	const { default: findFile } = loadSourceModule(
 		"src/palettes/findFile/index.js",
