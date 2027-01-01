@@ -128,6 +128,25 @@ import {
 	HARDKEYBOARDHIDDEN_NO,
 } from "./systemConfiguration";
 
+/** Open file list properties that can be read without copying the tabs. */
+const TAB_INDEPENDENT_LIST_PROPERTIES = new Set([
+	"addEventListener",
+	"classList",
+	"className",
+	"dataset",
+	"dispatchEvent",
+	"getAttribute",
+	"hasAttribute",
+	"id",
+	"isConnected",
+	"parentElement",
+	"parentNode",
+	"removeAttribute",
+	"removeEventListener",
+	"setAttribute",
+	"style",
+]);
+
 /**
  * Represents an editor manager that handles multiple files and provides various editor configurations and event listeners.
  * @param {HTMLElement} $header - The header element.
@@ -372,7 +391,9 @@ async function EditorManager($header, $body) {
 					return getOpenFileListChildren()[Number(prop)];
 				}
 
-				syncGlobalOpenFileListMirror();
+				if (!TAB_INDEPENDENT_LIST_PROPERTIES.has(prop)) {
+					syncGlobalOpenFileListMirror();
+				}
 				const value = Reflect.get(target, prop, target);
 				return typeof value === "function" ? value.bind(target) : value;
 			},
