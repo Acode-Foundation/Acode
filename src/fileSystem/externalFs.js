@@ -137,7 +137,6 @@ const externalFs = {
 			}
 		}
 
-		uri = await this.formatUri(uri);
 		return new Promise((resolve, reject) => {
 			sdcard.stats(
 				uri,
@@ -155,6 +154,21 @@ const externalFs = {
 					resolve(stats);
 				},
 				reject,
+			);
+		});
+	},
+
+	/**
+	 * Check if a file or directory exists
+	 * @param {string} uri
+	 * @returns {Promise<boolean>} false also when the provider cannot be asked
+	 */
+	exists(uri) {
+		return new Promise((resolve) => {
+			sdcard.exists(
+				uri,
+				(exists) => resolve(exists === "TRUE"),
+				() => resolve(false),
 			);
 		});
 	},
@@ -230,13 +244,8 @@ function createFs(url) {
 		renameTo(newname) {
 			return externalFs.renameFile(url, newname);
 		},
-		async exists() {
-			try {
-				const stats = await externalFs.stats(url);
-				return stats.exists;
-			} catch (error) {
-				return false;
-			}
+		exists() {
+			return externalFs.exists(url);
 		},
 		stat() {
 			return externalFs.stats(url);
