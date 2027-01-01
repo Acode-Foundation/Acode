@@ -252,8 +252,15 @@ interface System {
 	 * @param id
 	 * @param onSuccess
 	 * @param onFail
+	 * @param disabledMessage Also disables the shortcut on Android's home screen,
+	 * which an app can't remove, and shows this message when it is tapped
 	 */
-	removeShortcut(id: string, onSuccess: OnSuccessBool, onFail: OnFail): void;
+	removeShortcut(
+		id: string,
+		onSuccess: OnSuccessBool,
+		onFail: OnFail,
+		disabledMessage?: string,
+	): void;
 	/**
 	 * Pins a shortcut
 	 * @param id

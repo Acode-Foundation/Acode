@@ -589,7 +589,7 @@ public class System extends Service {
               addShortcut(arg1, arg2, arg3, arg4, arg5, arg6, callbackContext);
               break;
             case "remove-shortcut":
-              removeShortcut(arg1, callbackContext);
+              removeShortcut(arg1, arg2, callbackContext);
               break;
             case "pin-shortcut":
               pinShortcut(arg1, callbackContext);
@@ -1329,6 +1329,11 @@ public class System extends Service {
         .setIntent(intent)
         .build();
 
+      // It is disabled if it was removed while on the home screen
+      ShortcutManagerCompat.enableShortcuts(
+        context,
+        Collections.singletonList(shortcut)
+      );
       ShortcutManagerCompat.pushDynamicShortcut(context, shortcut);
 
       boolean requested = ShortcutManagerCompat.requestPinShortcut(
@@ -2464,11 +2469,19 @@ public class System extends Service {
     callback.error("Not supported");
   }
 
-  private void removeShortcut(String id, Callback callback) {
+  /** An app can't take a shortcut off the home screen, only disable it with a message. */
+  private void removeShortcut(
+    String id,
+    String disabledMessage,
+    Callback callback
+  ) {
     try {
       List<String> list = new ArrayList<String>();
       list.add(id);
       ShortcutManagerCompat.removeDynamicShortcuts(context, list);
+      if (!disabledMessage.isEmpty()) {
+        ShortcutManagerCompat.disableShortcuts(context, list, disabledMessage);
+      }
       callback.success();
     } catch (Exception e) {
       callback.error(e.toString());

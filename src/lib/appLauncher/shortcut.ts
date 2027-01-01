@@ -17,7 +17,12 @@ export default async function addShortcut(app: LauncherApp): Promise<void> {
 }
 
 export function removeShortcut(id: string): void {
-	window.system.removeShortcut(getShortcutId(id), () => {}, console.error);
+	window.system.removeShortcut(
+		getShortcutId(id),
+		() => {},
+		console.error,
+		strings["launcher:not-found"],
+	);
 }
 
 function getShortcutId(id: string): string {

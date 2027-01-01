@@ -152,8 +152,14 @@ const api = {
 			data,
 		]);
 	},
-	removeShortcut(id: string, onSuccess: OnSuccessBool, onFail: OnFail) {
-		exec(onSuccess, onFail, "remove-shortcut", [id]);
+	removeShortcut(
+		id: string,
+		onSuccess: OnSuccessBool,
+		onFail: OnFail,
+		disabledMessage?: string,
+	) {
+		const args = disabledMessage ? [id, disabledMessage] : [id];
+		exec(onSuccess, onFail, "remove-shortcut", args);
 	},
 	pinShortcut(id: string, onSuccess: OnSuccessBool, onFail: OnFail) {
 		exec(onSuccess, onFail, "pin-shortcut", [id]);
