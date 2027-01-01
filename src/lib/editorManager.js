@@ -128,6 +128,25 @@ import {
 	HARDKEYBOARDHIDDEN_NO,
 } from "./systemConfiguration";
 
+/** Open file list properties that can be read without copying the tabs. */
+const TAB_INDEPENDENT_LIST_PROPERTIES = new Set([
+	"addEventListener",
+	"classList",
+	"className",
+	"dataset",
+	"dispatchEvent",
+	"getAttribute",
+	"hasAttribute",
+	"id",
+	"isConnected",
+	"parentElement",
+	"parentNode",
+	"removeAttribute",
+	"removeEventListener",
+	"setAttribute",
+	"style",
+]);
+
 /**
  * Represents an editor manager that handles multiple files and provides various editor configurations and event listeners.
  * @param {HTMLElement} $header - The header element.
@@ -285,12 +304,6 @@ async function EditorManager($header, $body) {
 		replaceChildren:
 			$globalOpenFileList.replaceChildren.bind($globalOpenFileList),
 	};
-	let globalOpenFileListMirrorOrderSignature = "";
-	let globalOpenFileListMirrorActiveFileId = "";
-	const globalOpenFileListMirrorTabs = new Map();
-	const globalOpenFileListMirrorTabsById = new Map();
-	const globalOpenFileListMirrorTabSignatures = new Map();
-	const globalOpenFileListMirrorDirtyFiles = new Set();
 	const $paneAwareOpenFileList =
 		createPaneAwareOpenFileListProxy($globalOpenFileList);
 	let $container = createEditorContainer();
@@ -378,6 +391,9 @@ async function EditorManager($header, $body) {
 					return getOpenFileListChildren()[Number(prop)];
 				}
 
+				if (!TAB_INDEPENDENT_LIST_PROPERTIES.has(prop)) {
+					syncGlobalOpenFileListMirror();
+				}
 				const value = Reflect.get(target, prop, target);
 				return typeof value === "function" ? value.bind(target) : value;
 			},
@@ -757,7 +773,6 @@ async function EditorManager($header, $body) {
 		if (manager) {
 			manager.activeFile = pane.activeFile || null;
 			updateHeaderForFile(manager.activeFile);
-			if (isPaneTabLayout()) syncGlobalOpenFileListMirror();
 			updateActivePaneScrollbars();
 			updateSideButtonContainer();
 			toggleProblemButton();
@@ -3556,10 +3571,7 @@ async function EditorManager($header, $body) {
 			return isScrolling;
 		},
 		get openFileList() {
-			if (isPaneTabLayout()) {
-				syncGlobalOpenFileListMirror();
-				return $paneAwareOpenFileList;
-			}
+			if (isPaneTabLayout()) return $paneAwareOpenFileList;
 			if (!$openFileList || $openFileList === $globalOpenFileList) {
 				initFileTabContainer();
 			}
@@ -4093,11 +4105,6 @@ async function EditorManager($header, $body) {
 		}
 	});
 
-	manager.on(
-		["file-content-changed", "rename-file", "save-file", "update:pin-tab"],
-		markGlobalOpenFileListMirrorDirty,
-	);
-
 	manager.on(["update:read-only"], () => {
 		const file = manager.activeFile;
 		if (file?.type !== "editor") return;
@@ -4243,83 +4250,11 @@ async function EditorManager($header, $body) {
 		return target[method](...args);
 	}
 
+	/** Only for plugins that read properties the proxy does not take from panes. */
 	function syncGlobalOpenFileListMirror() {
-		const nextOrderSignature = getGlobalOpenFileListMirrorOrderSignature();
-		const shouldRebuild =
-			globalOpenFileListMirrorOrderSignature !== nextOrderSignature ||
-			$globalOpenFileList.childElementCount !== manager.files.length;
-
-		if (shouldRebuild) {
-			rebuildGlobalOpenFileListMirror(nextOrderSignature);
-			return;
-		}
-
-		if (!globalOpenFileListMirrorDirtyFiles.size) {
-			syncGlobalOpenFileListMirrorActiveState();
-			return;
-		}
-
-		const dirtyFiles = [...globalOpenFileListMirrorDirtyFiles];
-		const fileIndexes = new Map(
-			manager.files.map((file, index) => [file, index]),
-		);
-		globalOpenFileListMirrorDirtyFiles.clear();
-
-		dirtyFiles.forEach((file) => {
-			const index = fileIndexes.get(file);
-			if (index === undefined) return;
-			const signature = getGlobalOpenFileListMirrorTabSignature(file);
-			if (globalOpenFileListMirrorTabSignatures.get(file) === signature) {
-				return;
-			}
-
-			const nextTab = createGlobalOpenFileListMirrorTab(file);
-			const currentTab =
-				globalOpenFileListMirrorTabs.get(file) ||
-				$globalOpenFileList.children[index];
-			if (currentTab?.parentElement === $globalOpenFileList) {
-				globalOpenFileListNative.insertBefore(nextTab, currentTab);
-				currentTab.remove();
-			} else {
-				globalOpenFileListNative.insertBefore(
-					nextTab,
-					$globalOpenFileList.children[index] || null,
-				);
-			}
-			cacheGlobalOpenFileListMirrorTab(file, nextTab, signature);
-		});
-
-		syncGlobalOpenFileListMirrorActiveState();
-	}
-
-	function rebuildGlobalOpenFileListMirror(
-		orderSignature = getGlobalOpenFileListMirrorOrderSignature(),
-	) {
-		globalOpenFileListMirrorTabs.clear();
-		globalOpenFileListMirrorTabsById.clear();
-		globalOpenFileListMirrorTabSignatures.clear();
-		globalOpenFileListMirrorDirtyFiles.clear();
-
 		globalOpenFileListNative.replaceChildren(
-			...manager.files.map((file) => {
-				const tab = createGlobalOpenFileListMirrorTab(file);
-				cacheGlobalOpenFileListMirrorTab(
-					file,
-					tab,
-					getGlobalOpenFileListMirrorTabSignature(file),
-				);
-				return tab;
-			}),
+			...manager.files.map(createGlobalOpenFileListMirrorTab),
 		);
-
-		globalOpenFileListMirrorOrderSignature = orderSignature;
-		globalOpenFileListMirrorActiveFileId = manager.activeFile?.id || "";
-	}
-
-	function getGlobalOpenFileListMirrorOrderSignature() {
-		return manager.files
-			.map((file) => `${file.id}:${file.paneId || ""}`)
-			.join("|");
 	}
 
 	function createGlobalOpenFileListMirrorTab(file) {
@@ -4328,35 +4263,6 @@ async function EditorManager($header, $body) {
 		tab.dataset.paneId = file.paneId || "";
 		tab.classList.toggle("active", manager.activeFile?.id === file.id);
 		return tab;
-	}
-
-	function cacheGlobalOpenFileListMirrorTab(file, tab, signature) {
-		globalOpenFileListMirrorTabs.set(file, tab);
-		globalOpenFileListMirrorTabsById.set(file.id, tab);
-		globalOpenFileListMirrorTabSignatures.set(file, signature);
-	}
-
-	function markGlobalOpenFileListMirrorDirty(file) {
-		if (file) globalOpenFileListMirrorDirtyFiles.add(file);
-	}
-
-	function syncGlobalOpenFileListMirrorActiveState() {
-		const activeFileId = manager.activeFile?.id || "";
-		if (globalOpenFileListMirrorActiveFileId === activeFileId) return;
-
-		globalOpenFileListMirrorTabsById
-			.get(globalOpenFileListMirrorActiveFileId)
-			?.classList.remove("active");
-		globalOpenFileListMirrorTabsById.get(activeFileId)?.classList.add("active");
-		globalOpenFileListMirrorActiveFileId = activeFileId;
-	}
-
-	function getGlobalOpenFileListMirrorTabSignature(file) {
-		const tab = file.tab;
-		const classNames = [...tab.classList]
-			.filter((className) => className !== "active")
-			.join(" ");
-		return `${classNames}\n${tab.innerHTML}`;
 	}
 
 	function isDraggingFileTab(file) {
@@ -4377,7 +4283,6 @@ async function EditorManager($header, $body) {
 				});
 				pane.element.classList.toggle("empty", pane.files.length === 0);
 			});
-			syncGlobalOpenFileListMirror();
 			return;
 		}
 
@@ -5348,7 +5253,6 @@ async function EditorManager($header, $body) {
 						setHScrollValue();
 					}
 				}
-				if (isPaneTabLayout()) syncGlobalOpenFileListMirror();
 				recordHistory(file);
 				manager.onupdate("switch-file");
 				events.emit("switch-file", file);
@@ -5387,7 +5291,6 @@ async function EditorManager($header, $body) {
 		file.tab.classList.add("active");
 		file.tab.scrollIntoView();
 		updateHeaderForFile(file);
-		if (isPaneTabLayout()) syncGlobalOpenFileListMirror();
 
 		if (file.type === "editor") {
 			pane.touchSelectionController?.setEnabled(true);

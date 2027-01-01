@@ -980,26 +980,12 @@ async function loadApp() {
 }
 
 function onClickApp(e) {
-	let el = e.target;
-	if (el instanceof HTMLAnchorElement || checkIfInsideAnchor()) {
-		e.preventDefault();
-		e.stopPropagation();
+	const $link = e.target.closest("a");
+	if (!$link) return;
 
-		system.openInBrowser(el.href);
-	}
-
-	function checkIfInsideAnchor() {
-		const allAs = [...document.body.getAll("a")];
-
-		for (const a of allAs) {
-			if (a.contains(el)) {
-				el = a;
-				return true;
-			}
-		}
-
-		return false;
-	}
+	e.preventDefault();
+	e.stopPropagation();
+	system.openInBrowser($link.href);
 }
 
 function mainPageOnShow() {

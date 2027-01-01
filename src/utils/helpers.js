@@ -104,15 +104,17 @@ export default {
 			}
 		});
 
-		if (sortByName) {
-			dir.sort(compare);
-			file.sort(compare);
-		}
+		if (!sortByName) return dir.concat(file);
+		return sortEntriesByName(dir).concat(sortEntriesByName(file));
 
-		return dir.concat(file);
-
-		function compare(a, b) {
-			return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+		function sortEntriesByName(entries) {
+			return entries
+				.map((entry) => ({ entry, sortKey: entry.name.toLowerCase() }))
+				.sort((a, b) => {
+					if (a.sortKey === b.sortKey) return 0;
+					return a.sortKey < b.sortKey ? -1 : 1;
+				})
+				.map(({ entry }) => entry);
 		}
 	},
 	/**
