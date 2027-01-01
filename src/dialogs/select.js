@@ -37,7 +37,7 @@ import restoreTheme from "lib/restoreTheme";
  * Resolves with the selected item's value, or `undefined` when dismissed
  * unless `rejectOnCancel` (`true`) is passed, in which case the promise rejects.
  * @param {string} title Title of the select
- * @param {string | string[] | SelectItem} items Object or [value, text, icon, disable?, letters?, checkbox?] or String
+ * @param {Array<string | string[] | SelectItem>} items Object or [value, text, icon, disable?, letters?, checkbox?] or String
  * @param {SelectOptions | boolean} [options] options or `rejectOnCancel` (`true` to reject instead of resolving `undefined` on dismissal)
  * @returns {Promise<string|undefined>}
  */
@@ -50,6 +50,8 @@ function select(title, items, options = {}) {
 
 	return new Promise((res, rej) => {
 		const { textTransform = false, hideOnSelect = true } = options;
+		// Another select can open above this one, such as to ask about a sync.
+		const actionId = Symbol("select");
 		let $defaultVal;
 
 		// elements
@@ -208,7 +210,7 @@ function select(title, items, options = {}) {
 		});
 
 		actionStack.push({
-			id: "select",
+			id: actionId,
 			action: cancel,
 		});
 
@@ -240,7 +242,7 @@ function select(title, items, options = {}) {
 
 		function hide() {
 			if (typeof options.onHide === "function") options.onHide();
-			actionStack.remove("select");
+			actionStack.remove(actionId);
 			hideSelect();
 			let listItems = [...$list.children];
 			listItems.map((item) => (item.onclick = null));

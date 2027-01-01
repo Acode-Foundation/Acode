@@ -13,6 +13,28 @@ describe("Url.getProtocol", () => {
 	});
 });
 
+describe("Url.entryName / joinName", () => {
+	it.each([
+		"50%.txt",
+		"a%20b.txt",
+		"+page.svelte",
+		"a#b.txt",
+	])("round-trips %s through an SFTP url", (name) => {
+		const url = Url.joinName("sftp://profile-1/app", name);
+		expect(Url.entryName(url)).toBe(name);
+		expect(Url.decodeUrl(url).pathname).toBe(`/app/${name}`);
+	});
+
+	it("leaves other urls as they are", () => {
+		expect(Url.joinName("file:///app", "50%.txt")).toBe("file:///app/50%.txt");
+		expect(Url.entryName("file:///app/a%20b.txt")).toBe("a%20b.txt");
+	});
+
+	it("keeps the name of an SFTP url that was never escaped", () => {
+		expect(Url.entryName("sftp://profile-1/50%.txt")).toBe("50%.txt");
+	});
+});
+
 describe("Url.basename / extname", () => {
 	it("returns the last segment of a url", () => {
 		expect(Url.basename("ftp://localhost/foo/bar/index.html")).toBe(
@@ -45,6 +67,25 @@ describe("Url.join", () => {
 		);
 		expect(Url.join("https://example.com", "/a/b")).toBe(
 			"https://example.com/a/b",
+		);
+	});
+
+	it.each([
+		"content://com.android.externalstorage.documents/tree/1A2B-3C4D%3A::1A2B-3C4D:index.html",
+		"content://com.android.externalstorage.documents/tree/1A2B-3C4D%3A::1A2B-3C4D:site/index.html",
+		"content://com.android.externalstorage.documents/tree/primary%3ADCIM::primary:DCIM/index.html",
+	])("rebuilds %s from its parent and name", (url) => {
+		expect(Url.join(Url.dirname(url), "index.html")).toBe(url);
+	});
+
+	it("joins nested paths to the root of a storage", () => {
+		const root =
+			"content://com.android.externalstorage.documents/tree/1A2B-3C4D%3A";
+		expect(Url.join(root, "site", "index.html")).toBe(
+			`${root}::1A2B-3C4D:site/index.html`,
+		);
+		expect(Url.join(`${root}::1A2B-3C4D:`, "site")).toBe(
+			`${root}::1A2B-3C4D:site`,
 		);
 	});
 

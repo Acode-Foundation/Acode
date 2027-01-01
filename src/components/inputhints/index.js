@@ -1,10 +1,13 @@
 import "./style.scss";
 import DOMPurify from "dompurify";
+import rankMatches from "utils/fuzzyMatch";
+import highlightMatches from "./highlightMatches";
 
 /**
  * @typedef {Object} HintObj
  * @property {string} value
  * @property {string} text
+ * @property {string} [search] Text to match the query with, instead of `value` and the visible part of `text`
  * @property {boolean} [active]
  */
 
@@ -30,21 +33,32 @@ import DOMPurify from "dompurify";
  * @param {(value: string) => void} onSelect Callback to call when a hint is selected
  * @param {object} [options]
  * @param {boolean} [options.dynamic] Regenerate hints when input changes
+ * @param {HTMLElement} [options.$anchor] Element to attach the list to, instead of floating it next to the input
  * @returns {{getSelected: ()=>HTMLLIElement, container: HTMLUListElement}}
  */
 export default function inputhints($input, hints, onSelect, options = {}) {
 	/**@type {HTMLUListElement} */
 	const $ul = <Ul />;
 	const LIMIT = 100;
+	const FILTER_DELAY = 100;
+	const searchTexts = new Map();
 
-	let preventUpdate = false;
-	let updateUlTimeout;
+	let isOpen = false;
+	let hasHints = false;
+	let query = "";
+	let filterTimeout = 0;
 	let pages = 0;
 	let currentHints = [];
 	let hintProvider = null;
 	let dynamicUpdateTimeout = 0;
 	let dynamicUpdateVersion = 0;
+	let isDynamicUpdatePending = false;
+	let selectAfterUpdate = false;
 
+	$input.setAttribute("role", "combobox");
+	$input.setAttribute("aria-autocomplete", "list");
+	$input.setAttribute("aria-controls", $ul.id);
+	$input.setAttribute("aria-expanded", "false");
 	$input.addEventListener("focus", onfocus);
 
 	if (typeof hints === "function") {
@@ -66,15 +80,13 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	}
 
 	/**
-	 * Retain the focus on the input field
+	 * Retain the focus on the input field.
+	 * Focusing it again from a tap opens the iOS keyboard, which moves the list
+	 * before the click lands.
+	 * @param {MouseEvent} e Event
 	 */
-	function handleMouseDown() {
-		preventUpdate = true;
-	}
-
-	function handleMouseUp() {
-		$input.focus();
-		preventUpdate = false;
+	function handleMouseDown(e) {
+		e.preventDefault();
 	}
 
 	/**
@@ -87,12 +99,11 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		if (action !== "hint") return;
 		const value = $el.getAttribute("value");
 		if (!value) {
-			onblur();
+			$input.blur();
 			return;
 		}
 		$input.value = $el.textContent;
 		if (onSelect) onSelect(value);
-		preventUpdate = false;
 		onblur();
 	}
 
@@ -105,9 +116,17 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 
 		e.preventDefault();
 		e.stopPropagation();
-		const activeHint = $ul.get(".active");
-		if (!activeHint) return;
-		const value = activeHint.getAttribute("value");
+		if (isDynamicUpdatePending) {
+			selectAfterUpdate = true;
+			return;
+		}
+		applyPendingFilter();
+		selectActiveHint();
+	}
+
+	function selectActiveHint() {
+		const value = $ul.get(".active")?.getAttribute("value");
+		if (!value) return;
 		if (onSelect) onSelect(value);
 		else $input.value = value;
 	}
@@ -117,12 +136,11 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	 * @param {KeyboardEvent} e Event
 	 */
 	function handleKeydown(e) {
-		const code = e.key;
-		if (code === "ArrowUp" || code === "ArrowDown") {
-			e.preventDefault();
-			e.stopPropagation();
-		}
-		updateHintFocus(code);
+		if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+		e.preventDefault();
+		e.stopPropagation();
+		applyPendingFilter();
+		updateHintFocus(e.key);
 	}
 
 	/**
@@ -130,66 +148,106 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	 * @param {"ArrowDown" | "ArrowUp"} key Direction to move
 	 */
 	function updateHintFocus(key) {
-		let nextHint;
-		let activeHint = $ul.get(".active");
-		if (!activeHint) activeHint = $ul.firstChild;
+		const activeHint = $ul.get(".active") || $ul.firstElementChild;
+		if (!activeHint) return;
 
-		if (key === "ArrowDown") {
-			nextHint = activeHint.nextElementSibling;
-			if (!nextHint) nextHint = $ul.firstElementChild;
-		} else if (key === "ArrowUp") {
-			nextHint = activeHint.previousElementSibling;
-			if (!nextHint) nextHint = $ul.lastElementChild;
-		}
+		const nextHint =
+			key === "ArrowDown"
+				? activeHint.nextElementSibling || $ul.firstElementChild
+				: activeHint.previousElementSibling || $ul.lastElementChild;
+		setActiveHint(nextHint);
+		nextHint.scrollIntoView({ block: "nearest" });
+	}
 
-		if (nextHint) {
-			activeHint.classList.remove("active");
-			nextHint.classList.add("active");
-			nextHint.scrollIntoView();
-		}
+	/**
+	 * @param {HTMLLIElement} $hint
+	 */
+	function setActiveHint($hint) {
+		const $previous = $ul.get(".active");
+		$previous?.classList.remove("active");
+		$previous?.setAttribute("aria-selected", "false");
+		$hint.classList.add("active");
+		$hint.setAttribute("aria-selected", "true");
+		$input.setAttribute("aria-activedescendant", $hint.id);
 	}
 
 	/**
 	 * @this {HTMLInputElement}
 	 */
 	function oninput() {
-		const { value: toTest } = this;
+		query = this.value;
+
 		if (options.dynamic && hintProvider) {
 			clearTimeout(dynamicUpdateTimeout);
 			const version = ++dynamicUpdateVersion;
+			isDynamicUpdatePending = true;
+			selectAfterUpdate = false;
 			dynamicUpdateTimeout = setTimeout(() => {
 				hintProvider(
 					(list) => {
-						if (version === dynamicUpdateVersion) setHints(list);
+						if (version !== dynamicUpdateVersion) return;
+						isDynamicUpdatePending = false;
+						setHints(list);
+						if (selectAfterUpdate) selectActiveHint();
+						selectAfterUpdate = false;
 					},
 					hintModification(),
-					toTest,
+					query,
 				);
 			}, 120);
 			return;
 		}
 
-		const matched = [];
-		const regexp = new RegExp(escapeRegExp(toTest), "i");
-		hints.forEach((hint) => {
-			const { value, text } = hint;
-			if (regexp.test(value) || regexp.test(text)) {
-				matched.push(hint);
-			}
-		});
-		updateUl(matched);
+		clearTimeout(filterTimeout);
+		filterTimeout = setTimeout(filterHints, FILTER_DELAY);
+	}
+
+	/**
+	 * Shows the hints of the typed text now, so a key never acts on older ones
+	 */
+	function applyPendingFilter() {
+		if (filterTimeout) filterHints();
+	}
+
+	function filterHints() {
+		clearTimeout(filterTimeout);
+		filterTimeout = 0;
+		const matches = rankMatches(query, hints, (hint) => [getSearchText(hint)]);
+		const matched = new Set(matches);
+		const valueMatches = hints.filter(
+			(hint) => !matched.has(hint) && isInValue(query, hint),
+		);
+		const results = [...matches, ...valueMatches];
+		// The best match is the one to pick, not the hint that was active before.
+		updateUlNow(query.trim() ? results.map(withoutActive) : results);
+	}
+
+	/**
+	 * Text of a hint to match the query with, without its markup
+	 * @param {Hint} hint
+	 * @returns {string}
+	 */
+	function getSearchText(hint) {
+		if (typeof hint === "string") return hint;
+		if (hint.search !== undefined) return hint.search;
+		if (!searchTexts.has(hint.text)) {
+			const $template = document.createElement("template");
+			$template.innerHTML = hint.text;
+			searchTexts.set(hint.text, $template.content.textContent);
+		}
+		return searchTexts.get(hint.text);
 	}
 
 	function onfocus() {
-		if (preventUpdate) return;
-
 		$input.addEventListener("keypress", handleKeypress);
 		$input.addEventListener("keydown", handleKeydown);
 		$input.addEventListener("blur", onblur);
 		$input.addEventListener("input", oninput);
 		window.addEventListener("resize", position);
 		ulAddEventListeners();
+		isOpen = true;
 		app.append($ul);
+		$input.setAttribute("aria-expanded", "true");
 		position();
 	}
 
@@ -198,17 +256,21 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	 * @returns
 	 */
 	function onblur() {
-		if (preventUpdate) return;
-
-		clearTimeout(updateUlTimeout);
+		clearTimeout(filterTimeout);
 		clearTimeout(dynamicUpdateTimeout);
+		filterTimeout = 0;
 		dynamicUpdateVersion += 1;
+		isDynamicUpdatePending = false;
+		selectAfterUpdate = false;
 		$input.removeEventListener("keypress", handleKeypress);
 		$input.removeEventListener("keydown", handleKeydown);
 		$input.removeEventListener("blur", onblur);
 		$input.removeEventListener("input", oninput);
 		window.removeEventListener("resize", position);
 		ulRemoveEventListeners();
+		isOpen = false;
+		$input.setAttribute("aria-expanded", "false");
+		$input.removeAttribute("aria-activedescendant");
 		$ul.remove();
 	}
 
@@ -217,28 +279,24 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	 * @param {boolean} append Append the list to the body or not
 	 */
 	function position() {
-		const activeHint = $ul.get(".active");
-		const { firstElementChild } = $ul;
-		if (!activeHint && firstElementChild)
-			firstElementChild.classList.add("active");
-		const client = $input.getBoundingClientRect();
-		const inputTop = client.top - 5;
-		const inputBottom = client.bottom + 5;
-		const inputLeft = client.left;
-		const bottomHeight = window.innerHeight - inputBottom;
-		const mid = window.innerHeight / 2;
+		const activeHint = $ul.get(".active") || $ul.firstElementChild;
+		if (activeHint) setActiveHint(activeHint);
+		const gap = options.$anchor ? 0 : 5;
+		const client = (options.$anchor || $input).getBoundingClientRect();
+		const top = client.bottom + gap;
+		const bottom = window.innerHeight - client.top + gap;
 
-		if (bottomHeight >= mid) {
+		if (window.innerHeight - top >= window.innerHeight / 2) {
 			$ul.classList.remove("bottom");
-			$ul.style.top = `${inputBottom}px`;
+			$ul.style.top = `${top}px`;
 			$ul.style.bottom = "auto";
 		} else {
 			$ul.classList.add("bottom");
 			$ul.style.top = "auto";
-			$ul.style.bottom = `${inputTop}px`;
+			$ul.style.bottom = `${bottom}px`;
 		}
 
-		$ul.style.left = `${inputLeft}px`;
+		$ul.style.left = `${client.left}px`;
 		$ul.style.width = `${client.width}px`;
 	}
 
@@ -247,14 +305,15 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	 * @param {Array<Hint>} list Hint items
 	 */
 	function setHints(list) {
-		pages = 0;
-		if (Array.isArray(list)) {
-			hints = list;
-		} else {
-			hints = [];
-		}
-		updateUl(hints);
+		hints = Array.isArray(list) ? list : [];
+		clearTimeout(filterTimeout);
+		filterTimeout = 0;
+		// Plugins replace the list while typing, with hints made for that text.
+		if (options.dynamic || hasHints) updateUlNow(hints);
+		else filterHints();
+		hasHints = true;
 		$ul.classList.remove("loading");
+		if (!isOpen && $input.matches(":focus")) onfocus();
 	}
 
 	function hintModification() {
@@ -287,9 +346,6 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		window.addEventListener("resize", position);
 		$ul.addEventListener("click", handleClick);
 		$ul.addEventListener("mousedown", handleMouseDown);
-		$ul.addEventListener("mouseup", handleMouseUp);
-		$ul.addEventListener("touchstart", handleMouseDown);
-		$ul.addEventListener("touchend", handleMouseUp);
 		$ul.addEventListener("scroll", updatePage);
 	}
 
@@ -297,9 +353,6 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		window.removeEventListener("resize", position);
 		$ul.removeEventListener("click", handleClick);
 		$ul.removeEventListener("mousedown", handleMouseDown);
-		$ul.removeEventListener("mouseup", handleMouseUp);
-		$ul.removeEventListener("touchstart", handleMouseDown);
-		$ul.removeEventListener("touchend", handleMouseUp);
 		$ul.removeEventListener("scroll", updatePage);
 	}
 
@@ -307,29 +360,11 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		const offset = (pages + 1) * LIMIT;
 		const hasMore = offset < currentHints.length;
 
-		// if the scroll is at the bottom
-		if ($ul.scrollTop + $ul.clientHeight >= $ul.scrollHeight && hasMore) {
-			pages++;
-			updateUlNow(currentHints, pages);
+		// Rounded sizes can leave the end of the scroll up to 2px short.
+		const isAtBottom = $ul.scrollTop + $ul.clientHeight >= $ul.scrollHeight - 2;
+		if (isAtBottom && hasMore) {
+			updateUlNow(currentHints, pages + 1);
 		}
-	}
-
-	/**
-	 * First time updates the hint instantly, then debounce
-	 * @param {Array<HintObj>} hints
-	 */
-	function updateUl(hints) {
-		updateUlNow(hints);
-		updateUl = updateUlDebounce;
-	}
-
-	/**
-	 * Update the hint list after a delay
-	 * @param {Array<HintObj>} hints
-	 */
-	function updateUlDebounce(hints) {
-		clearTimeout(updateUlTimeout);
-		updateUlTimeout = setTimeout(updateUlNow, 300, hints);
 	}
 
 	/**
@@ -338,32 +373,45 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 	 * @param {number} page
 	 */
 	function updateUlNow(hints, page = 0) {
-		// render only first 500 hints
 		currentHints = hints;
+		pages = page;
 		const offset = page * LIMIT;
 		const end = offset + LIMIT;
 		const list = hints.slice(offset, end);
 		let scrollTop = $ul.scrollTop;
-		//if (!list.length) return;
 
 		$ul.remove();
 
 		if (!hints.length) {
-			$ul.content = [<Hint hint={{ value: "", text: "No matches found" }} />];
+			$ul.content = [<Hint hint={{ value: "", text: strings["no result"] }} />];
 		} else if (!list.length) {
 			// No more hints to load
 			return;
 		} else {
 			if (!page) {
 				scrollTop = 0;
-				$ul.content = list.map((hint) => <Hint hint={hint} />);
+				$ul.content = list.map((hint, index) => createHint(hint, index));
 			} else {
-				$ul.append(...list.map((hint) => <Hint hint={hint} />));
+				$ul.append(
+					...list.map((hint, index) => createHint(hint, offset + index)),
+				);
 			}
 		}
+		if (!isOpen) return;
 		app.append($ul);
 		$ul.scrollTop = scrollTop;
 		position(); // Update the position of the new list
+	}
+
+	/**
+	 * @param {Hint} hint
+	 * @param {number} index Position in the list
+	 * @returns {HTMLLIElement}
+	 */
+	function createHint(hint, index) {
+		const $hint = <Hint hint={hint} index={index} />;
+		if (query) highlightMatches($hint, query);
+		return $hint;
 	}
 
 	return {
@@ -380,9 +428,10 @@ export default function inputhints($input, hints, onSelect, options = {}) {
  * Create a hint item
  * @param {object} param0 Hint item
  * @param {HintObj} param0.hint Hint item
+ * @param {number} [param0.index] Position in the list
  * @returns {HTMLLIElement}
  */
-function Hint({ hint }) {
+function Hint({ hint, index = 0 }) {
 	let value = "";
 	let text = "";
 	let active = false;
@@ -398,7 +447,10 @@ function Hint({ hint }) {
 
 	return (
 		<li
+			id={`hint-${index}`}
 			className={active ? "active" : ""}
+			attr-role="option"
+			attr-aria-selected={String(active)}
 			attr-action="hint"
 			attr-value={value}
 			innerHTML={DOMPurify.sanitize(text)}
@@ -414,7 +466,7 @@ function Hint({ hint }) {
  */
 function Ul({ hints = [] }) {
 	return (
-		<ul id="hints" className="scroll">
+		<ul id="hints" className="scroll" attr-role="listbox">
 			{hints.map((hint) => (
 				<Hint hint={hint} />
 			))}
@@ -422,6 +474,20 @@ function Ul({ hints = [] }) {
 	);
 }
 
-function escapeRegExp(value) {
-	return String(value ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * @param {Hint} hint
+ * @returns {Hint}
+ */
+function withoutActive(hint) {
+	return hint.active ? { ...hint, active: false } : hint;
+}
+
+/**
+ * @param {string} query
+ * @param {Hint} hint
+ * @returns {boolean}
+ */
+function isInValue(query, { value, search }) {
+	if (!value || search !== undefined) return false;
+	return String(value).toLowerCase().includes(query.toLowerCase());
 }

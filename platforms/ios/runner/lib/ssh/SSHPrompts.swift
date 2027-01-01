@@ -20,17 +20,6 @@ enum SSHPrompts {
             throw error
         }
     }
-
-    static func changed(_ failure: SSHFailure, presenter: @escaping () -> UIViewController?) {
-        guard failure.payload["code"] as? String == "HOST_KEY_CHANGED" else { return }
-        DispatchQueue.main.async {
-            guard let presenter = presenter(), presenter.presentedViewController == nil else { return }
-            let message = "The identity of \(failure.payload["host"] ?? "") has changed. The connection was blocked.\n\nExpected: \(failure.payload["expectedFingerprint"] ?? "")\nReceived: \(failure.payload["fingerprint"] ?? "")"
-            let alert = UIAlertController(title: "SSH host key changed", message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Close", style: .default))
-            presenter.present(alert, animated: true)
-        }
-    }
 }
 
 private final class SSHDecision {

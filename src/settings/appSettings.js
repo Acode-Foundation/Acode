@@ -1,19 +1,16 @@
 import fsOperation from "fileSystem";
-import { resetKeyBindings } from "cm/commandRegistry";
 import settingsPage from "components/settingsPage";
 import loader from "dialogs/loader";
-import select from "dialogs/select";
-import actionStack from "lib/actionStack";
 import config from "lib/config";
 import fileIcons from "lib/fileIcons";
 import fonts from "lib/fonts";
 import lang from "lib/lang";
-import openFile from "lib/openFile";
 import platform from "lib/platform";
 import settingEffects from "lib/settingEffects";
 import appSettings from "lib/settings";
 import FontManager from "pages/fontManager";
 import QuickToolsSettings from "pages/quickTools";
+import closePages from "utils/closePages";
 import encodings, { getEncoding } from "utils/encodings";
 import helpers from "utils/helpers";
 import { isPlayStoreInstall } from "utils/installSource";
@@ -364,6 +361,17 @@ export default function otherSettings() {
 					},
 				]
 			: []),
+		...(__FDROID__
+			? [
+					{
+						key: "countDiscoverViews",
+						text: strings["count discover views"],
+						checkbox: values.countDiscoverViews,
+						info: strings["settings-info-app-count-discover-views"],
+						category: categories.advanced,
+					},
+				]
+			: []),
 		{
 			key: "console",
 			text: strings.console,
@@ -434,21 +442,9 @@ export default function otherSettings() {
 
 	async function callback(key, value) {
 		switch (key) {
-			case "keybindings": {
-				value = await select(strings["key bindings"], [
-					["edit", strings.edit],
-					["reset", strings.reset],
-				]);
-				if (!value) return;
-
-				if (value === "edit") {
-					actionStack.pop(2);
-					openFile(KEYBINDING_FILE);
-				} else {
-					resetKeyBindings();
-				}
+			case "keybindings":
+				if (await closePages()) acode.exec("key-bindings");
 				return;
-			}
 
 			case "quickToolsSettings":
 				QuickToolsSettings();

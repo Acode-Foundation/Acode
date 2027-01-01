@@ -24,8 +24,12 @@ bool sockrestart_should_restart_listen_wait(void);
 void sockrestart_on_suspend(void);
 void sockrestart_on_resume(void);
 
+// Whether a program started from a terminal accepts network connections.
+bool sockrestart_terminal_listening(void);
+
 struct fd_sockrestart {
     struct list listen;
+    bool from_terminal;
 };
 
 struct task_sockrestart {

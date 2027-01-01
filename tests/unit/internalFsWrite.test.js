@@ -71,6 +71,24 @@ describe("local file writes", () => {
 		expect(fixture.written).toEqual([]);
 	});
 
+	it("appends after the existing content and returns the new size", async () => {
+		const fixture = setup(true);
+		const seek = vi.fn();
+		fixture.file.createWriter.mockImplementation((success) => {
+			const writer = {
+				length: 10,
+				seek,
+				write(data) {
+					writer.length += data.length;
+					writer.onwrite();
+				},
+			};
+			success(writer);
+		});
+		await expect(fixture.fs.appendFile(fixture.url, "more")).resolves.toBe(14);
+		expect(seek).toHaveBeenCalledWith(10);
+	});
+
 	it("does not report success when a failed write also emits writeend", async () => {
 		const fixture = setup(true);
 		fixture.file.createWriter.mockImplementation((success) => {
@@ -113,7 +131,7 @@ function setup(folderAllowed) {
 		"src/fileSystem/internalFs.js",
 		{
 			fileSystem: {},
-			"lib/ajax": {},
+			"./readInternalUrl": {},
 			"utils/encodings": {},
 			"utils/helpers": {},
 			"utils/Url": { dirname: (path) => path.slice(0, path.lastIndexOf("/")) },

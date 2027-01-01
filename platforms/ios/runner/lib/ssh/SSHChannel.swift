@@ -14,7 +14,7 @@ final class SSHChannel {
         try connection.check { libssh2_channel_handle_extended_data2(handle, LIBSSH2_CHANNEL_EXTENDED_DATA_MERGE) }
     }
 
-    deinit { connection.cleanup { libssh2_channel_free(handle) } }
+    deinit { connection.release(handle) }
 
     func execute(_ command: String) throws -> [String: Any] {
         try connection.check { libssh2_channel_process_startup(handle, "exec", 4, command, UInt32(command.utf8.count)) }
@@ -31,6 +31,23 @@ final class SSHChannel {
         result += decoder.finish()
         try connection.check { libssh2_channel_close(handle) }
         return ["code": Int(libssh2_channel_get_exit_status(handle)), "result": result]
+    }
+
+    /// Runs a command that needs no input. Returns nothing when it takes too long.
+    func output(of command: String, timeout: TimeInterval) throws -> String {
+        connection.begin()
+        try connection.check { libssh2_channel_process_startup(handle, "exec", 4, command, UInt32(command.utf8.count)) }
+        try connection.check { libssh2_channel_send_eof(handle) }
+        let end = Date().addingTimeInterval(timeout)
+        var result = ""
+        while !ended {
+            guard Date() < end else { return "" }
+            result += try read()
+            if readCount == 0 && !ended { try connection.wait() }
+        }
+        // Servers can limit the open channels, and count this one until they close it.
+        while Date() < end, libssh2_channel_close(handle) == LIBSSH2_ERROR_EAGAIN { try connection.wait() }
+        return result
     }
 
     func shell(columns: Int, rows: Int) throws {

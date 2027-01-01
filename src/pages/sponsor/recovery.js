@@ -1,4 +1,5 @@
 import dialog from "dialogs/dialog";
+import queryPurchases from "lib/queryPurchases";
 import helpers from "utils/helpers";
 import pending from "./pending";
 import sponsorPurchases from "./purchases";
@@ -15,7 +16,7 @@ export default function startSponsorRecovery(retryCancelled = false) {
 	if (typeof iap === "undefined") return Promise.resolve(null);
 	if (!started) {
 		started = true;
-		document.addEventListener("resume", retry);
+		document.addEventListener("appforeground", retry);
 		window.addEventListener("online", retry);
 	}
 	return recoverSponsorPurchases(retryCancelled);
@@ -67,30 +68,6 @@ async function check(products) {
 	} while (retryRequested);
 	// Do not start another charge when the store could not check ownership.
 	return queried ? products : null;
-}
-
-function queryPurchases() {
-	return new Promise((resolve, reject) => {
-		const timer = setTimeout(
-			() => reject(new Error("Purchase query timed out")),
-			5000,
-		);
-		const fail = (error) => {
-			clearTimeout(timer);
-			reject(error);
-		};
-		const query = () =>
-			iap.getPurchases((purchases) => {
-				clearTimeout(timer);
-				resolve(purchases || []);
-			}, fail);
-		try {
-			// Restrictions on new payments must not block existing StoreKit receipts.
-			iap.startConnection(query, query);
-		} catch (error) {
-			fail(error);
-		}
-	});
 }
 
 function retry() {

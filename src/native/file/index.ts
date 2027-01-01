@@ -32,6 +32,7 @@ export const file = Object.assign(
 			"externalDataDirectory",
 			"externalCacheDirectory",
 			"externalRootDirectory",
+			"internalStorageDirectory",
 			"tempDirectory",
 			"syncedDataDirectory",
 			"documentsDirectory",

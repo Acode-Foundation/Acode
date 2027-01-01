@@ -27,6 +27,9 @@ import {
 	DEFAULT_TERMINAL_SETTINGS,
 	getTerminalSettings,
 } from "./terminalDefaults";
+import findTerminalShortcut, {
+	parseTerminalShortcuts,
+} from "./terminalShortcuts";
 import TerminalThemeManager from "./terminalThemeManager";
 import TerminalTouchScrolling from "./terminalTouchScrolling";
 import TerminalTouchSelection from "./terminalTouchSelection";
@@ -157,7 +160,7 @@ export default class TerminalComponent {
 		// Retry a dropped session on the next keypress or when the app returns
 		this.terminal.onData(() => this.resumeConnection());
 		this.boundResumeConnection = () => this.resumeConnection();
-		document.addEventListener("resume", this.boundResumeConnection);
+		document.addEventListener("appforeground", this.boundResumeConnection);
 	}
 
 	/**
@@ -390,58 +393,9 @@ export default class TerminalComponent {
 			return this.parsedAppKeybindings;
 		}
 
-		const parsedBindings = [];
-
-		Object.entries(getEffectiveKeyBindings()).forEach(([name, binding]) => {
-			if (!binding.key) return;
-
-			// Skip editor-only keybindings in terminal
-			if (binding.editorOnly) return;
-
-			// Handle multiple key combinations separated by |
-			const keys = binding.key.split("|");
-
-			keys.forEach((keyCombo) => {
-				// CodeMirror supports multi-stroke chords, while xterm's keyboard
-				// callback receives one event at a time. Do not misread a chord as
-				// a single malformed terminal shortcut.
-				if (/\s/.test(keyCombo.trim())) return;
-
-				const parts = keyCombo.endsWith("-")
-					? [...keyCombo.slice(0, -1).split("-").filter(Boolean), "-"]
-					: keyCombo.split("-");
-				const parsed = {
-					name,
-					ctrl: false,
-					shift: false,
-					alt: false,
-					meta: false,
-					key: "",
-				};
-
-				parts.forEach((part) => {
-					const lowerPart = part.toLowerCase();
-					if (lowerPart === "ctrl") {
-						parsed.ctrl = true;
-					} else if (lowerPart === "shift") {
-						parsed.shift = true;
-					} else if (lowerPart === "alt") {
-						parsed.alt = true;
-					} else if (lowerPart === "meta" || lowerPart === "cmd") {
-						parsed.meta = true;
-					} else {
-						// This is the actual key
-						parsed.key = part.toLowerCase();
-					}
-				});
-
-				if (parsed.key) {
-					parsedBindings.push(parsed);
-				}
-			});
-		});
-
-		this.parsedAppKeybindings = parsedBindings;
+		this.parsedAppKeybindings = parseTerminalShortcuts(
+			getEffectiveKeyBindings(),
+		);
 		this.parsedAppKeybindingsVersion = version;
 
 		return this.parsedAppKeybindings;
@@ -472,13 +426,12 @@ export default class TerminalComponent {
 				return false;
 			}
 
-			// Keep terminal font zoom local. Shift variants are handled by app keybindings below.
+			// Keep terminal font zoom local. Many keyboards type "+" with Shift.
 			if (
 				event.ctrlKey &&
-				!event.shiftKey &&
 				!event.altKey &&
 				!event.metaKey &&
-				(event.key === "+" || event.key === "=")
+				(event.key === "+" || (event.key === "=" && !event.shiftKey))
 			) {
 				event.preventDefault();
 				if (isKeyDown) this.increaseFontSize();
@@ -502,16 +455,7 @@ export default class TerminalComponent {
 					return true;
 				}
 
-				const appKeybindings = this.parseAppKeybindings();
-				const eventKey = event.key === "_" ? "-" : event.key.toLowerCase();
-				const binding = appKeybindings.find(
-					(binding) =>
-						binding.ctrl === event.ctrlKey &&
-						binding.shift === event.shiftKey &&
-						binding.alt === event.altKey &&
-						binding.meta === event.metaKey &&
-						binding.key === eventKey,
-				);
+				const binding = findTerminalShortcut(this.parseAppKeybindings(), event);
 
 				if (binding) {
 					if (isKeyDown) {
@@ -988,6 +932,7 @@ export default class TerminalComponent {
 			this.reconnectAttempts = 0;
 			this.disconnected = true;
 			this.terminal.write(DISCONNECTED_NOTICE);
+			this.onConnectionLost?.();
 			return;
 		}
 		const delay = RECONNECT_DELAYS[this.reconnectAttempts++];
@@ -1560,7 +1505,7 @@ export default class TerminalComponent {
 		this.terminate();
 
 		if (this.boundResumeConnection) {
-			document.removeEventListener("resume", this.boundResumeConnection);
+			document.removeEventListener("appforeground", this.boundResumeConnection);
 			this.boundResumeConnection = null;
 		}
 
@@ -1601,6 +1546,7 @@ export default class TerminalComponent {
 	// Event handlers (can be overridden)
 	onConnect() {}
 	onDisconnect(_info) {}
+	onConnectionLost() {}
 	onError(error) {}
 	onTitleChange(title) {}
 	onBell() {}

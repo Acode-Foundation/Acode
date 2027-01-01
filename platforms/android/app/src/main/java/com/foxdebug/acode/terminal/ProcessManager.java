@@ -103,9 +103,13 @@ public class ProcessManager {
      * Executes a command and returns the result
      */
     public ExecResult executeCommand(String cmd, boolean useAlpine) throws Exception {
-        ProcessBuilder builder = createProcessBuilder(cmd, useAlpine);
-        Process process = builder.start();
-        
+        return readResult(createProcessBuilder(cmd, useAlpine).start());
+    }
+
+    /**
+     * Waits for a started command and returns its result
+     */
+    public static ExecResult readResult(Process process) throws IOException, InterruptedException {
         String stdout = readStream(process.getInputStream());
         String stderr = readStream(process.getErrorStream());
         int exitCode = process.waitFor();

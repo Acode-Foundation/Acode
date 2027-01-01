@@ -18,6 +18,7 @@ import android.util.Log;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -39,6 +40,7 @@ public class Executor extends Service {
     private Activity activity;
     private final Messenger handlerMessenger = new Messenger(new IncomingHandler());
     private CountDownLatch serviceConnectedLatch;
+    private Consumer<String> stopListener;
     private final java.util.Map<String, Callback> callbackContextMap = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final int REQUEST_POST_NOTIFICATIONS = 1001;
@@ -250,19 +252,25 @@ public class Executor extends Service {
             return true;
         }
 
-        if (action.equals("moveToBackground")) {
-            Intent intent = new Intent(context, TerminalService.class);
-            intent.setAction(TerminalService.MOVE_TO_BACKGROUND);
-            context.startService(intent);
-            callbackContext.success("Service moved to background mode");
+        if (action.equals("moveToBackground") || action.equals("moveToForeground")) {
+            TerminalService.keepRunning = action.equals("moveToForeground");
+            refreshService();
+            callbackContext.success("Service updated");
             return true;
         }
 
-        if (action.equals("moveToForeground")) {
-            Intent intent = new Intent(context, TerminalService.class);
-            intent.setAction(TerminalService.MOVE_TO_FOREGROUND);
-            context.startService(intent);
-            callbackContext.success("Service moved to foreground mode");
+        if (action.equals("setBackground")) {
+            setBackground(args.getBoolean(0), args.getString(1), args.getString(2), callbackContext);
+            return true;
+        }
+
+        if (action.equals("watchBackground")) {
+            stopListener = reason -> {
+                Payload result = new Payload(Payload.Status.OK, reason);
+                result.setKeepCallback(true);
+                callbackContext.sendPayload(result);
+            };
+            TerminalService.onStop = stopListener;
             return true;
         }
 
@@ -370,6 +378,12 @@ public class Executor extends Service {
     }
 
     private void stopServiceNow() {
+        // Something else, such as a preview, still needs the service itself.
+        if (TerminalService.held && serviceMessenger != null) {
+            notifyService(TerminalService.MSG_STOP_PROCESSES);
+            return;
+        }
+
         if (isServiceBound) {
             try {
                 context.unbindService(serviceConnection);
@@ -497,6 +511,65 @@ public class Executor extends Service {
         }
     }
 
+    @Override
+    public void onReset() {
+        releaseBackground();
+    }
+
+    @Override
+    public void onPause(boolean multitasking) {
+        if (!TerminalService.inForeground && stopListener != null) stopListener.accept("suspend");
+    }
+
+    @Override
+    public void onResume(boolean multitasking) {
+        // Android refuses to enter the foreground from the background, so try again now.
+        refreshService();
+    }
+
+    private void releaseBackground() {
+        // A new activity can take over before the old one is destroyed.
+        if (TerminalService.onStop != stopListener) return;
+        TerminalService.onStop = null;
+        stopListener = null;
+        TerminalService.held = false;
+        refreshService();
+    }
+
+    private void setBackground(boolean hold, String title, String summary, Callback callbackContext) {
+        TerminalService.held = hold;
+        TerminalService.sessionTitle = title;
+        TerminalService.sessionSummary = summary;
+        try {
+            if (hold && !ensureServiceBound(callbackContext)) {
+                TerminalService.held = false;
+                return;
+            }
+        } catch (IllegalStateException error) {
+            // Android refuses to start a service once the app is in the background.
+            TerminalService.held = false;
+            isServiceBinding = false;
+            callbackContext.error("Background running can only be turned on while Acode is open.");
+            return;
+        }
+        refreshService();
+        callbackContext.success();
+    }
+
+    private void refreshService() {
+        notifyService(TerminalService.MSG_REFRESH);
+    }
+
+    private void notifyService(int what) {
+        Messenger messenger = serviceMessenger;
+        if (messenger == null) return;
+        try {
+            messenger.send(Message.obtain(null, what));
+        } catch (RemoteException e) {
+            Log.w("Executor", "Failed to notify the terminal service", e);
+        }
+    }
+
     private Callback getCallbackContext(String id) {
         return callbackContextMap.get(id);
     }
@@ -507,6 +580,7 @@ public class Executor extends Service {
 
     @Override
     public void onDestroy() {
+        releaseBackground();
         super.onDestroy();
     }
 }

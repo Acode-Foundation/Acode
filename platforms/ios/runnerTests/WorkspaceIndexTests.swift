@@ -46,6 +46,26 @@ final class WorkspaceIndexTests: XCTestCase {
         XCTAssertTrue(try entries(index, roots: [project.absoluteString]).isEmpty)
     }
 
+    func testFuzzyQueryMatchesWordsAndSkippedLettersWithLikelyFilesFirst() throws {
+        let root = try fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let project = root.appendingPathComponent("project", isDirectory: true)
+        try FileManager.default.createDirectory(at: project.appendingPathComponent("main"), withIntermediateDirectories: true)
+        for name in ["main/index.js", "domain.js", "main.js", "mxaxixn.js", "100%_.txt"] {
+            try Data().write(to: project.appendingPathComponent(name))
+        }
+        let index = WorkspaceIndex(database: .success(try WorkspaceDatabase(url: root.appendingPathComponent("index.sqlite"))))
+        try index.scan(["rootUrl": project.absoluteString, "title": "Project"], job: WorkspaceJob())
+        func names(_ text: String, fuzzy: Bool = true) throws -> [String] {
+            let result = try index.query(["text": text, "fuzzy": fuzzy, "roots": [project.absoluteString]])
+            return (result["entries"] as! [[String: Any]]).map { $0["name"] as! String }
+        }
+        XCTAssertEqual(try names("main"), ["main.js", "domain.js", "index.js", "mxaxixn.js"])
+        XCTAssertEqual(try names("index main"), ["index.js"])
+        XCTAssertEqual(try names("%_"), ["100%_.txt"])
+        XCTAssertEqual(try names("index main", fuzzy: false), [])
+    }
+
     func testSearchEncodingBinaryFiltersOverlaysCacheAndLiteralReplace() throws {
         let root = try fixture()
         defer { try? FileManager.default.removeItem(at: root) }

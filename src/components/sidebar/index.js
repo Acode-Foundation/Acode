@@ -104,7 +104,8 @@ function create($container, $toggler) {
 	let wasOpenInTab = false;
 
 	$toggler?.addEventListener("click", toggle);
-	$container.addEventListener("touchstart", ontouchstart, eventOptions);
+	// Blocking here would hold up scrolling of every page while JS is busy.
+	$container.addEventListener("touchstart", ontouchstart, { passive: true });
 	window.addEventListener("resize", onWindowResize);
 
 	if (mode === "tab" && localStorage.sidebarShown === "1") {
@@ -407,6 +408,8 @@ function create($container, $toggler) {
 			$el.classList.add("show");
 			document.ontouchstart = ontouchstart;
 
+			// It may be open already, for example when a plugin search shows it.
+			actionStack.remove("sidebar");
 			actionStack.push({
 				id: "sidebar",
 				action: hideMaster,
@@ -632,7 +635,7 @@ function create($container, $toggler) {
 			onshow();
 			$el.activated = true;
 			$el.style.transform = `translate3d(0, 0, 0)`;
-			document.addEventListener("touchstart", ontouchstart, eventOptions);
+			document.ontouchstart = ontouchstart;
 			actionStack.remove("sidebar");
 			actionStack.push({
 				id: "sidebar",

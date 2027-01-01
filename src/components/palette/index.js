@@ -69,16 +69,25 @@ export default function palette(
 			onkeydown={onkeydown}
 			type="search"
 			placeholder={placeholder}
+			attr-aria-label={placeholder}
 			enterKeyHint="go"
 		/>
 	);
 	/**@type {HTMLElement} */
 	const $mask = <div className="mask" onclick={remove} />;
 	/**@type {HTMLDivElement} */
-	const $palette = <div id="palette">{$input}</div>;
+	const $palette = (
+		<div id="palette">
+			{$input}
+			<span className="icon search" />
+		</div>
+	);
 
 	// Create a palette with input and hints
-	inputhints($input, generateHints, onSelect, options);
+	inputhints($input, generateHints, onSelect, {
+		...options,
+		$anchor: $palette,
+	});
 
 	// Only set the darkened theme when this is not a chained palette
 	if (!isChained) {
@@ -105,9 +114,6 @@ export default function palette(
 
 	// Focus input to show options
 	$input.focus();
-
-	// Trigger input event to show hints immediately
-	$input.dispatchEvent(new Event("input"));
 
 	// Add to action stack to remove on back button
 	actionStack.push({

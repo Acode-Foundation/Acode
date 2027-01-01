@@ -636,7 +636,7 @@ export class Tree {
 	 * @param {string} [name]
 	 */
 	update(url, name) {
-		if (!name) name = Url.basename(url);
+		if (!name) name = Url.entryName(url);
 		this.#url = url;
 		this.#name = name;
 		this.#path = Url.join(this.#parent.path, name);

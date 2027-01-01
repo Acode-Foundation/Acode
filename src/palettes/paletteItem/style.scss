@@ -1,0 +1,50 @@
+.palette-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+
+  .icon,
+  .file {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    margin-inline-end: 10px;
+    background-position: center;
+    font-size: 1.2rem;
+  }
+
+  .content {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .title {
+    overflow-wrap: anywhere;
+  }
+
+  .detail {
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.85rem;
+    opacity: 0.7;
+  }
+
+  // Right-to-left puts the ellipsis at the start, so the end of a path shows.
+  .path {
+    direction: rtl;
+    text-align: left;
+  }
+
+  kbd {
+    flex-shrink: 0;
+    margin-inline-start: 10px;
+    padding: 2px 6px;
+    border: solid 1px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 0.85rem;
+    opacity: 0.7;
+  }
+}

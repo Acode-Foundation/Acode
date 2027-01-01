@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 	loader: { create: vi.fn(), show: vi.fn(), destroy: vi.fn() },
 	external: false,
 }));
+vi.mock("lib/purchaseWatch", () => ({ watchPurchase: vi.fn() }));
 vi.mock("dialogs/alert", () => ({ default: mocks.alert }));
 vi.mock("dialogs/confirm", () => ({ default: mocks.confirm }));
 vi.mock("dialogs/loader", () => ({ default: mocks.loader }));
@@ -17,17 +18,32 @@ vi.mock("utils/helpers", () => ({
 	default: {
 		error: vi.fn(),
 		shouldAllowExternalPurchase: () => mocks.external,
+		promisify: (fn, ...args) =>
+			new Promise((resolve, reject) => fn(...args, resolve, reject)),
 	},
 }));
 vi.mock("lib/auth", () => ({ default: mocks.auth }));
 vi.mock("lib/config", () => ({ default: mocks.config }));
+vi.mock("lib/linkPurchases", () => ({ default: vi.fn() }));
 vi.mock("lib/customTab", () => ({ default: mocks.customTab }));
+vi.mock("lib/proEvents", () => ({
+	default: {
+		recordTap: vi.fn(),
+		expectPurchase: vi.fn(),
+		recordProEnabled: vi.fn(),
+	},
+}));
 vi.mock("lib/startAd", () => ({
 	BANNER_SUPPRESSION_REASON: { PRO: "pro" },
 	setBannerSuppressed: mocks.suppress,
 }));
 
-import removeAds, { requestProPurchase, restorePurchases } from "lib/removeAds";
+import removeAds, {
+	enablePro,
+	onProEnabled,
+	requestProPurchase,
+	restorePurchases,
+} from "lib/removeAds";
 
 let purchaseUpdated;
 let purchaseError;
@@ -46,9 +62,9 @@ beforeEach(() => {
 		"loading...": "Loading...",
 		"no-product-info": "No product",
 		"purchase pending": "Pending",
+		"purchase pending info": "Please wait",
 		failed: "Failed",
 		success: "Success",
-		canceled: "Cancelled",
 		"thank you :)": "Thanks",
 		"confirm-login": "Login?",
 	});
@@ -63,6 +79,7 @@ beforeEach(() => {
 			purchaseUpdated = ok;
 			purchaseError = fail;
 		}),
+		getPurchases: vi.fn((ok) => ok([])),
 		purchase: vi.fn(),
 		acknowledgePurchase: vi.fn((token, ok) => ok()),
 	});
@@ -125,6 +142,20 @@ describe("shared Pro purchase flow", () => {
 		purchaseError(iap.USER_CANCELED);
 		await expect(retry).resolves.toBe(false);
 		expect(mocks.loader.destroy).toHaveBeenCalledTimes(2);
+	});
+	it("grants Pro to owners of the original product instead of selling it again", async () => {
+		iap.getPurchases.mockImplementation((ok) =>
+			ok([
+				{
+					productIds: ["acode_pro"],
+					purchaseState: 1,
+					isAcknowledged: true,
+				},
+			]),
+		);
+		await removeAds();
+		expect(mocks.config.HAS_PRO).toBe(true);
+		expect(iap.purchase).not.toHaveBeenCalled();
 	});
 	it("ignores updates for other products before granting the requested Pro purchase", async () => {
 		const pending = removeAds();
@@ -238,7 +269,9 @@ describe("shared Pro purchase flow", () => {
 		expect(mocks.loader.destroy).toHaveBeenCalledOnce();
 		expect(mocks.config.HAS_PRO).toBe(false);
 		expect(mocks.suppress).not.toHaveBeenCalled();
-		expect(mocks.alert).not.toHaveBeenCalled();
+		expect(mocks.alert.mock.calls).toEqual(
+			kind === "pending" ? [["Pending", "Please wait"]] : [],
+		);
 	});
 	it("shares an active billing request and grants Pro once after acknowledgement", async () => {
 		const first = removeAds();
@@ -253,6 +286,7 @@ describe("shared Pro purchase flow", () => {
 				purchaseToken: "test",
 			},
 		];
+		await vi.waitFor(() => expect(iap.purchase).toHaveBeenCalled());
 		purchaseUpdated(value);
 		await first;
 		purchaseUpdated(value);
@@ -261,6 +295,38 @@ describe("shared Pro purchase flow", () => {
 		expect(mocks.config.HAS_PRO).toBe(true);
 		expect(mocks.alert).toHaveBeenCalledExactlyOnceWith("Success", "Thanks");
 		expect(mocks.suppress).toHaveBeenCalledWith("pro", true);
+	});
+	it("doesn't open the store again while a payment is pending", async () => {
+		iap.getPurchases.mockImplementation((ok) =>
+			ok([{ productIds: ["acode_pro_new"], purchaseState: 2 }]),
+		);
+		await expect(removeAds()).rejects.toBe("Pending");
+		expect(iap.purchase).not.toHaveBeenCalled();
+		expect(mocks.config.HAS_PRO).toBe(false);
+	});
+	it("doesn't unlock Pro if the store calls a pending payment owned", async () => {
+		const result = removeAds();
+		const assertion = expect(result).rejects.toBe("Pending");
+		await vi.waitFor(() => expect(iap.purchase).toHaveBeenCalledOnce());
+		iap.getPurchases.mockImplementation((ok) =>
+			ok([{ productIds: ["acode_pro_new"], purchaseState: 2 }]),
+		);
+		purchaseError(iap.ITEM_ALREADY_OWNED);
+		await assertion;
+		expect(mocks.config.HAS_PRO).toBe(false);
+	});
+	it("doesn't open the store if the page closed during the lookup", async () => {
+		let answer;
+		iap.getPurchases.mockImplementation((ok) => {
+			answer = ok;
+		});
+		const controller = new AbortController();
+		const result = removeAds({ signal: controller.signal });
+		const assertion = expect(result).rejects.toBe(iap.USER_CANCELED);
+		controller.abort();
+		answer([]);
+		await assertion;
+		expect(iap.purchase).not.toHaveBeenCalled();
 	});
 	it("treats cancelled billing as a cancelled request", async () => {
 		const result = requestProPurchase();
@@ -277,7 +343,10 @@ describe("shared Pro purchase flow", () => {
 			{ productIds: ["acode_pro_new"], purchaseState: 1, isAcknowledged: true },
 		]);
 		expect(mocks.config.HAS_PRO).toBe(true);
-		expect(mocks.alert).toHaveBeenCalledExactlyOnceWith("Success", "Thanks");
+		expect(mocks.alert.mock.calls).toEqual([
+			["Pending", "Please wait"],
+			["Success", "Thanks"],
+		]);
 	});
 	it("cancels pending product lookup and ignores its late result", async () => {
 		let productsLoaded;
@@ -324,5 +393,25 @@ describe("shared Pro purchase flow", () => {
 			requestProPurchase({ signal: controller.signal }),
 		).resolves.toBe(false);
 		expect(mocks.customTab).not.toHaveBeenCalled();
+	});
+});
+
+describe("Pro activation listeners", () => {
+	it("notifies until unsubscribed, including for purchases confirmed late", async () => {
+		const listener = vi.fn();
+		const unsubscribe = onProEnabled(listener);
+		const result = requestProPurchase();
+		purchaseUpdated([
+			{
+				productIds: ["acode_pro_new"],
+				purchaseState: 1,
+				isAcknowledged: true,
+			},
+		]);
+		await result;
+		expect(listener).toHaveBeenCalledOnce();
+		unsubscribe();
+		enablePro();
+		expect(listener).toHaveBeenCalledOnce();
 	});
 });

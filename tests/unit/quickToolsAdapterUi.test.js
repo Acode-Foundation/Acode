@@ -144,6 +144,7 @@ function hostCommands(manager, exec) {
 			"dialogs/prompt",
 			"handlers/quickTools",
 			"lib/settings",
+			"utils/areEqual",
 			"utils/Url",
 		].map((id) => [id, {}]),
 	);

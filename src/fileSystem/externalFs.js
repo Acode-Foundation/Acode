@@ -2,19 +2,19 @@ import loader from "dialogs/loader";
 import { decode, encode, getEncodingName } from "utils/encodings";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
+import readInternalUrl from "./readInternalUrl";
 
 const externalFs = {
 	async readFile(url) {
 		url = await this.formatUri(url);
+		const internalUrl = globalThis.Bridge?.file?.toInternalURL?.(url);
+		if (internalUrl) {
+			const data = await readInternalUrl(internalUrl);
+			if (data) return { data };
+		}
+
 		return new Promise((resolve, reject) => {
 			sdcard.read(url, (data) => resolve({ data }), reject);
-		});
-	},
-
-	async readAsText(url, encoding) {
-		url = await this.formatUri(url);
-		return new Promise((resolve, reject) => {
-			sdcard.readAsText(url, encoding, resolve, reject);
 		});
 	},
 
@@ -137,7 +137,6 @@ const externalFs = {
 			}
 		}
 
-		uri = await this.formatUri(uri);
 		return new Promise((resolve, reject) => {
 			sdcard.stats(
 				uri,
@@ -155,6 +154,21 @@ const externalFs = {
 					resolve(stats);
 				},
 				reject,
+			);
+		});
+	},
+
+	/**
+	 * Check if a file or directory exists
+	 * @param {string} uri
+	 * @returns {Promise<boolean>} false also when the provider cannot be asked
+	 */
+	exists(uri) {
+		return new Promise((resolve) => {
+			sdcard.exists(
+				uri,
+				(exists) => resolve(exists === "TRUE"),
+				() => resolve(false),
 			);
 		});
 	},
@@ -192,16 +206,13 @@ function createFs(url) {
 			return externalFs.listDir(url);
 		},
 		async readFile(encoding) {
-			if (encoding) {
-				const isJson = encoding === "json";
-				const charset = getEncodingName(isJson ? "utf-8" : encoding);
-				const text = await externalFs.readAsText(url, charset);
-				const stripped = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-				return isJson ? JSON.parse(stripped) : stripped;
-			}
+			const { data } = await externalFs.readFile(url);
+			if (!encoding) return data;
 
-			let { data } = await externalFs.readFile(url);
-			return data;
+			const isJson = encoding === "json";
+			const text = await decode(data, isJson ? "utf-8" : encoding);
+			const stripped = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+			return isJson ? JSON.parse(stripped) : stripped;
 		},
 		async writeFile(content, encoding) {
 			if (typeof content === "string" && encoding) {
@@ -233,13 +244,8 @@ function createFs(url) {
 		renameTo(newname) {
 			return externalFs.renameFile(url, newname);
 		},
-		async exists() {
-			try {
-				const stats = await externalFs.stats(url);
-				return stats.exists;
-			} catch (error) {
-				return false;
-			}
+		exists() {
+			return externalFs.exists(url);
 		},
 		stat() {
 			return externalFs.stats(url);

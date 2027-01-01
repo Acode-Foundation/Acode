@@ -26,6 +26,7 @@ function loadRegistry(text) {
 			"handlers/quickTools",
 			"lib/platform",
 			"lib/settings",
+			"utils/areEqual",
 			"utils/Url",
 		].map((id) => [id, {}]),
 	);

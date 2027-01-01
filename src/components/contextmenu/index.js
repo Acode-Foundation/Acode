@@ -5,27 +5,27 @@ import platform from "lib/platform";
 const EDGE_MARGIN = "8px";
 
 /**
- * @typedef {object} ContextMenuObj
- * @extends HTMLElement
- * @property {function():void} hide hides the menu
- * @property {function():void} show shows the page
- * @property {function():void} destroy destroys the menu
+ * @typedef {HTMLElement & {
+ *  hide: () => void;
+ *  show: () => void;
+ *  destroy: () => void;
+ * }} ContextMenuObj
  */
 
 /**
  * @typedef {object} ContextMenuOptions
- * @property {number} left
- * @property {number} top
- * @property {number} bottom
- * @property {number} right
- * @property {string} transformOrigin
- * @property {HTMLElement} toggler
- * @property {function} onshow
- * @property {function} onhide
- * @property {Array<[string, string]>} items Array of [text, action] pairs
- * @property {(this:HTMLElement, event:MouseEvent)=>void} onclick Called when an item is clicked
- * @property {(item:string) => void} onselect Called when an item is selected
- * @property {(this:HTMLElement) => string} innerHTML Called when the menu is shown
+ * @property {string | number} [left]
+ * @property {string | number} [top]
+ * @property {string | number} [bottom]
+ * @property {string | number} [right]
+ * @property {string} [transformOrigin]
+ * @property {HTMLElement} [toggler]
+ * @property {function} [onshow]
+ * @property {function} [onhide]
+ * @property {Array<[string, string]>} [items] Array of [text, action] pairs
+ * @property {(this:HTMLElement, event:MouseEvent)=>void} [onclick] Called when an item is clicked
+ * @property {(item:string) => void} [onselect] Called when an item is selected
+ * @property {(this:HTMLElement) => string} [innerHTML] Called when the menu is shown
  */
 
 /**
@@ -293,6 +293,7 @@ export default function Contextmenu(content, options) {
 	}
 
 	function destroy() {
+		if ($el.parentElement) actionStack.remove("main-menu");
 		$el.removeEventListener("keydown", onMenuKeydown);
 		$el.remove();
 		$mask.remove();

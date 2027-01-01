@@ -2,6 +2,7 @@ import fsOperation from "fileSystem";
 import palette from "components/palette";
 import confirm from "dialogs/confirm";
 import encodings from "utils/encodings";
+import paletteItem from "../paletteItem";
 
 export default function changeEncoding() {
 	palette(generateHints, reopenWithNewEncoding, strings.encoding);
@@ -10,13 +11,12 @@ export default function changeEncoding() {
 function generateHints() {
 	return Object.keys(encodings).map((id) => {
 		const encoding = encodings[id];
-		const aliases = encoding.aliases.join(", ");
 		return {
 			value: id,
-			text: `<div class="palette-content-encoding">
-      <span>${encoding.label}</span>
-      <small>${aliases}</small>
-    <div>`,
+			text: paletteItem({
+				title: encoding.label,
+				detail: encoding.aliases.join(", "),
+			}),
 		};
 	});
 }
@@ -27,7 +27,9 @@ export async function reopenWithNewEncoding(encoding) {
 	const message = strings["change encoding"]
 		.replace("{file}", file.filename)
 		.replace("{encoding}", encoding);
-	const confirmation = await confirm(strings.warning, message);
+	const confirmation = await confirm(strings.warning, message, false, {
+		danger: file.isUnsaved,
+	});
 
 	if (!confirmation) return;
 

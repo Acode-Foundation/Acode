@@ -22,7 +22,7 @@ export function sanitize(text) {
 	return DOMPurify.sanitize(text, { ALLOWED_TAGS: [] });
 }
 
-function escapeHtml(text) {
+export function escapeHtml(text) {
 	return text
 		.replace(/&/g, "&amp;")
 		.replace(/</g, "&lt;")

@@ -15,14 +15,52 @@ from ftp_fixture import FTPFixture
 from sftp_transfer import BrokenTransferHandle
 
 import paramiko
+from paramiko.sftp import CMD_EXTENDED, CMD_EXTENDED_REPLY, CMD_INIT, CMD_VERSION
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 
-class SlowReadHandle(paramiko.SFTPHandle):
+class FileHandle(paramiko.SFTPHandle):
+    def stat(self):
+        return paramiko.SFTPAttributes.from_stat(os.fstat(self.readfile.fileno()))
+
+    def chattr(self, attr):
+        # OpenSSH applies the mode first, even if it then refuses the owner.
+        if attr._flags & attr.FLAG_PERMISSIONS:
+            os.fchmod(self.readfile.fileno(), attr.st_mode)
+        return paramiko.SFTP_PERMISSION_DENIED if attr._flags & attr.FLAG_UIDGID else paramiko.SFTP_OK
+
+
+class SlowReadHandle(FileHandle):
     def read(self, offset, length):
         time.sleep(0.05)
         return super().read(offset, length)
+
+
+class Subsystem(paramiko.SFTPServer):
+    """Announces posix-rename as OpenSSH does; Paramiko supports it silently. Adds statvfs."""
+
+    def _send_server_version(self):
+        kind, data = self._read_packet()
+        if kind != CMD_INIT:
+            raise paramiko.SFTPError("Incompatible sftp protocol")
+        message = paramiko.Message()
+        message.add_int(3)
+        message.add("posix-rename@openssh.com", "1")
+        self._send_packet(CMD_VERSION, message)
+        return int.from_bytes(data[:4], "big")
+
+    def _process(self, kind, request, message):
+        start = message.packet.tell()
+        if kind != CMD_EXTENDED or message.get_text() != "statvfs@openssh.com":
+            message.packet.seek(start)
+            return super()._process(kind, request, message)
+        reply = paramiko.Message()
+        reply.add_int(request)
+        flags = 1 if message.get_text().startswith("/upload-readonly") else 0
+        for value in [4096, 4096, 100, 0, 0, 100, 0, 0, 1, flags, 255]:
+            reply.add_int64(value)
+        self._send_packet(CMD_EXTENDED_REPLY, reply)
 
 
 class Files(paramiko.SFTPServerInterface):
@@ -60,18 +98,27 @@ class Files(paramiko.SFTPServerInterface):
             return paramiko.SFTP_PERMISSION_DENIED
         try:
             item = self.local(path)
-            return paramiko.SFTPAttributes.from_stat(item.stat() if follow else item.lstat())
+            attributes = paramiko.SFTPAttributes.from_stat(item.stat() if follow else item.lstat())
+            if path == "/upload-append/owned-file":
+                attributes.st_uid += 1
+            return attributes
         except OSError as error:
             return paramiko.SFTPServer.convert_errno(error.errno or 13)
 
     def open(self, path, flags, attr):
+        # Folders such as /proc/sys report new files as missing.
+        if path.startswith("/upload-fixed/") and flags & os.O_EXCL:
+            return paramiko.SFTP_NO_SUCH_FILE
+        # OpenSSH has no status of its own for a read-only file system or a full disk.
+        if path.startswith(("/upload-readonly/", "/upload-full/")) and flags & os.O_EXCL:
+            return paramiko.SFTP_FAILURE
         try:
-            descriptor = os.open(self.local(path), flags, 0o644)
+            descriptor = os.open(self.local(path), flags, attr.st_mode or 0o644)
             mode = "r+b" if flags & os.O_RDWR else "wb" if flags & os.O_WRONLY else "rb"
             stream = os.fdopen(descriptor, mode)
-            handle = SlowReadHandle(flags) if path == "/slow-transfer.bin" else paramiko.SFTPHandle(flags)
+            handle = SlowReadHandle(flags) if path == "/slow-transfer.bin" else FileHandle(flags)
             if path == "/broken-sftp-download.bin" or (
-                path == "/broken-sftp-upload.bin" and flags & (os.O_WRONLY | os.O_RDWR)
+                path.startswith("/broken-sftp-upload/") and flags & (os.O_WRONLY | os.O_RDWR)
             ):
                 handle = BrokenTransferHandle(flags, self.transport.close)
             handle.readfile = stream
@@ -87,15 +134,27 @@ class Files(paramiko.SFTPServerInterface):
         return self.perform(lambda: self.local(path).rmdir())
 
     def remove(self, path):
-        return self.perform(lambda: self.local(path).unlink())
+        return self.perform(lambda: self.local(path).unlink(), path)
 
     def rename(self, source, target):
         return self.perform(lambda: self.local(source).rename(self.local(target)))
 
+    def posix_rename(self, source, target):
+        return self.perform(lambda: self.local(source).replace(self.local(target)), source)
+
+    def chattr(self, path, attr):
+        return self.perform(lambda: paramiko.SFTPServer.set_file_attr(self.local(path), attr))
+
+    def canonicalize(self, path):
+        return "/" + str(self.local(path).resolve().relative_to(self.root)).removeprefix(".")
+
     def readlink(self, path):
         return os.readlink(self.local(path))
 
-    def perform(self, operation):
+    def perform(self, operation, removed=""):
+        # Files in an append-only folder can't be removed or renamed.
+        if removed.startswith("/upload-append/"):
+            return paramiko.SFTP_PERMISSION_DENIED
         try:
             operation()
             return paramiko.SFTP_OK
@@ -129,7 +188,12 @@ class Server(paramiko.ServerInterface):
         return True
 
     def check_channel_exec_request(self, channel, command):
-        threading.Thread(target=self.execute, args=(channel, command), daemon=True).start()
+        if b"/upload-refused'" in command:
+            return False
+        # Paramiko confirms the command after this returns, and output must not come before that.
+        execution = threading.Timer(0.05, self.execute, args=(channel, command))
+        execution.daemon = True
+        execution.start()
         return True
 
     def shell(self, channel):
@@ -152,6 +216,36 @@ class Server(paramiko.ServerInterface):
 
     def execute(self, channel, command):
         try:
+            if command.startswith(b"ls -ldn "):
+                if b"/upload-unlisted'" in command:
+                    return
+                markers = {b"/upload-restricted'": "+", b"/upload-tagged'": "@", b"/upload-relabelled'": ".", b"/upload-labelled'": "."}
+                marker = next((markers[path] for path in markers if path in command), "")
+                inherited = "+" if b"/upload-inherited'" in command else marker
+                version = "Linux" if b"/upload-busybox'" in command else "ls (GNU coreutils) 9.4"
+                listed = [f"-rw-r--r--{shown} 1 1000 1000 8 Jan  1 00:00 file\n" for shown in (marker, inherited)]
+                channel.sendall("".join([*listed, version, "\n"]).encode())
+                if b"/upload-slow'" in command:
+                    time.sleep(15)
+                channel.send_exit_status(0)
+                if b"/upload-lingering'" in command:
+                    channel.shutdown_write()
+                    time.sleep(0.3)
+                return
+            if command.startswith(b"getfattr "):
+                if b"/upload-unchecked'" in command:
+                    channel.sendall_stderr(b"sh: 1: getfattr: not found\nsh: 1: python3: not found\n")
+                    channel.send_exit_status(127)
+                    return
+                attribute = "user.DOSATTRIB\n" if b"/upload-attributes'" in command else ""
+                channel.sendall(f"# file: file\nsecurity.selinux\n{attribute}\nchecked\n".encode())
+                channel.send_exit_status(0)
+                return
+            if command.startswith(b"ls -dZ "):
+                kind = "shadow_t" if b"/upload-relabelled'" in command else "etc_t"
+                channel.sendall(f"system_u:object_r:{kind}:s0 file\n".encode())
+                channel.send_exit_status(0)
+                return
             if command == b"quiet":
                 time.sleep(1.2)
             channel.sendall(("Acode ✓ 日本語\n" * 9000 if command == b"large" else "stdout ✓\n").encode())
@@ -186,7 +280,7 @@ def accept_connections(listener, silent=False):
         transport = paramiko.Transport(connection)
         connections.append(transport)
         transport.add_server_key(host_key)
-        transport.set_subsystem_handler("sftp", paramiko.SFTPServer, Files)
+        transport.set_subsystem_handler("sftp", Subsystem, Files)
         try:
             server = Server()
             server.transport = transport
@@ -217,6 +311,18 @@ if __name__ == "__main__":
         (Files.root / "target.txt").write_text("target")
         (Files.root / "slow-transfer.bin").write_bytes(bytes(range(256)) * 32768)
         (Files.root / "broken-sftp-download.bin").write_bytes(bytes(range(256)) * 32768)
+        (Files.root / "broken-sftp-upload").mkdir()
+        for link, name, mode in [("upload-link", "upload-script.sh", 0o755), ("upload-readable-link", "upload-secret", 0o600)]:
+            (Files.root / name).write_text("original")
+            (Files.root / name).chmod(mode)
+            (Files.root / link).symlink_to(name)
+        (Files.root / "upload-dropped-link").symlink_to("broken-sftp-upload/file.bin")
+        for name in ["upload-restricted", "upload-tagged", "upload-busybox", "upload-unlisted", "upload-refused", "upload-relabelled", "upload-labelled", "upload-slow", "upload-inherited", "upload-attributes", "upload-unchecked", "upload-fixed/fixed-file", "upload-readonly/readonly-file", "upload-full/full-file", "upload-append/owned-file", "upload-locked/file"]:
+            (Files.root / name).parent.mkdir(exist_ok=True)
+            (Files.root / name).write_text("original")
+            os.link(Files.root / name, Files.root / (Path(name).name + "-twin"))
+        (Files.root / "upload-append/owned-file").chmod(0o660)
+        (Files.root / "upload-locked").chmod(0o555)
         (Files.root / "relative-link").symlink_to("target.txt")
         (Files.root / "broken-link").symlink_to("missing.txt")
         ftp = FTPFixture(Files.root)

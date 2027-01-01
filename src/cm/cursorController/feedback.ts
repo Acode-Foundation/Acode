@@ -16,20 +16,23 @@ const STRONG_FEEDBACK: CursorFeedback[] = ["edge", "select", "confirm"];
 
 let lastTickTime = 0;
 
+export default function cursorFeedback(kind: CursorFeedback): void {
+	if (appSettings.value.cursorControllerHaptics) playFeedback(kind);
+}
+
 /**
  * Android plays the matching system haptic constant natively. Elsewhere the
  * app's generic haptic stands in, with ticks throttled so quick drags don't buzz.
  */
-export default function cursorFeedback(kind: CursorFeedback): void {
-	const { vibrateOnTap, cursorControllerHaptics } = appSettings.value;
-	if (!vibrateOnTap || !cursorControllerHaptics) return;
+export function playFeedback(kind: CursorFeedback): void {
+	if (!appSettings.value.vibrateOnTap) return;
 
 	const platformId = window.Bridge?.platformId;
 	if (platformId === "android") {
 		try {
 			exec(null, null, "CursorController", "feedback", [kind]);
 		} catch (error) {
-			console.error("Cursor controller feedback failed", error);
+			console.error("Haptic feedback failed", error);
 		}
 		return;
 	}

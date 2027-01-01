@@ -60,12 +60,12 @@ export class WebViewAd extends MobileAd<WebViewAdOptions> {
 			console.error("WebView does not appear to be setup correctly");
 		}
 
-		document.addEventListener("pause", () => {
+		document.addEventListener("appbackground", () => {
 			this._historyCurrentHref = this.historyCurrentHref();
 			this.historyRestoreOriginalHref();
 		});
 
-		document.addEventListener("resume", () => {
+		document.addEventListener("appforeground", () => {
 			if (this._historyCurrentHref) {
 				this.historyReplaceState(this._historyCurrentHref);
 			}

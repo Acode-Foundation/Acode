@@ -1,3 +1,4 @@
+import { EOL_VERSION } from "utils/eol";
 import EditorFile from "./editorFile";
 
 /**
@@ -13,6 +14,7 @@ export default async function restoreFiles(files) {
 			file.render || (!hasRenderedFile && index === files.length - 1);
 		const options = {
 			...file,
+			savedEol: getSavedEol(file),
 			render,
 			emitUpdate: false,
 		};
@@ -34,4 +36,10 @@ export default async function restoreFiles(files) {
 	// and the first visit to an inactive local tab visibly flashes a loading editor.
 	// Remote and plugin tabs must not block the plugin startup they depend on.
 	await Promise.all(localLoads);
+}
+
+// Older versions saved "windows" for any file containing a "\r", so it is read
+// from the file again instead of being mistaken for a change made elsewhere.
+function getSavedEol({ savedEol, eolVersion }) {
+	return savedEol === "windows" && eolVersion !== EOL_VERSION ? null : savedEol;
 }

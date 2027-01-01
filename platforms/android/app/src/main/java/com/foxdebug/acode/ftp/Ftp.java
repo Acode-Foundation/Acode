@@ -13,7 +13,12 @@ import java.lang.SecurityException;
 import java.lang.reflect.Method;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.HashMap;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import javax.net.ssl.SSLContext;
 
 import org.apache.commons.net.ftp.*;
 import org.apache.commons.net.ftp.parser.ParserInitializationException;
@@ -29,7 +34,11 @@ import kotlinx.coroutines.GlobalScope;
 
 public class Ftp extends Service {
 
-  HashMap<String, FTPClient> ftpProfiles = new HashMap<String, FTPClient>();
+  private static final int LOGIN_TIMEOUT_MS = 60000;
+  private static final Duration DATA_TIMEOUT = Duration.ofSeconds(30);
+
+  final Map<String, FTPClient> ftpProfiles = new ConcurrentHashMap<>();
+  private final Map<String, Object> connectionLocks = new ConcurrentHashMap<>();
   Context context;
   Activity activity;
   String connectionID;
@@ -75,31 +84,30 @@ public class Ftp extends Service {
     Callback callback,
     boolean isRetry
   ) {
-    RuntimeBaseApplication.getThreadPool()
+    int port = args.optInt(1);
+    String host = args.optString(0);
+    String username = args.optString(2);
+    String password = args.optString(3);
+    boolean active = "active".equals(args.optString(4));
+    boolean secure = "ftps".equals(args.optString(5));
+    String ftpId = getFtpId(host, port, username, active, secure);
+
+    connectionQueue(ftpId)
       .execute(
         new Runnable() {
           public void run() {
             int reply;
-            int port = args.optInt(1);
-            String host = args.optString(0);
-            String username = args.optString(2);
-            String password = args.optString(3);
-            String defaultPath = args.optString(4);
-            String securityType = args.optString(5);
-            String connectionMode = args.optString(6);
-            String encryption = args.optString(7);
-            String encoding = args.optString(8);
-            String ftpId = getFtpId(host, port, username);
             FTPClient ftp = null;
 
             try {
-              if (ftpProfiles.containsKey(ftpId)) {
-                ftp = ftpProfiles.get(ftpId);
+              ftp = ftpProfiles.get(ftpId);
+              if (ftp != null) {
                 reply = ftp.getReplyCode();
-                if (ftp.isConnected() && FTPReply.isPositiveCompletion(reply)) {
-                  ftp.setControlEncoding("UTF-8");
-                  ftp.setAutodetectUTF8(true);
-                  System.setProperty("ftp.client.encoding", "UTF-8");
+                if (
+                  secure == (ftp instanceof FTPSClient) &&
+                  ftp.isConnected() &&
+                  FTPReply.isPositiveCompletion(reply)
+                ) {
                   // test if connection is still valid
                   ftp.sendNoOp();
                   Log.d("FTP", "FTPClient (" + ftpId + ") is connected");
@@ -108,17 +116,20 @@ public class Ftp extends Service {
                 }
                 Log.d("FTP", "FTPClient (" + ftpId + ") is not connected");
                 ftp.disconnect();
+                ftpProfiles.remove(ftpId, ftp);
                 Log.d("FTP", "FTPClient (" + ftpId + ") disconnecting...");
-              } else {
-                Log.d("FTP", "Creating new FTPClient (" + ftpId + ")");
-                ftp = new FTPClient();
-                ftpProfiles.put(ftpId, ftp);
               }
 
+              ftp = secure
+                ? new ProtectedFtpClient(SSLContext.getDefault())
+                : new PlainFtpClient();
+              ftp.setControlEncoding(StandardCharsets.UTF_8);
+              ftp.setDataTimeout(DATA_TIMEOUT);
               Log.d("FTP", "FTPClient (" + ftpId + ") connecting...");
               ftp.connect(host, port);
+              ftp.setSoTimeout(LOGIN_TIMEOUT_MS);
               ftp.setControlKeepAliveTimeout(300);
-              if (connectionMode.equals("active")) {
+              if (active) {
                 Log.d("FTP", "Entering Local Active mode");
                 ftp.enterLocalActiveMode();
               } else {
@@ -140,27 +151,25 @@ public class Ftp extends Service {
                 return;
               }
 
+              if (ftp instanceof ProtectedFtpClient protectedFtp) {
+                protectedFtp.protectDataConnections();
+              }
+
+              ftp.setSoTimeout(0);
               ftp.setListHiddenFiles(true);
               ftpProfiles.put(ftpId, ftp);
               Log.d("FTP", "FTPClient (" + ftpId + ") connected");
               callback.success(ftpId);
-            } catch (IOException e) {
-              Log.e("FTP", "FTPClient (" + ftpId + ")", e);
-              if (ftp != null) {
-                ftpProfiles.remove(ftpId);
-              }
-
-              if (!isRetry) {
-                connect(args, callback, true);
-                return;
-              }
-
-              callback.error(e.getMessage());
             } catch (Exception e) {
               Log.e("FTP", "FTPClient (" + ftpId + ")", e);
 
               if (ftp != null) {
-                ftpProfiles.remove(ftpId);
+                ftpProfiles.remove(ftpId, ftp);
+                try {
+                  ftp.disconnect();
+                } catch (IOException disconnectError) {
+                  Log.e("FTP", "FTPClient (" + ftpId + ")", disconnectError);
+                }
               }
 
               if (!isRetry) {
@@ -194,7 +203,7 @@ public class Ftp extends Service {
   }
 
   public void listDirectory(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -217,7 +226,7 @@ public class Ftp extends Service {
                 return;
               }
 
-              FTPFile[] files = ftp.listFiles(path);
+              FTPFile[] files = listFiles(ftp, path);
               Log.d(
                 "FTP",
                 "FTPClient (" + ftpId + ") Listing files in " + path
@@ -248,7 +257,7 @@ public class Ftp extends Service {
                     ? linkTarget
                     : joinPath(path, linkTarget);
                   try {
-                    FTPFile[] targetFiles = ftp.listFiles(linkPath);
+                    FTPFile[] targetFiles = listFiles(ftp, linkPath);
                     if (targetFiles.length > 0) {
                       FTPFile targetFile = targetFiles[0];
                       jsonFile.put("isFile", targetFile.isFile());
@@ -307,7 +316,7 @@ public class Ftp extends Service {
 
   public void exists(JSONArray args, Callback callback) {
     
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -330,7 +339,7 @@ public class Ftp extends Service {
               }
 
               // check if file or directory exists
-              FTPFile[] ftpFiles = ftp.listFiles(path);
+              FTPFile[] ftpFiles = listFiles(ftp, path);
               if (ftpFiles.length > 0) {
                 callback.success(1);
               } else {
@@ -356,7 +365,7 @@ public class Ftp extends Service {
   }
 
   public void sendNoOp(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -378,7 +387,7 @@ public class Ftp extends Service {
   }
 
   public void deleteFile(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -417,7 +426,7 @@ public class Ftp extends Service {
   }
 
   public void deleteDirectory(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -459,7 +468,7 @@ public class Ftp extends Service {
   }
 
   public void rename(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -492,18 +501,18 @@ public class Ftp extends Service {
 
               // get list of files in the parent directory
               String parentPath = getParentPath(oldPath);
-              FTPFile[] ftpFiles = ftp.listFiles(parentPath);
+              FTPFile[] ftpFiles = listFiles(ftp, parentPath);
 
               Log.d("FTP", "Renaming " + oldPath + " to " + newPath);
               ftp.rename(oldPath, newPath);
 
               // check if file is renamed successfully
-              FTPFile[] newFile = ftp.listFiles(newPath);
+              FTPFile[] newFile = listFiles(ftp, newPath);
               if (newFile.length > 0) {
                 callback.success(newPath);
               } else {
                 // get latest list of files in the parent directory
-                FTPFile[] latestFtpFiles = ftp.listFiles(parentPath);
+                FTPFile[] latestFtpFiles = listFiles(ftp, parentPath);
                 // some time src file is renamed and not moved to destination
                 // check if for changed file and rename it original name
                 FTPFile changedFile = null;
@@ -545,7 +554,7 @@ public class Ftp extends Service {
   }
 
   public void downloadFile(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -585,27 +594,30 @@ public class Ftp extends Service {
                 localFile.delete();
               }
 
-              try (
-                InputStream inputStream = ftp.retrieveFileStream(path)
-              ) {
-                if (inputStream == null) {
-                  Log.d(
-                    "FTP",
-                    "FTPClient (" + ftpId + ") path: " + path + " - not found"
-                  );
-                  callback.error("File not found.");
-                  return;
-                }
+              boolean found = DataConnection.transfer(ftp, () -> {
+                try (InputStream inputStream = ftp.retrieveFileStream(path)) {
+                  if (inputStream == null) return false;
 
-                try (
-                  FileOutputStream outputStream = new FileOutputStream(localFile)
-                ) {
-                  byte[] buffer = new byte[1024];
-                  int bytesRead = -1;
-                  while ((bytesRead = inputStream.read(buffer)) != -1) {
-                    outputStream.write(buffer, 0, bytesRead);
+                  try (
+                    FileOutputStream outputStream = new FileOutputStream(localFile)
+                  ) {
+                    byte[] buffer = new byte[1024];
+                    int bytesRead = -1;
+                    while ((bytesRead = inputStream.read(buffer)) != -1) {
+                      outputStream.write(buffer, 0, bytesRead);
+                    }
                   }
+                  return true;
                 }
+              });
+
+              if (!found) {
+                Log.d(
+                  "FTP",
+                  "FTPClient (" + ftpId + ") path: " + path + " - not found"
+                );
+                callback.error("File not found.");
+                return;
               }
 
               if (!ftp.completePendingCommand()) {
@@ -631,7 +643,7 @@ public class Ftp extends Service {
   }
 
   public void uploadFile(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -669,20 +681,25 @@ public class Ftp extends Service {
 
               Log.d("FTPUpload", "Destination " + remoteFilePath);
 
-              try (
-                InputStream inputStream = new FileInputStream(localFile);
-                OutputStream outputStream = ftp.storeFileStream(remoteFilePath)
-              ) {
-                if (outputStream == null) {
-                  callback.error("File not found.");
-                  return;
-                }
+              boolean accepted = DataConnection.transfer(ftp, () -> {
+                try (
+                  InputStream inputStream = new FileInputStream(localFile);
+                  OutputStream outputStream = ftp.storeFileStream(remoteFilePath)
+                ) {
+                  if (outputStream == null) return false;
 
-                byte[] buffer = new byte[1024];
-                int bytesRead = -1;
-                while ((bytesRead = inputStream.read(buffer)) != -1) {
-                  outputStream.write(buffer, 0, bytesRead);
+                  byte[] buffer = new byte[1024];
+                  int bytesRead = -1;
+                  while ((bytesRead = inputStream.read(buffer)) != -1) {
+                    outputStream.write(buffer, 0, bytesRead);
+                  }
+                  return true;
                 }
+              });
+
+              if (!accepted) {
+                callback.error("File not found.");
+                return;
               }
 
               if (!ftp.completePendingCommand()) {
@@ -708,7 +725,7 @@ public class Ftp extends Service {
   }
 
   public void getKeepAlive(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -736,7 +753,7 @@ public class Ftp extends Service {
   }
 
   public void execCommand(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -827,7 +844,7 @@ public class Ftp extends Service {
   }
 
   public void createDirectory(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -864,7 +881,7 @@ public class Ftp extends Service {
   }
 
   public void changeDirectory(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -904,7 +921,7 @@ public class Ftp extends Service {
     JSONArray args,
     Callback callback
   ) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -935,7 +952,7 @@ public class Ftp extends Service {
   }
 
   public void getWorkingDirectory(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -966,7 +983,7 @@ public class Ftp extends Service {
   }
 
   public void getStat(JSONArray args, Callback callback) {
-    RuntimeBaseApplication.getThreadPool()
+    connectionQueue(args.optString(0))
       .execute(
         new Runnable() {
           public void run() {
@@ -990,7 +1007,7 @@ public class Ftp extends Service {
                 return;
               }
 
-              FTPFile[] files = ftp.listFiles(path);
+              FTPFile[] files = listFiles(ftp, path);
               if (files == null || files.length == 0) {
                 callback.error("File not found.");
                 return;
@@ -1037,8 +1054,50 @@ public class Ftp extends Service {
       );
   }
 
-  private String getFtpId(String host, int port, String username) {
-    return username + "@" + host + ":" + port;
+  /** Runs one task at a time per connection, as FTPClient is not thread safe. */
+  private Executor connectionQueue(String ftpId) {
+    Object lock = connectionLocks.computeIfAbsent(ftpId, id -> new Object());
+    return task ->
+      RuntimeBaseApplication.getThreadPool()
+        .execute(() -> {
+          synchronized (lock) {
+            task.run();
+          }
+        });
+  }
+
+  /** FTPClient.listFiles returns no files, not an error, when a transfer fails. */
+  private static FTPFile[] listFiles(FTPClient client, String path)
+    throws IOException {
+    FTPFile[] files = DataConnection.transfer(
+      client,
+      () -> client.listFiles(path)
+    );
+    int reply = client.getReplyCode();
+    if (
+      !FTPReply.isPositiveCompletion(reply) &&
+      reply != FTPReply.FILE_ACTION_NOT_TAKEN &&
+      reply != FTPReply.FILE_UNAVAILABLE
+    ) {
+      throw new IOException(client.getReplyString().trim());
+    }
+    return files;
+  }
+
+  private String getFtpId(
+    String host,
+    int port,
+    String username,
+    boolean active,
+    boolean secure
+  ) {
+    return new JSONArray()
+      .put(secure ? "ftps" : "ftp")
+      .put(username)
+      .put(host)
+      .put(port)
+      .put(active)
+      .toString();
   }
 
   private String errMessage(Exception e) {
@@ -1052,7 +1111,7 @@ public class Ftp extends Service {
 
   private void emptyDirectory(String directory, FTPClient client)
     throws FTPConnectionClosedException, IOException {
-    FTPFile[] files = client.listFiles(directory);
+    FTPFile[] files = listFiles(client, directory);
     for (FTPFile file : files) {
       String filename = file.getName();
       if (filename.equals(".") || filename.equals("..")) {

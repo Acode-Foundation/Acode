@@ -122,7 +122,7 @@ async function saveFile(
 	try {
 		if (isSaveAs || newUrl) {
 			// if save as or new file
-			const fileUri = Url.join(newUrl, file.filename);
+			const fileUri = Url.joinName(newUrl, file.filename);
 			fileOnDevice = fsOperation(fileUri);
 
 			const exists = await fileOnDevice.exists();
@@ -160,9 +160,9 @@ async function saveFile(
 				unchanged = helpers.getStatMtime(stat) === file.savedMtime;
 			}
 			if (unchanged && file.savedEol === null) {
-				file.adoptEol(detectEol(diskText));
-			} else if (unchanged && file.savedEol) {
-				unchanged = detectEol(diskText) === file.savedEol;
+				file.adoptEol(detectEol(diskText, file.eol));
+			} else if (unchanged) {
+				unchanged = detectEol(diskText, file.savedEol) === file.savedEol;
 			}
 			if (!unchanged) {
 				file.hasDiskConflict = true;
@@ -173,6 +173,8 @@ async function saveFile(
 				const overwrite = await confirm(
 					strings.warning || "Warning",
 					`${file.filename}: the source has changed or its saved version could not be verified. Overwrite it with this document?`,
+					false,
+					{ confirmText: strings.overwrite, danger: true },
 				);
 				if (!overwrite || !isCurrent()) return false;
 			}
@@ -281,7 +283,7 @@ async function saveFile(
 	}
 
 	async function check(url, filename) {
-		const pathname = Url.join(url, filename);
+		const pathname = Url.joinName(url, filename);
 
 		const fs = fsOperation(pathname);
 		if (!(await fs.exists())) return filename;

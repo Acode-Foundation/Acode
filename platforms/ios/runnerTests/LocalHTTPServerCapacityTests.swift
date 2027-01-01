@@ -20,7 +20,7 @@ final class LocalHTTPServerCapacityTests: XCTestCase {
         XCTAssertTrue(server.isRunning)
         XCTAssertEqual(queue.sync { listeners.count }, 1)
 
-        notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        notifications.post(name: BackgroundSession.didResume, object: nil)
         let replacement = try await start(server, shell: "sh")
         XCTAssertEqual(replacement, original)
         XCTAssertEqual(queue.sync { listeners.count }, 2)
@@ -56,6 +56,36 @@ final class LocalHTTPServerCapacityTests: XCTestCase {
         XCTAssertEqual((frame["data"] as? [String: Any])?["exit_code"] as? Int, 7)
         XCTAssertEqual(server.sessionIDs, ["41"])
         XCTAssertEqual(queue.sync { listeners.count }, 1)
+    }
+
+    func testBackgroundRefusesNewRequestsButKeepsOpenTerminals() async throws {
+        let live = TerminalSession(queue: queue)
+        let server = TerminalServer(queue: queue, sessions: [41: live], makeListener: makeListener)
+        defer { server.stop(); queue.sync {} }
+        let port = try await start(server)
+        live.receive(Data("before".utf8))
+        let open = try connect(port, pid: 41)
+        defer { open.cancel() }
+        try await checkOutput(open, "before")
+
+        server.setUnattended(true)
+        let refusal = #"{"error":"Acode is in the background"}"#
+        try await checkResponse(port, "/status", refusal, status: 503)
+        try await checkResponse(port, "/execute-command", refusal, status: 503, body: #"{"command":"true"}"#)
+        try await checkResponse(port, "/terminals", refusal, status: 503, body: #"{"cols":80,"rows":24}"#)
+        let intruder = try connect(port, pid: 41)
+        defer { intruder.cancel() }
+        do {
+            _ = try await intruder.receive()
+            XCTFail("Attached to an open terminal in the background")
+        } catch {
+            XCTAssertEqual((intruder.response as? HTTPURLResponse)?.statusCode, 503)
+        }
+        live.receive(Data("after".utf8))
+        try await checkOutput(open, "after")
+
+        server.setUnattended(false)
+        try await checkResponse(port, "/status", "OK")
     }
 
     func testSaturationRejectsOverflowAndReusesReleasedSlot() async throws {
@@ -138,12 +168,17 @@ final class LocalHTTPServerCapacityTests: XCTestCase {
         }
     }
 
-    private func checkResponse(_ port: UInt16, _ path: String, _ expected: String) async throws {
+    private func checkResponse(_ port: UInt16, _ path: String, _ expected: String,
+                               status: Int = 200, body: String? = nil) async throws {
         let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)\(path)"))
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = Data(body.utf8)
+        }
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = try XCTUnwrap(response as? HTTPURLResponse)
-        XCTAssertEqual(http.statusCode, 200, path)
+        XCTAssertEqual(http.statusCode, status, path)
         XCTAssertEqual(http.value(forHTTPHeaderField: "Connection"), "close", path)
         XCTAssertEqual(String(decoding: data, as: UTF8.self), expected, path)
     }

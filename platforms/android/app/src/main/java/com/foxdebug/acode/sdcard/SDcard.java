@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
-import android.os.FileObserver;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
@@ -22,14 +21,13 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.PrintWriter;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 
 import org.apache.commons.io.FilenameUtils;
@@ -38,7 +36,6 @@ import org.apache.commons.io.IOUtils;
 import com.foxdebug.acode.runtime.BridgeContext;
 import com.foxdebug.acode.runtime.Callback;
 import com.foxdebug.acode.runtime.Service;
-import com.foxdebug.acode.runtime.Payload;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -59,7 +56,7 @@ public class SDcard extends Service {
   private ContentResolver contentResolver;
   private DocumentFile originalRootFile;
   private Callback activityResultCallback;
-  private HashMap<String, MyFileObserver> fileObservers = new HashMap();
+  private final FileWatchers fileWatchers = new FileWatchers();
   private WorkspaceIndex workspaceIndex;
 
   public void initialize(BridgeContext bridgeContext) {
@@ -72,6 +69,18 @@ public class SDcard extends Service {
     this.storageManager = (StorageManager) this.activity.getSystemService(
         Context.STORAGE_SERVICE
       );
+  }
+
+  @Override
+  public void onReset() {
+    fileWatchers.clear();
+    super.onReset();
+  }
+
+  @Override
+  public void onDestroy() {
+    fileWatchers.clear();
+    super.onDestroy();
   }
 
   public boolean execute(
@@ -140,7 +149,8 @@ public class SDcard extends Service {
         getPath(formatUri(arg1), arg2, callback);
         break;
       case "exists":
-        exists(formatUri(arg1), callback);
+        String path = formatUri(arg1);
+        host.getThreadPool().execute(() -> exists(path, callback));
         break;
       case "format uri":
         callback.success(formatUri(arg1));
@@ -162,7 +172,7 @@ public class SDcard extends Service {
         watchFile(arg1, arg2, callback);
         break;
       case "unwatch file":
-        unwatchFile(arg1);
+        fileWatchers.unwatch(arg1);
         break;
       case "workspace scan":
         workspaceIndex.scan(
@@ -221,42 +231,16 @@ public class SDcard extends Service {
     }
   }
 
-  private void watchFile(
-    final String fileUri,
-    final String id,
-    final Callback listener
-  ) {
-    activity.runOnUiThread(
-      new Runnable() {
-        @Override
-        public void run() {
-          MyFileObserver observer;
-          Uri uri = Uri.parse(fileUri);
-          File file = new File(uri.getPath());
+  private void watchFile(String fileUri, String id, Callback listener) {
+    String path = Uri.parse(fileUri).getPath();
+    File file = path == null ? null : new File(path);
 
-          if (!file.exists()) {
-            listener.error("File not found");
-            return;
-          }
+    if (file == null || !file.exists()) {
+      listener.error("File not found");
+      return;
+    }
 
-          if (SDK_INT >= 29) {
-            observer = new MyFileObserver(file, listener);
-          } else {
-            observer = new MyFileObserver(fileUri, listener);
-          }
-
-          observer.startObserving();
-          fileObservers.put(id, observer);
-        }
-      }
-    );
-  }
-
-  private void unwatchFile(String id) {
-    MyFileObserver observer = fileObservers.get(id);
-    if (observer == null) return;
-    observer.stopObserving();
-    fileObservers.remove(id);
+    fileWatchers.watch(file, id, listener);
   }
 
   public void openDocumentFile(String mimeType, Callback callback) {
@@ -497,7 +481,7 @@ public class SDcard extends Service {
               }
               is.close();
               callback.success(outputStream.toByteArray());
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
               callback.error(e.toString());
             }
           }
@@ -543,7 +527,7 @@ public class SDcard extends Service {
                 }
               }
               callback.success(sb.toString());
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
               callback.error(e.toString());
             }
           }
@@ -571,29 +555,18 @@ public class SDcard extends Service {
                 callback.error("File not found.");
                 return;
               }
-              if (canWrite(file.getUri())) {
-                String charSetName = encoding;
-                if (charSetName == null || charSetName.isEmpty() || "auto".equalsIgnoreCase(charSetName)) {
-                  charSetName = "UTF-8";
-                }
-                if (!Charset.isSupported(charSetName)) {
-                  callback.error("Charset not supported: " + charSetName);
-                  return;
-                }
-                Charset charset = Charset.forName(charSetName);
-
-                try (OutputStream op = context
-                  .getContentResolver()
-                  .openOutputStream(file.getUri(), "rwt")) {
-                  byte[] bytes = content.getBytes(charset);
-                  op.write(bytes);
-                  op.flush();
-                }
-                callback.success("OK");
-              } else {
-                callback.error("No write permission");
+              String charSetName = encoding;
+              if (charSetName == null || charSetName.isEmpty() || "auto".equalsIgnoreCase(charSetName)) {
+                charSetName = "UTF-8";
               }
-            } catch (Exception e) {
+              if (!Charset.isSupported(charSetName)) {
+                callback.error("Charset not supported: " + charSetName);
+                return;
+              }
+
+              byte[] bytes = content.getBytes(Charset.forName(charSetName));
+              overwrite(file.getUri(), bytes, callback);
+            } catch (Exception | OutOfMemoryError e) {
               callback.error(e.toString());
             }
           }
@@ -620,34 +593,40 @@ public class SDcard extends Service {
                 callback.error("File not found.");
                 return;
               }
-              if (canWrite(file.getUri())) {
-                OutputStream op = context
-                  .getContentResolver()
-                  .openOutputStream(file.getUri(), "rwt");
-
-                PrintWriter pw = new PrintWriter(op, true);
-
-                if (isArrayBuffer) {
-                  byte[] bytes = Base64.decode(content, Base64.DEFAULT);
-                  // write bytes to file
-                  op.write(bytes);
-                } else {
-                  pw.print(content);
-                }
-
-                pw.flush();
-                pw.close();
-                op.close();
-                callback.success("OK");
-              } else {
-                callback.error("No write permission");
-              }
-            } catch (Exception e) {
+              byte[] bytes = isArrayBuffer
+                ? Base64.decode(content, Base64.DEFAULT)
+                : content.getBytes(StandardCharsets.UTF_8);
+              overwrite(file.getUri(), bytes, callback);
+            } catch (Exception | OutOfMemoryError e) {
               callback.error(e.toString());
             }
           }
         }
       );
+  }
+
+  /** Takes encoded content, because opening the stream empties the file. */
+  private void overwrite(Uri uri, byte[] bytes, Callback callback)
+    throws IOException {
+    try (OutputStream output = openForOverwrite(uri)) {
+      if (output == null) {
+        callback.error("No write permission");
+        return;
+      }
+      output.write(bytes);
+    }
+    callback.success("OK");
+  }
+
+  private OutputStream openForOverwrite(Uri uri) {
+    try {
+      return context.getContentResolver().openOutputStream(uri, "rwt");
+    } catch (
+      SecurityException | IllegalArgumentException | IOException error
+    ) {
+      Log.w("SDcard", "Unable to open " + uri + " for writing", error);
+      return null;
+    }
   }
 
   private void createDir(String parent, String name, Callback callback) {
@@ -1044,23 +1023,16 @@ public class SDcard extends Service {
       .execute(
         new Runnable() {
           public void run() {
-            String fileUri = formatUri(filename);
-
             try {
-              DocumentFile file = getFile(fileUri);
+              DocumentFile file = getFile(formatUri(filename));
+              Uri uri = file.getUri();
 
-              JSONObject result = new JSONObject();
-              result.put("exists", file.exists());
-              result.put("canRead", file.canRead());
-              result.put("canWrite", canWrite(file.getUri()));
-              result.put("name", file.getName());
-              result.put("length", file.length());
-              result.put("type", file.getType());
-              result.put("isFile", file.isFile());
-              result.put("isDirectory", file.isDirectory());
-              result.put("isVirtual", file.isVirtual());
-              result.put("lastModified", file.lastModified());
-              result.put("url", file.getUri().toString());
+              JSONObject result = DocumentStats.query(context, uri);
+              if (result == null) result = readStatsSeparately(file);
+              if (!result.has("canWrite")) {
+                result.put("canWrite", canWrite(uri));
+              }
+              result.put("url", uri.toString());
 
               callback.success(result);
             } catch (Exception e) {
@@ -1069,6 +1041,22 @@ public class SDcard extends Service {
           }
         }
       );
+  }
+
+  /** For files whose provider cannot return everything in one query. */
+  private JSONObject readStatsSeparately(DocumentFile file)
+    throws JSONException {
+    JSONObject result = new JSONObject();
+    result.put("exists", file.exists());
+    result.put("canRead", file.canRead());
+    result.put("name", file.getName());
+    result.put("length", file.length());
+    result.put("type", file.getType());
+    result.put("isFile", file.isFile());
+    result.put("isDirectory", file.isDirectory());
+    result.put("isVirtual", file.isVirtual());
+    result.put("lastModified", file.lastModified());
+    return result;
   }
 
   private Uri getUri(String src, String docId) {
@@ -1178,6 +1166,7 @@ public class SDcard extends Service {
     }
   }
 
+  /** Opens the file, so use it only when the provider does not report its flags. */
   public boolean canWrite(Uri uri) {
     boolean canWrite = false;
     try {
@@ -1196,40 +1185,5 @@ public class SDcard extends Service {
       // if we don't have write-permission or the file doesn't exist, canWrite can stay on false
     }
     return canWrite;
-  }
-}
-
-class MyFileObserver extends FileObserver {
-
-  private Callback listener;
-  private static final int mask =
-    (FileObserver.DELETE_SELF | FileObserver.MODIFY | FileObserver.MOVE_SELF);
-
-  public MyFileObserver(String path, Callback listener) {
-    super(path, mask);
-    this.listener = listener;
-    Log.d("MyFileObserver", "MyFileObserver: " + path);
-  }
-
-  public MyFileObserver(File file, Callback listener) {
-    super(file, mask);
-    this.listener = listener;
-    Log.d("MyFileObserver", "MyFileObserver: " + file.getAbsolutePath());
-  }
-
-  @Override
-  public void onEvent(int event, String path) {
-    Log.d("MyFileObserver", "onEvent: " + event);
-    Payload result = new Payload(Payload.Status.OK);
-    result.setKeepCallback(true);
-    listener.sendPayload(result);
-  }
-
-  public void startObserving() {
-    startWatching();
-  }
-
-  public void stopObserving() {
-    stopWatching();
   }
 }

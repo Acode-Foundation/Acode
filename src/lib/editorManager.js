@@ -39,6 +39,7 @@ import {
 	refreshCommandKeymap,
 	registerExternalCommand,
 	removeExternalCommand,
+	syncCommandKeymap,
 } from "cm/commandRegistry";
 import createEditorView, {
 	isCanvasRendererSupported,
@@ -99,6 +100,7 @@ import {
 } from "cm/editorUtils";
 import { indentedLineWrapping } from "cm/indentedLineWrapping";
 import indentGuides from "cm/indentGuides";
+import keyboardSuggestions from "cm/keyboardSuggestions";
 import { lineBreakMarker } from "cm/lineBreakMarker";
 import quickToolsModifierInput from "cm/quickToolsModifierInput";
 import rainbowBrackets, { getRainbowBracketColors } from "cm/rainbowBrackets";
@@ -116,6 +118,7 @@ import SideButton, { sideButtonContainer } from "components/sideButton";
 import keyboardHandler, { keydownState } from "handlers/keyboard";
 import scrollTabListOnWheel from "handlers/tabListWheel";
 import { animate } from "motion";
+import checkFiles from "./checkFiles";
 import config from "./config";
 import EditorFile, { AUTO_SAVE } from "./editorFile";
 import openFile from "./openFile";
@@ -125,6 +128,25 @@ import {
 	getSystemConfiguration,
 	HARDKEYBOARDHIDDEN_NO,
 } from "./systemConfiguration";
+
+/** Open file list properties that can be read without copying the tabs. */
+const TAB_INDEPENDENT_LIST_PROPERTIES = new Set([
+	"addEventListener",
+	"classList",
+	"className",
+	"dataset",
+	"dispatchEvent",
+	"getAttribute",
+	"hasAttribute",
+	"id",
+	"isConnected",
+	"parentElement",
+	"parentNode",
+	"removeAttribute",
+	"removeEventListener",
+	"setAttribute",
+	"style",
+]);
 
 /**
  * Represents an editor manager that handles multiple files and provides various editor configurations and event listeners.
@@ -252,6 +274,7 @@ async function EditorManager($header, $body) {
 		"save-file": [],
 		"file-loaded": [],
 		"file-loading-preview": [],
+		"file-load-error": [],
 		"file-content-changed": [],
 		"add-folder": [],
 		"remove-folder": [],
@@ -282,12 +305,6 @@ async function EditorManager($header, $body) {
 		replaceChildren:
 			$globalOpenFileList.replaceChildren.bind($globalOpenFileList),
 	};
-	let globalOpenFileListMirrorOrderSignature = "";
-	let globalOpenFileListMirrorActiveFileId = "";
-	const globalOpenFileListMirrorTabs = new Map();
-	const globalOpenFileListMirrorTabsById = new Map();
-	const globalOpenFileListMirrorTabSignatures = new Map();
-	const globalOpenFileListMirrorDirtyFiles = new Set();
 	const $paneAwareOpenFileList =
 		createPaneAwareOpenFileListProxy($globalOpenFileList);
 	let $container = createEditorContainer();
@@ -375,6 +392,9 @@ async function EditorManager($header, $body) {
 					return getOpenFileListChildren()[Number(prop)];
 				}
 
+				if (!TAB_INDEPENDENT_LIST_PROPERTIES.has(prop)) {
+					syncGlobalOpenFileListMirror();
+				}
 				const value = Reflect.get(target, prop, target);
 				return typeof value === "function" ? value.bind(target) : value;
 			},
@@ -754,7 +774,6 @@ async function EditorManager($header, $body) {
 		if (manager) {
 			manager.activeFile = pane.activeFile || null;
 			updateHeaderForFile(manager.activeFile);
-			if (isPaneTabLayout()) syncGlobalOpenFileListMirror();
 			updateActivePaneScrollbars();
 			updateSideButtonContainer();
 			toggleProblemButton();
@@ -1000,6 +1019,8 @@ async function EditorManager($header, $body) {
 	const readOnlyCompartment = new Compartment();
 	// Compartment for scrolling past the end of the file
 	const scrollPastEndCompartment = new Compartment();
+	// Compartment for the software keyboard's suggestions
+	const keyboardSuggestionsCompartment = new Compartment();
 	// Compartment for language mode (allows async loading/reconfigure)
 	const languageCompartment = new Compartment();
 	// Compartment for LSP extensions so we can swap per file
@@ -1044,6 +1065,8 @@ async function EditorManager($header, $body) {
 		const config = {
 			activateOnTyping: live,
 			activateOnTypingDelay: isCoarsePointerDevice() ? 220 : 100,
+			// The base extensions have it, below the user's shortcuts.
+			defaultKeymap: false,
 		};
 
 		if (appSettings?.value?.languageCompletion === false) {
@@ -1378,6 +1401,15 @@ async function EditorManager($header, $body) {
 				};
 				const factor = factorMap[value] ?? 1.0;
 				return scrollPastEndCustom(factor);
+			},
+		},
+		{
+			keys: ["keyboardMode"],
+			compartments: [keyboardSuggestionsCompartment],
+			build() {
+				return keyboardSuggestions(
+					appSettings.value.keyboardMode === appSettings.KEYBOARD_MODE_NORMAL,
+				);
 			},
 		},
 	];
@@ -3114,7 +3146,11 @@ async function EditorManager($header, $body) {
 					createEditorReadOnlyExtension(true, { canvas: canvasRenderer }),
 				),
 				...(text === undefined
-					? [placeholder(`Loading ${file.filename || "file"}...`)]
+					? [
+							placeholder(
+								file.loadError || `Loading ${file.filename || "file"}...`,
+							),
+						]
 					: []),
 			],
 		});
@@ -3188,9 +3224,12 @@ async function EditorManager($header, $body) {
 			extensionSignature,
 		);
 
+		const viewport = restoreScroll ? getShownViewport(file) : null;
+
 		if (!forceRecreate && isReusableEditorState(file, extensionSignature)) {
 			const reusedState = getRawEditorState(file.session);
 			editor.setState(reusedState);
+			syncCommandKeymap(editor);
 			applyCurrentEditorOptions(file, { targetEditor: editor });
 			syncEmmetForFile(file, editor);
 
@@ -3211,7 +3250,7 @@ async function EditorManager($header, $body) {
 				}
 			}
 
-			if (restoreScroll) restoreFileScrollPosition(file);
+			if (restoreScroll) restoreViewport(file, viewport);
 			if (scheduleLsp) scheduleLspForFile(file);
 			return;
 		}
@@ -3322,8 +3361,33 @@ async function EditorManager($header, $body) {
 			);
 		}
 
-		if (restoreScroll) restoreFileScrollPosition(file);
+		if (restoreScroll) restoreViewport(file, viewport);
 		if (scheduleLsp) scheduleLspForFile(file);
+	}
+
+	/**
+	 * Where the editor is scrolled, as a document position, if it already shows
+	 * this file. Applying a state resets CodeMirror's measured line heights, so
+	 * a pixel offset would land on other text until they are measured again.
+	 */
+	function getShownViewport(file) {
+		const isShown =
+			editor.scrollDOM?.clientHeight > 0 &&
+			editor.state.doc === getRawEditorState(file.session)?.doc;
+		return isShown ? (editor.scrollSnapshot?.() ?? null) : null;
+	}
+
+	function restoreViewport(file, viewport) {
+		if (!viewport) {
+			restoreFileScrollPosition(file);
+			return;
+		}
+		cancelPendingScrollRestore();
+		suppressCursorReveal(450);
+		editor.dispatch({ effects: viewport });
+		// Reading the layout scrolls there now instead of on the next frame, as
+		// the file may be applied again or its scroll position saved before that.
+		editor.elementAtHeight(0);
 	}
 
 	function restoreFileScrollPosition(file) {
@@ -3508,10 +3572,7 @@ async function EditorManager($header, $body) {
 			return isScrolling;
 		},
 		get openFileList() {
-			if (isPaneTabLayout()) {
-				syncGlobalOpenFileListMirror();
-				return $paneAwareOpenFileList;
-			}
+			if (isPaneTabLayout()) return $paneAwareOpenFileList;
 			if (!$openFileList || $openFileList === $globalOpenFileList) {
 				initFileTabContainer();
 			}
@@ -3859,6 +3920,10 @@ async function EditorManager($header, $body) {
 		applyOptions(["scrollPastEnd"]);
 	});
 
+	appSettings.on("update:keyboardMode", function () {
+		applyOptions(["keyboardMode"]);
+	});
+
 	appSettings.on("update:autoCloseTags", function () {
 		recreateActiveEditorState();
 	});
@@ -4016,9 +4081,10 @@ async function EditorManager($header, $body) {
 				void file.load().catch(console.error);
 			}
 		}
+		if (appSettings.value.checkFiles) void checkFiles(test);
 	});
 
-	manager.on(["file-loaded"], (file) => {
+	manager.on(["file-loaded", "file-load-error"], (file) => {
 		if (!file || file.type !== "editor") return;
 		const pane = getFilePane(file);
 		if (pane?.activeFile?.id === file.id) {
@@ -4040,11 +4106,6 @@ async function EditorManager($header, $body) {
 			withPaneEditorContext(pane, () => showLoadingEditor(file, text));
 		}
 	});
-
-	manager.on(
-		["file-content-changed", "rename-file", "save-file", "update:pin-tab"],
-		markGlobalOpenFileListMirrorDirty,
-	);
 
 	manager.on(["update:read-only"], () => {
 		const file = manager.activeFile;
@@ -4191,83 +4252,11 @@ async function EditorManager($header, $body) {
 		return target[method](...args);
 	}
 
+	/** Only for plugins that read properties the proxy does not take from panes. */
 	function syncGlobalOpenFileListMirror() {
-		const nextOrderSignature = getGlobalOpenFileListMirrorOrderSignature();
-		const shouldRebuild =
-			globalOpenFileListMirrorOrderSignature !== nextOrderSignature ||
-			$globalOpenFileList.childElementCount !== manager.files.length;
-
-		if (shouldRebuild) {
-			rebuildGlobalOpenFileListMirror(nextOrderSignature);
-			return;
-		}
-
-		if (!globalOpenFileListMirrorDirtyFiles.size) {
-			syncGlobalOpenFileListMirrorActiveState();
-			return;
-		}
-
-		const dirtyFiles = [...globalOpenFileListMirrorDirtyFiles];
-		const fileIndexes = new Map(
-			manager.files.map((file, index) => [file, index]),
-		);
-		globalOpenFileListMirrorDirtyFiles.clear();
-
-		dirtyFiles.forEach((file) => {
-			const index = fileIndexes.get(file);
-			if (index === undefined) return;
-			const signature = getGlobalOpenFileListMirrorTabSignature(file);
-			if (globalOpenFileListMirrorTabSignatures.get(file) === signature) {
-				return;
-			}
-
-			const nextTab = createGlobalOpenFileListMirrorTab(file);
-			const currentTab =
-				globalOpenFileListMirrorTabs.get(file) ||
-				$globalOpenFileList.children[index];
-			if (currentTab?.parentElement === $globalOpenFileList) {
-				globalOpenFileListNative.insertBefore(nextTab, currentTab);
-				currentTab.remove();
-			} else {
-				globalOpenFileListNative.insertBefore(
-					nextTab,
-					$globalOpenFileList.children[index] || null,
-				);
-			}
-			cacheGlobalOpenFileListMirrorTab(file, nextTab, signature);
-		});
-
-		syncGlobalOpenFileListMirrorActiveState();
-	}
-
-	function rebuildGlobalOpenFileListMirror(
-		orderSignature = getGlobalOpenFileListMirrorOrderSignature(),
-	) {
-		globalOpenFileListMirrorTabs.clear();
-		globalOpenFileListMirrorTabsById.clear();
-		globalOpenFileListMirrorTabSignatures.clear();
-		globalOpenFileListMirrorDirtyFiles.clear();
-
 		globalOpenFileListNative.replaceChildren(
-			...manager.files.map((file) => {
-				const tab = createGlobalOpenFileListMirrorTab(file);
-				cacheGlobalOpenFileListMirrorTab(
-					file,
-					tab,
-					getGlobalOpenFileListMirrorTabSignature(file),
-				);
-				return tab;
-			}),
+			...manager.files.map(createGlobalOpenFileListMirrorTab),
 		);
-
-		globalOpenFileListMirrorOrderSignature = orderSignature;
-		globalOpenFileListMirrorActiveFileId = manager.activeFile?.id || "";
-	}
-
-	function getGlobalOpenFileListMirrorOrderSignature() {
-		return manager.files
-			.map((file) => `${file.id}:${file.paneId || ""}`)
-			.join("|");
 	}
 
 	function createGlobalOpenFileListMirrorTab(file) {
@@ -4276,35 +4265,6 @@ async function EditorManager($header, $body) {
 		tab.dataset.paneId = file.paneId || "";
 		tab.classList.toggle("active", manager.activeFile?.id === file.id);
 		return tab;
-	}
-
-	function cacheGlobalOpenFileListMirrorTab(file, tab, signature) {
-		globalOpenFileListMirrorTabs.set(file, tab);
-		globalOpenFileListMirrorTabsById.set(file.id, tab);
-		globalOpenFileListMirrorTabSignatures.set(file, signature);
-	}
-
-	function markGlobalOpenFileListMirrorDirty(file) {
-		if (file) globalOpenFileListMirrorDirtyFiles.add(file);
-	}
-
-	function syncGlobalOpenFileListMirrorActiveState() {
-		const activeFileId = manager.activeFile?.id || "";
-		if (globalOpenFileListMirrorActiveFileId === activeFileId) return;
-
-		globalOpenFileListMirrorTabsById
-			.get(globalOpenFileListMirrorActiveFileId)
-			?.classList.remove("active");
-		globalOpenFileListMirrorTabsById.get(activeFileId)?.classList.add("active");
-		globalOpenFileListMirrorActiveFileId = activeFileId;
-	}
-
-	function getGlobalOpenFileListMirrorTabSignature(file) {
-		const tab = file.tab;
-		const classNames = [...tab.classList]
-			.filter((className) => className !== "active")
-			.join(" ");
-		return `${classNames}\n${tab.innerHTML}`;
 	}
 
 	function isDraggingFileTab(file) {
@@ -4325,7 +4285,6 @@ async function EditorManager($header, $body) {
 				});
 				pane.element.classList.toggle("empty", pane.files.length === 0);
 			});
-			syncGlobalOpenFileListMirror();
 			return;
 		}
 
@@ -5296,7 +5255,6 @@ async function EditorManager($header, $body) {
 						setHScrollValue();
 					}
 				}
-				if (isPaneTabLayout()) syncGlobalOpenFileListMirror();
 				recordHistory(file);
 				manager.onupdate("switch-file");
 				events.emit("switch-file", file);
@@ -5335,7 +5293,6 @@ async function EditorManager($header, $body) {
 		file.tab.classList.add("active");
 		file.tab.scrollIntoView();
 		updateHeaderForFile(file);
-		if (isPaneTabLayout()) syncGlobalOpenFileListMirror();
 
 		if (file.type === "editor") {
 			pane.touchSelectionController?.setEnabled(true);

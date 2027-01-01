@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { loadSourceModule } from "../helpers/loadSourceModule";
+import loadSettings, { INVALID } from "../helpers/loadSettings";
 
 vi.mock("components/toast", () => ({ default: vi.fn() }));
 vi.mock("utils/helpers", () => ({
@@ -19,7 +19,6 @@ import reloadSettings from "lib/reloadSettings";
 import settingEffects from "lib/settingEffects";
 import appSettings from "lib/settings";
 
-const INVALID = "Invalid settings format";
 let file;
 let writeFile;
 
@@ -162,37 +161,9 @@ function editFile(settings) {
 
 async function initSettings(initial) {
 	editFile(initial);
-	class ThemeBuilder {
-		static fromJSON = () => new ThemeBuilder();
-		toJSON = () => ({});
-	}
-	const { default: settings } = loadSourceModule(
-		"src/lib/settings.js",
-		{
-			fileSystem: () => ({
-				exists: async () => true,
-				readFile: async () => file,
-				writeFile,
-			}),
-			"theme/builder": ThemeBuilder,
-			"theme/list": { update: vi.fn() },
-			"theme/preInstalled": { getSystemEditorTheme: () => "one_dark" },
-			"utils/helpers": { parseJSON: JSON.parse },
-			"utils/Url": { join: (...parts) => parts.join("/") },
-			"./config": {},
-			"./lang": {},
-			"./systemConfiguration": { isDeviceDarkTheme: () => true },
-		},
-		{
-			DATA_STORAGE: "file:///data",
-			devicePixelRatio: 1,
-			strings: { "backup invalid settings": INVALID },
-			// Shared with the test realm so constructor checks match.
-			Object,
-			JSON,
-			structuredClone,
-		},
-	);
-	await settings.init();
-	return settings;
+	return loadSettings({
+		exists: async () => true,
+		readFile: async () => file,
+		writeFile,
+	});
 }

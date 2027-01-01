@@ -16,6 +16,8 @@ import helpers from "utils/helpers";
 import { createSearchResultView } from "./cmResultView";
 import createIncrementalSearch, { pushInChunks } from "./incrementalSearch";
 import navigateToResult from "./navigateToResult";
+import PatternHistory from "./patternHistory";
+import patternSuggestions from "./patternSuggestions";
 import {
 	armSearchWatchdog,
 	cancelNativeJob,
@@ -57,6 +59,7 @@ const $indexStatus = Reactive("");
 const FILE_LIST_WAIT_TIMEOUT = 250;
 const FILE_LIST_MAX_WAIT = 5000;
 const ROW_SPLICE_CHUNK_SIZE = 10000;
+const RESULT_LINES_AHEAD = 2000;
 let pendingDiscoveryVersion = null;
 const SEARCH_WORKER_COUNT = 1;
 
@@ -117,7 +120,12 @@ const store = {
 	},
 };
 
-const debounceSearch = helpers.debounce(searchAll, 500);
+const searchPatterns = new PatternHistory("search-in-files-search-patterns");
+const replacePatterns = new PatternHistory("search-in-files-replace-patterns");
+
+const debounceSearch = helpers.debounce((version) => {
+	if (version === searchVersion) searchAll();
+}, 500);
 
 let showReplace = false;
 let showExtras = !!(store.exclude || store.include);
@@ -132,8 +140,9 @@ let replacing = false;
 let newFiles = 0;
 let searching = false;
 let searchVersion = 0;
-let pendingResultText = "";
+let pendingResultTexts = [];
 let pendingResultFlush = 0;
+let hasOutdatedHeaders = false;
 let nativeResultQueue = [];
 let nativeResultCursor = 0;
 let nativeResultFrame = 0;
@@ -156,9 +165,9 @@ const incrementalSearch = createIncrementalSearch({
 	applyResults: applyIncrementalSearchResults,
 });
 
-addEventListener($regExp, "change", onInput);
-addEventListener($wholeWord, "change", onInput);
-addEventListener($caseSensitive, "change", onInput);
+addEventListener($regExp, "change", onSearchOptionChange);
+addEventListener($wholeWord, "change", onSearchOptionChange);
+addEventListener($caseSensitive, "change", onSearchOptionChange);
 addEventListener($useIndex, "change", onInput);
 addEventListener($search, "input", onInput);
 addEventListener($include, "input", onInput);
@@ -182,6 +191,7 @@ function createResultView($el) {
 		getWords: () => words,
 		getFileInfo: (line) => fileNames[results[line]?.file],
 		getRegex: () => currentSearchRegex,
+		onViewportChange: schedulePendingResultText,
 	});
 	searchResult.view.scrollDOM?.addEventListener(
 		"scroll",
@@ -332,13 +342,122 @@ export default [
 				></div>
 			</>
 		);
-		return () => Sidebar.off("show", restoreResultScroll);
+		const removePatternSuggestions = setupPatternSuggestions();
+		const removeSearchOnEnter = setupSearchOnEnter();
+		return () => {
+			Sidebar.off("show", restoreResultScroll);
+			removePatternSuggestions();
+			removeSearchOnEnter();
+		};
 	},
 	false, // show as first item
 	() => {
 		if (!searchResult) createResultView($container.el);
 	},
 ];
+
+function setupPatternSuggestions() {
+	// Before the suggestions listen, so that they include the replaced pattern.
+	$search.el.addEventListener("input", releaseSearchPattern);
+	const searchSuggestions = patternSuggestions($search.el, {
+		history: searchPatterns,
+		getCurrent: getSearchPattern,
+		onSelect: applySearchPattern,
+	});
+	const replaceSuggestions = patternSuggestions($replace.el, {
+		history: replacePatterns,
+		getCurrent: getReplacePattern,
+		onSelect: ({ value }) => setTextareaValue($replace.el, value),
+	});
+
+	$search.el.addEventListener("blur", rememberSearchPattern);
+	document.addEventListener("appbackground", rememberSearchPattern);
+	Sidebar.on("hide", onSidebarHide);
+
+	return () => {
+		onSidebarHide();
+		document.removeEventListener("appbackground", rememberSearchPattern);
+		Sidebar.off("hide", onSidebarHide);
+	};
+
+	function onSidebarHide() {
+		searchSuggestions.hide();
+		replaceSuggestions.hide();
+		rememberSearchPattern();
+	}
+}
+
+// Listens after the suggestions, which use Enter to pick the active one.
+function setupSearchOnEnter() {
+	for (const { el } of [$search, $include, $exclude]) {
+		el.addEventListener("keydown", onSearchKeydown);
+	}
+	updateEnterKey();
+	settings.on("update:searchInFilesOnType", updateEnterKey);
+	return () => settings.off("update:searchInFilesOnType", updateEnterKey);
+
+	function updateEnterKey() {
+		const { searchInFilesOnType } = settings.value;
+		$search.el.enterKeyHint = searchInFilesOnType ? "" : "search";
+	}
+}
+
+function onSearchKeydown(event) {
+	const { key, shiftKey, isComposing, defaultPrevented, target } = event;
+	if (settings.value.searchInFilesOnType || defaultPrevented) return;
+	if (key !== "Enter" || shiftKey || isComposing) return;
+	event.preventDefault();
+	onInput(event);
+	// Puts the keyboard away so the results are visible.
+	target.blur();
+}
+
+function releaseSearchPattern() {
+	searchPatterns.release($search.el.value);
+}
+
+function rememberSearchPattern() {
+	releaseSearchPattern();
+	searchPatterns.add(getSearchPattern());
+}
+
+function getSearchPattern() {
+	const { caseSensitive, wholeWord, regExp } = getOptions();
+	return { value: $search.el.value, caseSensitive, wholeWord, regExp };
+}
+
+function getReplacePattern() {
+	return { value: $replace.el.value };
+}
+
+function applySearchPattern({
+	value,
+	caseSensitive = false,
+	wholeWord = false,
+	regExp = false,
+}) {
+	setTextareaValue($search.el, value);
+	releaseSearchPattern();
+	$caseSensitive.el.checked = store.caseSensitive = caseSensitive;
+	$wholeWord.el.checked = store.wholeWord = wholeWord;
+	$regExp.el.checked = store.regExp = regExp;
+	onInput();
+}
+
+function setTextareaValue($textarea, value) {
+	$textarea.value = value;
+	autosize.update($textarea);
+}
+
+function onSearchOptionChange(event) {
+	const foundNothing = !resultOverview.matchesCount;
+	onInput(event);
+	// Typing a regex before turning the option on saves it as plain text too.
+	if (event.target === $regExp.el && $regExp.el.checked && foundNothing) {
+		searchPatterns.remove({ ...getSearchPattern(), regExp: false });
+	}
+	rememberSearchPattern();
+}
 
 /**
  * Worker message handler
@@ -442,6 +561,8 @@ function appendSearchResult(data) {
 		if (filesSearched.length === 1) searchResult.setValue("");
 		resultOverview.filesCount += 1;
 		fileNames.push({ name: file.name, path: file.path, count: 0 });
+	} else {
+		hasOutdatedHeaders = true;
 	}
 	fileNames[index].count += matches.length;
 	resultOverview.matchesCount += matches.length;
@@ -456,7 +577,7 @@ function appendSearchResult(data) {
 	);
 	results.push(...rows);
 	const text = formatSearchResultText(file, displayRows, limited, continuation);
-	appendSearchResultText(`${hasResults ? "\n" : ""}${text}`);
+	appendSearchResultText(`${hasResults ? "\n" : ""}${text}`, rows.length);
 }
 
 function enqueueNativeSearchResults(batch, version) {
@@ -480,14 +601,11 @@ function drainNativeSearchResults(version) {
 	}
 
 	const start = performance.now();
-	let processed = 0;
 	while (
 		nativeResultCursor < nativeResultQueue.length &&
-		processed < 4 &&
 		performance.now() - start < 8
 	) {
 		appendSearchResult(nativeResultQueue[nativeResultCursor++]);
-		processed += 1;
 	}
 
 	if (nativeResultCursor < nativeResultQueue.length) {
@@ -585,12 +703,6 @@ async function finishSearchTask(version = searchVersion) {
 	activeSearchTasks = Math.max(0, activeSearchTasks - 1);
 	if (activeSearchTasks > 0) return;
 
-	const showAd = results.length > 100;
-	if (showAd) {
-		await helpers.showInterstitialIfReady();
-		if (version !== searchVersion) return;
-	}
-
 	if (!results.length) {
 		searchResult.setGhostText(strings["no result"], { row: 0, column: 0 });
 	}
@@ -614,8 +726,9 @@ async function finishReplaceTask(version = searchVersion) {
 }
 
 /**
- * On input event handler
- * @param {InputEvent} e
+ * Clears the results and searches again. Typed text waits for Enter when
+ * searching while typing is off.
+ * @param {Event} [e]
  */
 
 function onInput(e) {
@@ -670,13 +783,17 @@ function onInput(e) {
 	searchResult.setValue("");
 	removeEvents();
 	// Keep the result summary hidden until there is something to search for
-	$resultHeader.classList.toggle("idle", !$search.value);
-	if (!$search.value) {
+	const waitsForEnter =
+		e?.type === "input" && !settings.value.searchInFilesOnType;
+	const isIdle = !$search.value || waitsForEnter;
+	$resultHeader.classList.toggle("idle", isIdle);
+	if (isIdle) {
 		searchResult.removeGhostText();
 		return;
 	}
 	searchResult.setGhostText(strings["searching..."], { row: 0, column: 0 });
-	debounceSearch();
+	if (e?.type === "keydown") searchAll();
+	else debounceSearch(searchVersion);
 }
 
 async function searchAll() {
@@ -692,6 +809,7 @@ async function searchAll() {
 		searchResult.removeGhostText();
 		return;
 	}
+	searchPatterns.hold(getSearchPattern());
 
 	const version = searchVersion;
 	await waitForFileListIfReady(version);
@@ -887,38 +1005,69 @@ function markIndexDirty(urls) {
 	fileIndex.markDirty(urls).catch(() => {});
 }
 
-function appendSearchResultText(text) {
-	pendingResultText += text;
-	if (pendingResultFlush) return;
+function appendSearchResultText(text, lineCount) {
+	pendingResultTexts.push({ text, lineCount });
+	schedulePendingResultText();
+}
+
+/**
+ * Keep only a limited number of rows ready below the visible ones. CodeMirror
+ * scales positions in very tall documents, so growing one on every frame makes
+ * the list drift while the user reads it.
+ */
+function schedulePendingResultText() {
+	if (pendingResultFlush || !pendingResultTexts.length) return;
+	if (
+		!hasOutdatedHeaders &&
+		searchResult.linesBelowViewport >= RESULT_LINES_AHEAD
+	) {
+		return;
+	}
 
 	const schedule =
 		window.requestAnimationFrame || ((callback) => setTimeout(callback, 16));
 	pendingResultFlush = schedule(() => {
-		searchResult.insert(pendingResultText);
-		pendingResultText = "";
 		pendingResultFlush = 0;
+		insertPendingResultText(
+			RESULT_LINES_AHEAD - searchResult.linesBelowViewport,
+		);
+		// Inserting rows updates their headers, so only held rows leave a
+		// visible header with an old count.
+		if (hasOutdatedHeaders && pendingResultTexts.length) {
+			searchResult.refreshHeaders();
+		}
+		hasOutdatedHeaders = false;
+		schedulePendingResultText();
 	});
 }
 
-function clearPendingResultText() {
-	if (!pendingResultFlush) return;
+function insertPendingResultText(maxLines) {
+	let lines = 0;
+	let count = 0;
+	while (count < pendingResultTexts.length && lines < maxLines) {
+		lines += pendingResultTexts[count++].lineCount;
+	}
+	const inserted = pendingResultTexts.splice(0, count);
+	searchResult.insert(inserted.map(({ text }) => text).join(""));
+}
 
-	const cancel = window.cancelAnimationFrame || clearTimeout;
-	cancel(pendingResultFlush);
-	pendingResultText = "";
-	pendingResultFlush = 0;
+function clearPendingResultText() {
+	cancelPendingResultFlush();
+	pendingResultTexts = [];
+	hasOutdatedHeaders = false;
 }
 
 function flushPendingResultText() {
+	cancelPendingResultFlush();
+	insertPendingResultText(Number.POSITIVE_INFINITY);
+}
+
+function cancelPendingResultFlush() {
 	if (!pendingResultFlush) return;
 
 	const cancel = window.cancelAnimationFrame || clearTimeout;
 	cancel(pendingResultFlush);
 	pendingResultFlush = 0;
-	if (pendingResultText) {
-		searchResult.insert(pendingResultText);
-		pendingResultText = "";
-	}
 }
 
 const TIMEOUT = Symbol("timeout");
@@ -948,6 +1097,7 @@ async function replaceAll() {
 	if (!search) return;
 	const regex = toRegex(search, options);
 	if (!regex) return;
+	rememberSearchPattern();
 
 	replacing = true;
 	activeReplaceTasks = 0;
@@ -965,7 +1115,11 @@ async function replaceAll() {
 		activeReplaceTasks += 1;
 		sendMessage("replace-files", workerFiles, regex, options, replace);
 	}
-	if (!activeReplaceTasks) replacing = false;
+	if (!activeReplaceTasks) {
+		replacing = false;
+		return;
+	}
+	replacePatterns.add(getReplacePattern());
 }
 
 /**
@@ -1124,7 +1278,15 @@ function searchResultText(files, matches) {
  */
 function Textarea({ name, placeholder, ref }) {
 	return autosize(
-		<textarea ref={ref} name={name} placeholder={placeholder}></textarea>,
+		<textarea
+			ref={ref}
+			name={name}
+			placeholder={placeholder}
+			attr-autocapitalize="off"
+			attr-autocomplete="off"
+			attr-autocorrect="off"
+			attr-spellcheck="false"
+		></textarea>,
 	);
 }
 

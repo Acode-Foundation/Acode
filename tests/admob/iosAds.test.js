@@ -9,7 +9,10 @@ const interstitial = { load: vi.fn().mockResolvedValue(), on: vi.fn() };
 
 vi.mock("../../src/lib/bannerVisibilityController.mjs", () => ({
 	BANNER_SUPPRESSION_REASON: {},
-	bannerVisibilityController: { setBanner: vi.fn() },
+	bannerVisibilityController: {
+		isSuppressed: () => false,
+		setBanner: vi.fn(),
+	},
 }));
 vi.mock("../../src/lib/config", () => ({ default: { HAS_PRO: false } }));
 
@@ -136,7 +139,7 @@ test("runtime build metadata cannot replace compiled iOS production IDs", async 
 
 test.each([
 	"online",
-	"resume",
+	"appforeground",
 ])("recovers failed startup on %s and deduplicates repeated events", async (event) => {
 	if (event === "online") {
 		admob.privacy.gatherConsent.mockRejectedValueOnce(new Error("offline"));
@@ -165,7 +168,7 @@ test.each([
 	expect(admob.BannerAd).toHaveBeenCalledOnce();
 	expect(admob.InterstitialAd).toHaveBeenCalledOnce();
 	window.dispatchEvent(new Event("online"));
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	expect(admob.privacy.gatherConsent).toHaveBeenCalledTimes(2);
 });
 
@@ -180,11 +183,11 @@ test("automatic recovery respects foreground, connectivity and Pro state", async
 	window.dispatchEvent(new Event("online"));
 	document.hidden = false;
 	navigator.onLine = false;
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	navigator.onLine = true;
 	const config = await import("../../src/lib/config");
 	config.default.HAS_PRO = true;
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	expect(admob.privacy.gatherConsent).toHaveBeenCalledOnce();
 	expect(admob.BannerAd).not.toHaveBeenCalled();
 });
@@ -197,7 +200,7 @@ test("recovery does not reopen required consent forms but permits an explicit re
 	const ads = await import("../../src/lib/startAd.js");
 	await ads.default();
 	window.dispatchEvent(new Event("online"));
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	expect(admob.privacy.gatherConsent).toHaveBeenCalledOnce();
 	await ads.default();
 	expect(ads.initialized).toBe(true);
@@ -214,10 +217,10 @@ test("throttles automatic consent retries without delaying explicit user attempt
 	await ads.default();
 	window.dispatchEvent(new Event("online"));
 	for (let i = 0; i < 8; i++) await Promise.resolve();
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	expect(admob.privacy.gatherConsent).toHaveBeenCalledTimes(2);
 	now.mockReturnValue(31_000);
-	document.dispatchEvent(new Event("resume"));
+	document.dispatchEvent(new Event("appforeground"));
 	for (let i = 0; i < 8; i++) await Promise.resolve();
 	expect(admob.privacy.gatherConsent).toHaveBeenCalledTimes(3);
 	await ads.default();

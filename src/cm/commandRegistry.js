@@ -78,6 +78,7 @@ import {
 import { foldAllCodeBlocks, unfoldAllCodeBlocks } from "cm/foldingCommands";
 import {
 	canonicalizeKeyBinding,
+	canStartChord,
 	keyBindingsConflict,
 	toCodeMirrorKey,
 } from "cm/keyBindingUtils";
@@ -91,6 +92,7 @@ import keyBindings, {
 } from "lib/keyBindings";
 import platform from "lib/platform";
 import settings from "lib/settings";
+import areEqual from "utils/areEqual";
 import Url from "utils/Url";
 
 const commandKeymapCompartment = new Compartment();
@@ -109,7 +111,19 @@ const commandKeymapCompartment = new Compartment();
  *  defaultDescription?: string;
  *  defaultKey?: string | null;
  *  key?: string | null;
+ *  isExternal?: boolean;
  * }} CommandEntry
+ */
+
+/**
+ * @typedef {{
+ *  name: string;
+ *  description: string;
+ *  defaultKey: string | null;
+ *  editorOnly: boolean;
+ *  isPlugin: boolean;
+ *  shortcuts: {key: string, shadowedBy: string | null}[];
+ * }} CommandKeyBinding
  */
 
 /** @type {Map<string, CommandEntry>} */
@@ -127,10 +141,19 @@ let cachedEffectiveKeyBindings = {};
 /** @type {{key: string, command: string, shadowedBy: string}[]} */
 let cachedKeyBindingConflicts = [];
 
+/** @type {Map<string, Map<string, string>>} command name -> lost key -> owner */
+let cachedShadowedKeys = new Map();
+
 let resolvedKeyBindingsVersion = 0;
 
-/** @type {import("@codemirror/view").KeyBinding[]} */
-let cachedKeymap = [];
+/** @type {Set<() => void>} */
+const keyBindingListeners = new Set();
+
+/** Settles once every key binding edit made so far is on disk and applied. */
+let keyBindingsSaved = Promise.resolve();
+
+/** @type {import("@codemirror/state").Extension} */
+let cachedKeymapExtension = [];
 
 /** @type {Set<EditorView>} */
 const commandViews = new Set();
@@ -377,6 +400,7 @@ function registerCoreCommands() {
 		readOnly: true,
 		requiresView: false,
 		run() {
+			if (isPageActive()) return false;
 			acode.exec("rename");
 			return true;
 		},
@@ -455,6 +479,7 @@ function registerCoreCommands() {
 		readOnly: true,
 		requiresView: false,
 		run() {
+			if (isPageActive()) return false;
 			acode.exec("goto");
 			return true;
 		},
@@ -534,6 +559,7 @@ function registerCoreCommands() {
 		readOnly: true,
 		requiresView: false,
 		run() {
+			if (isPageActive()) return false;
 			acode.exec("syntax");
 			return true;
 		},
@@ -1497,6 +1523,10 @@ async function openInAppBrowserCommand() {
 	return true;
 }
 
+function isPageActive() {
+	return editorManager.activeFile?.type === "page";
+}
+
 function adjustFontSize(delta) {
 	const current = settings?.value?.fontSize || "12px";
 	const numeric = Number.parseInt(current, 10) || 12;
@@ -1519,7 +1549,16 @@ function parseKeyString(keyString) {
 	return String(keyString)
 		.split("|")
 		.map((combo) => combo.trim())
-		.filter(Boolean);
+		.filter((combo) => toCodeMirrorKey(combo))
+		.filter(isFirstSpelling);
+}
+
+/** Ctrl-J and Cmd-J are the same key press here. */
+function isFirstSpelling(combo, index, combos) {
+	const key = canonicalizeKeyBinding(combo);
+	return (
+		combos.findIndex((other) => canonicalizeKeyBinding(other) === key) === index
+	);
 }
 
 function hasOwnBindingOverride(name) {
@@ -1586,7 +1625,8 @@ function rebuildKeymap() {
 		const combos = parseKeyString(keySource);
 		combos.forEach((combo) => {
 			const cmKey = toCodeMirrorKey(combo);
-			if (!cmKey) return;
+			const [firstKey, secondKey] = cmKey.split(" ");
+			if (secondKey && !canStartChord(firstKey)) return;
 			candidates.push({
 				name,
 				key: cmKey,
@@ -1605,6 +1645,7 @@ function rebuildKeymap() {
 	const claimedKeys = new Map();
 	const effectiveKeys = new Map();
 	const conflicts = [];
+	const shadowedKeys = new Map();
 	for (const candidate of candidates) {
 		const canonicalKey = canonicalizeKeyBinding(candidate.key);
 		// First conflicting claim in insertion order, without copying the map
@@ -1618,6 +1659,12 @@ function rebuildKeymap() {
 		}
 		if (claimed) {
 			const [claimedKey, owner] = claimed;
+			if (owner !== candidate.name) {
+				if (!shadowedKeys.has(candidate.name)) {
+					shadowedKeys.set(candidate.name, new Map());
+				}
+				shadowedKeys.get(candidate.name).set(candidate.rawKey, owner);
+			}
 			const appCommandShadowsCodeMirrorDefault =
 				APP_KEY_BINDING_NAMES.has(owner) &&
 				CODEMIRROR_COMMAND_NAMES.has(candidate.name) &&
@@ -1643,6 +1690,9 @@ function rebuildKeymap() {
 			key: candidate.key,
 			run: (view) => executeCommand(candidate.name, view),
 			preventDefault: true,
+			scope: commandMap.get(candidate.name).requiresView
+				? "editor"
+				: "editor app",
 		});
 	}
 
@@ -1656,10 +1706,11 @@ function rebuildKeymap() {
 		]),
 	);
 	cachedKeyBindingConflicts = conflicts;
-	cachedKeymap = bindings;
+	cachedShadowedKeys = shadowedKeys;
+	cachedKeymapExtension = keymap.of(bindings);
 	resolvedKeyBindingsVersion += 1;
 	keymapDirty = false;
-	return bindings;
+	for (const listener of keyBindingListeners) listener();
 }
 
 function getBindingPriority(name) {
@@ -1729,6 +1780,89 @@ export function getKeyBindingConflicts() {
 	return cachedKeyBindingConflicts.map((conflict) => ({ ...conflict }));
 }
 
+/**
+ * Every command with its shortcuts, for showing and editing them.
+ * @returns {CommandKeyBinding[]}
+ */
+export function getCommandKeyBindings() {
+	ensureKeymap();
+	return Array.from(commandMap.values(), (command) => {
+		const { name } = command;
+		const shadowedKeys = cachedShadowedKeys.get(name);
+		return {
+			name,
+			description: command.description || command.defaultDescription,
+			defaultKey: getDefaultKey(command),
+			editorOnly: isEditorOnly(command),
+			isPlugin: Boolean(command.isExternal),
+			shortcuts: parseKeyString(command.key).map((key) => ({
+				key,
+				shadowedBy: shadowedKeys?.get(key) ?? null,
+			})),
+		};
+	});
+}
+
+/**
+ * Listen for shortcuts or commands changing, from any source.
+ * @param {() => void} listener
+ * @returns {() => void} Stops listening
+ */
+export function onKeyBindingsChange(listener) {
+	keyBindingListeners.add(listener);
+	return () => keyBindingListeners.delete(listener);
+}
+
+/**
+ * Change the shortcuts of some commands, on disk and in every open editor.
+ * @param {() => Record<string, string | null>} getChanges Command name to its
+ * new keys, separated by "|". It is called once earlier changes are applied. A
+ * command given its default keys is no longer customized.
+ */
+export function updateKeyBindings(getChanges) {
+	return saveKeyBindings(() => {
+		const bindings = { ...resolvedKeyBindings };
+		for (const [name, key] of Object.entries(getChanges())) {
+			if (keyBindings[name]) {
+				bindings[name] = { ...(bindings[name] ?? keyBindings[name]), key };
+				continue;
+			}
+			const command = commandMap.get(name);
+			if (command && key === getDefaultKey(command)) {
+				delete bindings[name];
+				continue;
+			}
+			bindings[name] = {
+				...(bindings[name] ??
+					(command && { editorOnly: isEditorOnly(command) })),
+				key,
+			};
+		}
+		return bindings;
+	});
+}
+
+/** Restore every shortcut, including those of plugins, to its default. */
+export function restoreDefaultKeyBindings() {
+	return saveKeyBindings(() => ({ ...keyBindings }));
+}
+
+/**
+ * Whether the key bindings file differs from what is in use, which is not the
+ * case when it was written by this module.
+ */
+export async function isKeyBindingFileChanged() {
+	await keyBindingsSaved;
+	try {
+		return !areEqual(await readKeyBindings(), resolvedKeyBindings);
+	} catch (error) {
+		// The shortcuts in use stay, and the file is left for the user to correct.
+		console.error("Failed to read the key bindings file:", error);
+		toast?.(strings["backup invalid keybindings"]);
+		return false;
+	}
+}
+
 export function getResolvedKeyBindingsVersion() {
 	ensureKeymap();
 	return resolvedKeyBindingsVersion;
@@ -1736,12 +1870,19 @@ export function getResolvedKeyBindingsVersion() {
 
 export function getCommandKeymapExtension() {
 	ensureKeymap();
-	return commandKeymapCompartment.of(keymap.of(cachedKeymap));
+	return commandKeymapCompartment.of(cachedKeymapExtension);
 }
 
-export async function setKeyBindings(view) {
-	await loadCustomKeyBindings();
-	const bindings = rebuildKeymap();
+export function setKeyBindings(view) {
+	return queueKeyBindingTask(async () => {
+		await loadCustomKeyBindings();
+		rebuildKeymap();
+		applyKeymapToViews(view);
+		return getKeyBindingConflicts();
+	});
+}
+
+function applyKeymapToViews(view) {
 	const resolvedView = resolveView(view);
 	if (resolvedView) commandViews.add(resolvedView);
 	for (const knownView of commandViews) {
@@ -1749,24 +1890,74 @@ export async function setKeyBindings(view) {
 			commandViews.delete(knownView);
 			continue;
 		}
-		applyCommandKeymap(knownView, bindings);
+		applyCommandKeymap(knownView);
 	}
-	return getKeyBindingConflicts();
+}
+
+function saveKeyBindings(getBindings) {
+	return queueKeyBindingTask(async () => {
+		await applyOutsideChanges();
+		const bindings = getBindings();
+		await writeKeyBindings(bindings);
+		resolvedKeyBindings = bindings;
+		rebuildKeymap();
+		applyKeymapToViews();
+	});
+}
+
+/** Loads and saves run one at a time, so that none undoes another. */
+function queueKeyBindingTask(task) {
+	const result = keyBindingsSaved.then(task);
+	keyBindingsSaved = result.catch(() => {});
+	return result;
+}
+
+/** Settings sync or the user can have written the file since it was loaded. */
+async function applyOutsideChanges() {
+	try {
+		const bindings = await readKeyBindings();
+		if (areEqual(bindings, resolvedKeyBindings)) return;
+		resolvedKeyBindings = bindings;
+		rebuildKeymap();
+		applyKeymapToViews();
+	} catch (error) {
+		console.error("Saving the key bindings in use instead:", error);
+	}
+}
+
+async function readKeyBindings() {
+	const bindings = await fsOperation(KEYBINDING_FILE).readFile("json");
+	if (!bindings || typeof bindings !== "object" || Array.isArray(bindings)) {
+		throw new TypeError("Key bindings must be a JSON object");
+	}
+	return bindings;
+}
+
+async function writeKeyBindings(bindings) {
+	const bindingsFile = fsOperation(KEYBINDING_FILE);
+	const content = JSON.stringify(bindings, undefined, 2);
+	if (await bindingsFile.exists()) {
+		await bindingsFile.writeFile(content);
+		return;
+	}
+	const fileName = Url.basename(KEYBINDING_FILE);
+	await fsOperation(DATA_STORAGE).createFile(fileName, content);
+}
+
+function getDefaultKey({ name, defaultKey }) {
+	const key = keyBindings[name] ? keyBindings[name].key : defaultKey;
+	return parseKeyString(key).join("|") || null;
+}
+
+function isEditorOnly({ name, requiresView }) {
+	return Boolean(keyBindings[name]?.editorOnly ?? requiresView);
 }
 
 async function loadCustomKeyBindings() {
 	try {
 		const bindingsFile = fsOperation(KEYBINDING_FILE);
 		if (await bindingsFile.exists()) {
-			const bindings = await bindingsFile.readFile("json");
-			if (
-				!bindings ||
-				typeof bindings !== "object" ||
-				Array.isArray(bindings)
-			) {
-				throw new TypeError("Key bindings must be a JSON object");
-			}
-
+			const bindings = await readKeyBindings();
 			let updated = false;
 			Object.keys(keyBindings).forEach((key) => {
 				if (!(key in bindings)) {
@@ -1776,7 +1967,7 @@ async function loadCustomKeyBindings() {
 			});
 			resolvedKeyBindings = bindings;
 			if (updated) {
-				bindingsFile
+				await bindingsFile
 					.writeFile(JSON.stringify(bindings, undefined, 2))
 					.catch((error) => {
 						window.log?.("error", "Failed to back-fill new key bindings!");
@@ -1784,24 +1975,17 @@ async function loadCustomKeyBindings() {
 					});
 			}
 		} else {
-			throw new Error("Key binding file not found");
+			await resetKeyBindings();
+			resolvedKeyBindings = keyBindings;
 		}
 	} catch (error) {
-		await resetKeyBindings();
-		resolvedKeyBindings = keyBindings;
+		console.error("Failed to load key bindings:", error);
 	}
 }
 
-export async function resetKeyBindings() {
+async function resetKeyBindings() {
 	try {
-		const fs = fsOperation(KEYBINDING_FILE);
-		const fileName = Url.basename(KEYBINDING_FILE);
-		const content = JSON.stringify(keyBindings, undefined, 2);
-		if (!(await fs.exists())) {
-			await fsOperation(DATA_STORAGE).createFile(fileName, content);
-			return;
-		}
-		await fs.writeFile(content);
+		await writeKeyBindings(keyBindings);
 	} catch (error) {
 		window.log?.("error", "Reset Keybinding failed!");
 		window.log?.("error", error);
@@ -1853,6 +2037,14 @@ export function refreshCommandKeymap(view) {
 	Promise.resolve().then(flushKeymapRefresh);
 }
 
+/** Update a view whose restored state was saved before shortcuts changed. */
+export function syncCommandKeymap(view) {
+	ensureKeymap();
+	if (commandKeymapCompartment.get(view.state) !== cachedKeymapExtension) {
+		applyCommandKeymap(view);
+	}
+}
+
 function flushKeymapRefresh() {
 	keymapRefreshScheduled = false;
 	const views = Array.from(pendingKeymapViews);
@@ -1890,6 +2082,7 @@ function normalizeExternalCommand(descriptor) {
 		readOnly: descriptor?.readOnly ?? true,
 		requiresView,
 		key,
+		isExternal: true,
 		run(view, args) {
 			try {
 				const resolvedView = resolveView(view);
@@ -1919,13 +2112,11 @@ function normalizeExternalKey(bindKey) {
 	return combos.length ? combos.join("|") : null;
 }
 
-function applyCommandKeymap(view, bindings) {
+function applyCommandKeymap(view) {
 	if (!view) return;
 	ensureKeymap();
 	commandViews.add(view);
 	view.dispatch({
-		effects: commandKeymapCompartment.reconfigure(
-			keymap.of(bindings ?? cachedKeymap),
-		),
+		effects: commandKeymapCompartment.reconfigure(cachedKeymapExtension),
 	});
 }

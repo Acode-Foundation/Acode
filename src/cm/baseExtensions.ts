@@ -3,6 +3,7 @@ import {
 	closeBrackets,
 	closeBracketsKeymap,
 	completionKeymap,
+	startCompletion,
 } from "@codemirror/autocomplete";
 import { history } from "@codemirror/commands";
 import {
@@ -124,13 +125,19 @@ export default function createBaseExtensions(
 		extensions.push(highlightSelectionMatches());
 	}
 	extensions.push(
-		Prec.highest(keymap.of([{ key: "Tab", run: acceptCompletion }])),
+		Prec.highest(
+			keymap.of([
+				{ key: "Tab", run: acceptCompletion },
+				...completionKeymap.filter(({ run }) => run !== startCompletion),
+			]),
+		),
 	);
+	if (autoCloseBrackets) extensions.push(keymap.of(closeBracketsKeymap));
+	// The user's own shortcuts come before opening the suggestions.
 	extensions.push(
-		keymap.of([
-			...(autoCloseBrackets ? closeBracketsKeymap : []),
-			...completionKeymap,
-		]),
+		Prec.low(
+			keymap.of(completionKeymap.filter(({ run }) => run === startCompletion)),
+		),
 	);
 	extensions.push(
 		// This prevents tooltips from being going out of the editor area

@@ -32,8 +32,11 @@ final class AppAPIHandler {
                     let name = String(describing: key)
                     if !["set-cookie", "set-cookie2", "content-encoding", "content-length"].contains(name.lowercased()) { headers[name] = String(describing: value) }
                 }
+                // URLSession delivers decompressed bytes, so the size only applies to responses sent without an encoding.
+                if ["", "identity"].contains((response.value(forHTTPHeaderField: "Content-Encoding") ?? "").lowercased()) {
+                    headers["Content-Length"] = response.value(forHTTPHeaderField: "Content-Length")
+                }
                 headers["X-Acode-Response-URL"] = response.url?.absoluteString ?? url.absoluteString
-                // URLSession delivers decompressed bytes, so the original encoding and size no longer apply.
                 let result = HTTPURLResponse(url: source, statusCode: response.statusCode, httpVersion: "HTTP/1.1", headerFields: headers)!
                 DispatchQueue.main.async { [weak self] in if self?.requests[id] != nil { task.didReceive(result) } }
             }

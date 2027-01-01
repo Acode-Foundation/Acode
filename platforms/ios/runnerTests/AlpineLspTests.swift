@@ -41,14 +41,17 @@ final class AlpineLspTests: BridgeTestCase {
                 send({id:2, method:'textDocument/formatting', params:{textDocument:{uri:paths.documentUri}, options:{tabSize:2, insertSpaces:true}}});
                 const edits = await response(2);
                 if (!edits.length) throw new Error('JSON server returned no formatting edits');
+                const isServer = process => process.command.includes('ios-json-test');
+                if ((await Executor.listProcesses()).some(isServer)) throw new Error('A language server counts as a user command');
+                if (!(await Executor.BackgroundExecutor.listProcesses()).some(isServer)) throw new Error('Language server not found');
                 send({id:3, method:'shutdown', params:null});
                 await response(3);
                 send({method:'exit'});
                 return {provider:provider.id, edits:edits.length};
             } finally {
                 await handle.dispose();
-                for (const process of await Executor.listProcesses()) {
-                    if (process.command.includes('ios-json-test')) await Executor.stop(process.id);
+                for (const process of await Executor.BackgroundExecutor.listProcesses()) {
+                    if (process.command.includes('ios-json-test')) await Executor.BackgroundExecutor.stop(process.id);
                 }
             }
             """#, arguments: [:], in: nil, contentWorld: .page) as? [String: Any]

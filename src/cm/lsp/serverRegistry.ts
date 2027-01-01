@@ -1,3 +1,4 @@
+import { normalizeArchiveType, normalizeStringMap } from "./installerUtils";
 import {
 	bindServerRegistry,
 	ensureBuiltinBundlesRegistered,
@@ -162,7 +163,9 @@ interface RawLauncherConfig {
 		global?: boolean;
 		breakSystemPackages?: boolean;
 		repo?: string;
+		releaseTag?: string;
 		assetNames?: Record<string, unknown>;
+		assetChecksums?: Record<string, unknown>;
 		archiveType?: string;
 		extractFile?: string;
 		binaryPath?: string;
@@ -271,6 +274,10 @@ function sanitizeDefinition(
 							global: rawLauncher.install.global,
 							breakSystemPackages: rawLauncher.install.breakSystemPackages,
 							repo: rawLauncher.install.repo,
+							releaseTag: rawLauncher.install.releaseTag,
+							assetChecksums: normalizeStringMap(
+								rawLauncher.install.assetChecksums,
+							),
 							assetNames:
 								rawLauncher.install.assetNames &&
 								typeof rawLauncher.install.assetNames === "object"
@@ -280,8 +287,9 @@ function sanitizeDefinition(
 											),
 										)
 									: undefined,
-							archiveType:
-								rawLauncher.install.archiveType === "binary" ? "binary" : "zip",
+							archiveType: normalizeArchiveType(
+								rawLauncher.install.archiveType,
+							),
 							extractFile: rawLauncher.install.extractFile,
 							binaryPath: rawLauncher.install.binaryPath,
 						}

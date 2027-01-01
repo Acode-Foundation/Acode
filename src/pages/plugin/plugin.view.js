@@ -1,4 +1,5 @@
 import fsOperation from "fileSystem";
+import InstallProgress from "components/installProgress";
 import TabView from "components/tabView";
 import toast from "components/toast";
 import dayjs from "dayjs/esm";
@@ -57,8 +58,6 @@ dayjs.updateLocale("en", {
 		yy: "%dy",
 	},
 });
-
-export const cleanups = [];
 
 export default (props) => {
 	const {
@@ -225,6 +224,7 @@ export default (props) => {
 					) : null}
 				</div>
 				<div className="action-buttons">
+					<InstallProgress id={id} />
 					<Buttons {...props} />
 				</div>
 				{showPurchaseWarning || props.purchased ? (
@@ -348,6 +348,7 @@ async function Buttons(props) {
 		install,
 		uninstall,
 		purchased,
+		pending,
 		price,
 		buy,
 		minVersionCode,
@@ -404,6 +405,21 @@ async function Buttons(props) {
 			>
 				<i className="icon delete_outline"></i>
 				{strings.uninstall}
+			</button>
+		);
+	}
+
+	if (pending) {
+		return (
+			<button
+				data-type="pending"
+				className="btn btn-secondary"
+				onclick={() =>
+					alert(strings["purchase pending"], strings["purchase pending info"])
+				}
+			>
+				<i className="icon info"></i>
+				{strings["purchase pending"]}
 			</button>
 		);
 	}
@@ -1024,6 +1040,8 @@ async function showReviews({ pluginId, author, stats, onStatsChange }) {
 			{
 				direction: getLocaleDirection(locale),
 				aboveOverlay: true,
+				confirmText: strings.delete,
+				danger: true,
 			},
 		);
 		if (!approved || state.closed) return;

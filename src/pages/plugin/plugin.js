@@ -1,5 +1,6 @@
 import "./plugin.scss";
 import fsOperation from "fileSystem";
+import InstallProgress, { trackInstalls } from "components/installProgress";
 import Page from "components/page";
 import alert from "dialogs/alert";
 import loader from "dialogs/loader";
@@ -10,10 +11,18 @@ import auth, { loginEvents } from "lib/auth";
 import config from "lib/config";
 import customTab from "lib/customTab";
 import installPlugin from "lib/installPlugin";
-import InstallState from "lib/installState";
+import isPluginInstalled from "lib/isPluginInstalled";
 import platform from "lib/platform";
+import {
+	getInstallUsing,
+	isInstallCancelled,
+	onPluginInstalled,
+} from "lib/pluginInstall";
+import { onPurchaseChange, watchPurchase } from "lib/purchaseWatch";
 import settings from "lib/settings";
-import { interstitialAd } from "lib/startAd";
+import showPurchaseError from "lib/showPurchaseError";
+import { isInterstitialReady, loadInterstitial } from "lib/startAd";
+import uninstallPlugin, { confirmUninstall } from "lib/uninstallPlugin";
 import markdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import markdownItFootnote from "markdown-it-footnote";
@@ -24,7 +33,7 @@ import helpers from "utils/helpers";
 import loadMimeTypes from "utils/mimeTypes";
 import Url from "utils/Url";
 import { isVersionGreater } from "utils/version";
-import view, { cleanups } from "./plugin.view.js";
+import view from "./plugin.view.js";
 
 let $lastPluginPage;
 
@@ -46,10 +55,13 @@ export default async function PluginInclude(
 	}
 
 	const $page = Page(strings["plugin"]);
-	let installed = await fsOperation(PLUGIN_DIR, id).exists();
+	const activeInstall = getInstallUsing(id);
+	const cleanups = [trackInstalls($page)];
+	let installed = await isPluginInstalled(id);
 	let plugin = {};
 	let currentVersion = "";
 	let purchased = false;
+	let pending = false;
 	let cancelled = false;
 	let update = false;
 	let isPaid = false;
@@ -80,75 +92,20 @@ export default async function PluginInclude(
 		});
 	};
 
+	cleanups.push(
+		onPurchaseChange(({ productId }) => {
+			if (productId !== product?.productId) return;
+			refreshPurchase().then(render, console.error);
+		}),
+	);
+
 	$lastPluginPage = $page;
 	app.append($page);
 	helpers.showAd();
 
 	try {
 		if (installed) {
-			const manifest = Url.join(PLUGIN_DIR, id, "plugin.json");
-			const installedPlugin = await fsOperation(manifest)
-				.readFile("json")
-				.catch((err) => {
-					alert(`Failed to load plugin metadata: ${manifest}`);
-					console.error(err);
-				});
-			const { author } = installedPlugin;
-			const readme = Url.join(
-				PLUGIN_DIR,
-				id,
-				installedPlugin.readme || "readme.md",
-			);
-			const description = await fsOperation(readme)
-				.readFile("utf8")
-				.catch((err) => {
-					alert(`Failed to load plugin readme: ${readme}`);
-					console.error(err);
-				});
-			let changelogs = "";
-			if (installedPlugin.changelogs) {
-				const changelogPath = Url.join(
-					PLUGIN_DIR,
-					id,
-					installedPlugin.changelogs,
-				);
-				const changelogExists = await fsOperation(changelogPath).exists();
-				if (changelogExists) {
-					changelogs = await fsOperation(changelogPath).readFile("utf8");
-				}
-			}
-
-			let icon;
-			if (installedPlugin.icon) {
-				const iconPath = Url.join(PLUGIN_DIR, id, installedPlugin.icon);
-				const iconData = await fsOperation(iconPath).readFile();
-				const mimeTypes = await loadMimeTypes();
-				const iconMimeType =
-					mimeTypes.lookup(installedPlugin.icon) || "image/png";
-				icon = URL.createObjectURL(
-					new Blob([iconData], { type: iconMimeType }),
-				);
-			}
-			plugin = {
-				id,
-				icon,
-				name: installedPlugin.name,
-				version: installedPlugin.version,
-				author: author.name,
-				author_github: author.github,
-				source: installedPlugin.source,
-				license: installedPlugin.license,
-				keywords: installedPlugin.keywords,
-				contributors: installedPlugin.contributors,
-				repository: installedPlugin.repository,
-				supported_editor: installedPlugin.supported_editor,
-				description,
-				changelogs,
-			};
-
-			unsupportedEditor = installedPlugin.supported_editor;
-			isSupported = isPluginEditorSupported(unsupportedEditor);
-			isPaid = installedPlugin.price > 0;
+			await readInstalledPlugin();
 			$page.settitle(plugin.name);
 			render();
 		}
@@ -184,7 +141,7 @@ export default async function PluginInclude(
 
 					if (!Number.parseFloat(remotePlugin.price)) return;
 
-					isPaid = remotePlugin.price > 0;
+					isPaid = Number.parseFloat(remotePlugin.price) > 0;
 					purchased = remotePlugin.owned;
 					price = `${remotePlugin.currencySymbol ?? ""}${remotePlugin.price}`;
 
@@ -199,13 +156,20 @@ export default async function PluginInclude(
 								remotePlugin.sku,
 							]);
 							if (product) {
-								const purchase = await getPurchase(product.productId);
-								purchased = !!purchase;
+								const purchase = await refreshPurchase();
 								price = product.price;
-								purchaseToken = purchase?.purchaseToken;
+								if (purchase) {
+									watchPurchase({
+										productId: product.productId,
+										name: plugin.name,
+										pluginId: id,
+										purchaseToken: purchase.purchaseToken,
+										pending,
+									});
+								}
 							}
 						} catch (error) {
-							helpers.error(error);
+							showPurchaseError(error);
 						}
 					}
 				}
@@ -216,8 +180,21 @@ export default async function PluginInclude(
 			}
 		})();
 
-		$page.settitle(plugin.name);
+		if (cancelled) return;
+		cleanups.push(onPluginInstalled(showInstalled));
+		// An install may have started or ended while the store was asked.
+		const pluginInstall = activeInstall ?? getInstallUsing(id);
+		if (!plugin.id && pluginInstall?.id === id) {
+			await showUntilInstalled(pluginInstall);
+		} else if (isValidSource(plugin.source)) {
+			installed = await isPluginInstalled(id);
+			await refreshUrlPlugin();
+		}
+		if (cancelled) return;
+
+		if (plugin.id) $page.settitle(plugin.name);
 		render();
+		if (activeInstall) showResultOf(activeInstall);
 
 		if (installOnRender && !installed) {
 			const $button = $page.get('[data-type="install"], [data-type="buy"]');
@@ -230,46 +207,162 @@ export default async function PluginInclude(
 		loader.removeTitleLoader();
 	}
 
+	async function showResultOf(pluginInstall) {
+		await pluginInstall.finished.catch(() => {});
+		if (cancelled) return;
+		installed = await isPluginInstalled(id);
+		if (pluginInstall.status === "installed") update = false;
+		if (!cancelled) render();
+	}
+
+	async function showInstalled(installedId) {
+		if (installedId !== id) return;
+		installed = true;
+		update = false;
+		await refreshUrlPlugin();
+		if (!cancelled) render();
+	}
+
+	/**
+	 * The store doesn't know the plugin, so its details come with the install.
+	 * Without them there is nothing to show, so the page closes if it fails.
+	 */
+	async function showUntilInstalled(pluginInstall) {
+		$page.settitle(pluginInstall.name);
+		$page.body = (
+			<div className="main" id="plugin">
+				<InstallProgress id={id} />
+			</div>
+		);
+		await pluginInstall.finished.catch(() => {});
+		if (cancelled) return;
+		installed = await isPluginInstalled(id);
+		if (installed) await readInstalledPlugin();
+		else $page.hide();
+	}
+
+	/** Shows what was installed from a URL instead of the store's details. */
+	async function refreshUrlPlugin() {
+		if (!installed) return;
+		try {
+			const { source } = await readManifest();
+			if (plugin.id && isValidSource(source)) return;
+			await readInstalledPlugin();
+			$page.settitle(plugin.name);
+		} catch (error) {
+			console.error(error);
+		}
+	}
+
+	function readManifest() {
+		return fsOperation(PLUGIN_DIR, id, "plugin.json").readFile("json");
+	}
+
+	async function readInstalledPlugin() {
+		const installedPlugin = await readManifest().catch((err) => {
+			const manifest = Url.join(PLUGIN_DIR, id, "plugin.json");
+			alert(`Failed to load plugin metadata: ${manifest}`);
+			console.error(err);
+		});
+		const { author } = installedPlugin;
+		const readme = Url.join(
+			PLUGIN_DIR,
+			id,
+			installedPlugin.readme || "readme.md",
+		);
+		const description = await fsOperation(readme)
+			.readFile("utf8")
+			.catch((err) => {
+				alert(`Failed to load plugin readme: ${readme}`);
+				console.error(err);
+				return "";
+			});
+		let changelogs = "";
+		if (installedPlugin.changelogs) {
+			const changelogPath = Url.join(
+				PLUGIN_DIR,
+				id,
+				installedPlugin.changelogs,
+			);
+			const changelogExists = await fsOperation(changelogPath).exists();
+			if (changelogExists) {
+				changelogs = await fsOperation(changelogPath).readFile("utf8");
+			}
+		}
+
+		let icon;
+		const iconPath = Url.join(PLUGIN_DIR, id, installedPlugin.icon || "");
+		if (installedPlugin.icon && (await fsOperation(iconPath).exists())) {
+			const iconData = await fsOperation(iconPath).readFile();
+			const mimeTypes = await loadMimeTypes();
+			const iconMimeType =
+				mimeTypes.lookup(installedPlugin.icon) || "image/png";
+			icon = URL.createObjectURL(new Blob([iconData], { type: iconMimeType }));
+		}
+		plugin = {
+			id,
+			icon,
+			name: installedPlugin.name,
+			version: installedPlugin.version,
+			author: author.name,
+			author_github: author.github,
+			source: installedPlugin.source,
+			license: installedPlugin.license,
+			keywords: installedPlugin.keywords,
+			contributors: installedPlugin.contributors,
+			repository: installedPlugin.repository,
+			supported_editor: installedPlugin.supported_editor,
+			description,
+			changelogs,
+		};
+
+		unsupportedEditor = installedPlugin.supported_editor;
+		isSupported = isPluginEditorSupported(unsupportedEditor);
+		isPaid = installedPlugin.price > 0;
+		currentVersion = "";
+		minVersionCode = -1;
+	}
+
 	async function install() {
 		try {
-			await Promise.all([
-				loadAd(this),
-				installPlugin(plugin.source || id, plugin.name, purchaseToken),
-			]);
+			const adLoad = loadAd();
+			await installPlugin(plugin.source || id, plugin.name, purchaseToken, {
+				pluginId: id,
+			});
 			if (onInstall) onInstall(plugin);
+			if (cancelled) return;
 			installed = true;
 			update = false;
-			if (!plugin.price) {
-				await helpers.showInterstitialIfReady();
-			}
 			render();
+			await showAdAfter(adLoad);
 		} catch (err) {
-			window.log("error", err);
-			helpers.error(err);
+			// The install notification already shows the error.
+			if (!isInstallCancelled(err)) window.log("error", err);
 		}
+	}
+
+	async function askToUninstall() {
+		if (!(await confirmUninstall(plugin.name))) return;
+		for (const $button of $page.getAll(".action-buttons .btn")) {
+			$button.disabled = true;
+		}
+		await uninstall();
 	}
 
 	async function uninstall() {
 		try {
-			const pluginDir = Url.join(PLUGIN_DIR, plugin.id);
-			const state = await InstallState.new(plugin.id);
-			await Promise.all([
-				loadAd(this),
-				fsOperation(pluginDir).delete(),
-				state.delete(state.storeUrl),
-			]);
-			acode.unmountPlugin(plugin.id);
+			const adLoad = loadAd();
+			await uninstallPlugin(plugin.id);
 			if (onUninstall) onUninstall(plugin.id);
 			installed = false;
 			update = false;
-			if (!plugin.price) {
-				await helpers.showInterstitialIfReady();
-			}
 			render();
+			await showAdAfter(adLoad);
 		} catch (err) {
 			console.log("Uninstall error", err);
 			window.log("error", err);
 			helpers.error(err);
+			render();
 		}
 	}
 
@@ -321,14 +414,19 @@ export default async function PluginInclude(
 				return;
 			}
 
-			iap.setPurchaseUpdatedListener(
-				...purchaseListener(onpurchase, onerror, product.productId),
+			const [onupdate, onfail, resume] = purchaseListener(
+				onpurchase,
+				onerror,
+				product.productId,
+				{ name: plugin.name, pluginId: id },
 			);
+			iap.setPurchaseUpdatedListener(onupdate, onfail);
 			$button.textContent = strings["loading..."];
-			await helpers.promisify(iap.purchase, product.productId);
+			if (await resume()) return;
+			await helpers.promisify(iap.purchase, product.productId).catch(onfail);
 
-			async function onpurchase(e) {
-				const purchase = await getPurchase(product.productId);
+			async function onpurchase(purchase) {
+				if (!purchase) throw new Error(strings["store purchase not found"]);
 				await fetch(Url.join(config.API_BASE, "plugin/order"), {
 					method: "POST",
 					headers: {
@@ -336,26 +434,34 @@ export default async function PluginInclude(
 					},
 					body: JSON.stringify({
 						id: plugin.id,
-						token: purchase?.purchaseToken,
+						token: purchase.purchaseToken,
 						package: BuildInfo.packageName,
 					}),
 				});
-				purchaseToken = purchase?.purchaseToken;
-				purchased = !!purchase;
+				purchaseToken = purchase.purchaseToken;
+				purchased = true;
 				$button.textContent = oldText;
+				setPending(false);
 				install();
 			}
 
-			async function onerror(error) {
-				helpers.error(error);
+			function onerror(error) {
+				showPurchaseError(error);
 				$button.textContent = oldText;
+				setPending(error === strings["purchase pending"]);
 			}
 		} catch (error) {
 			window.log("error", "Failed to buy:");
 			window.log("error", error);
-			helpers.error(error);
+			showPurchaseError(error);
 			$button.textContent = oldText;
 		}
+	}
+
+	function setPending(value) {
+		if (pending === value) return;
+		pending = value;
+		render();
 	}
 
 	async function refund(e) {
@@ -390,7 +496,6 @@ export default async function PluginInclude(
 		}
 
 		try {
-			if (!product) throw new Error("Product not found");
 			$button.textContent = strings["loading..."];
 			const res = await fetch(Url.join(config.API_BASE, "plugin/refund"), {
 				method: "POST",
@@ -431,6 +536,8 @@ export default async function PluginInclude(
 	}
 
 	async function render() {
+		// An install that is still downloading may bring the details later.
+		if (!plugin.id) return;
 		const pluginSettings = settings.uiSettings[`plugin-${plugin.id}`];
 		$page.body = view({
 			...plugin,
@@ -464,6 +571,7 @@ export default async function PluginInclude(
 						.render(plugin.changelogs)
 				: null,
 			purchased,
+			pending,
 			installed,
 			update,
 			isPaid,
@@ -471,7 +579,7 @@ export default async function PluginInclude(
 			buy,
 			refund,
 			install,
-			uninstall,
+			uninstall: askToUninstall,
 			currentVersion,
 			minVersionCode,
 			isSupported,
@@ -586,23 +694,33 @@ export default async function PluginInclude(
 		}
 	}
 
-	async function loadAd(el) {
-		if (!helpers.canShowAds()) return;
+	async function loadAd() {
+		// Paid plugins never show an ad afterwards.
+		if (plugin.price || !helpers.canShowAds()) return;
 		try {
-			if (!(await interstitialAd?.isLoaded())) {
-				const oldText = el.textContent;
-				el.textContent = strings["loading..."];
-				await interstitialAd?.load();
-				el.textContent = oldText;
-			}
+			if (!(await isInterstitialReady())) await loadInterstitial();
 		} catch (error) {
 			console.warn("Failed to load plugin page ad.", error);
 		}
 	}
 
+	async function showAdAfter(adLoad) {
+		await adLoad;
+		if (cancelled || plugin.price) return;
+		await helpers.showInterstitialIfReady();
+	}
+
 	async function getPurchase(sku) {
 		const purchases = await helpers.promisify(iap.getPurchases);
 		const purchase = purchases.find((p) => p.productIds.includes(sku));
+		return purchase;
+	}
+
+	async function refreshPurchase() {
+		const purchase = await getPurchase(product.productId);
+		pending = purchase?.purchaseState === iap.PURCHASE_STATE_PENDING;
+		purchased = !!purchase && !pending;
+		purchaseToken = purchased ? purchase.purchaseToken : undefined;
 		return purchase;
 	}
 }

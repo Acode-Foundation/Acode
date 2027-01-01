@@ -2,6 +2,9 @@ import { executeCommand, getRegisteredCommands } from "cm/commandRegistry";
 import { focusEditorIfEditable } from "cm/editorReadOnly";
 import palette from "components/palette";
 import helpers from "utils/helpers";
+import paletteItem from "../paletteItem";
+
+const MAX_RECENT_COMMANDS = 11;
 
 export default async function commandPalette() {
 	const recentCommands = RecentlyUsedCommands();
@@ -13,23 +16,26 @@ export default async function commandPalette() {
 	});
 
 	function generateHints() {
-		const registeredCommands = getRegisteredCommands();
-		const hints = [];
+		const commands = new Map(
+			getRegisteredCommands().map((command) => [command.name, command]),
+		);
+		const recent = recentCommands.commands.filter((name) => commands.has(name));
+		const names = new Set([...recent, ...commands.keys()]);
 
-		registeredCommands.forEach(({ name, description, key }) => {
-			const keyLabel = key ? key.split("|")[0] : "";
-			const item = (recentlyUsed) => ({
+		return Array.from(names, (name, index) => {
+			const { description, key } = commands.get(name);
+			const title = description ?? name;
+			const shortcut = key ? key.split("|")[0] : "";
+			return {
 				value: name,
-				text: `<span ${recentlyUsed ? `data-str='${strings["recently used"]}'` : ""}>${description ?? name}</span><small>${keyLabel}</small>`,
-			});
-			if (recentCommands.commands.includes(name)) {
-				hints.unshift(item(true));
-				return;
-			}
-			hints.push(item(false));
+				search: `${title} ${shortcut} ${name}`,
+				text: paletteItem({
+					title,
+					badge: index < recent.length ? strings["recently used"] : "",
+					shortcut,
+				}),
+			};
 		});
-
-		return hints;
 	}
 
 	function onselect(value) {
@@ -54,14 +60,10 @@ function RecentlyUsedCommands() {
 		 * @returns {void}
 		 */
 		push(command) {
-			const { commands } = this;
-			if (commands.length > 10) {
-				commands.pop();
-			}
-			if (commands.includes(command)) {
-				commands.splice(commands.indexOf(command), 1);
-			}
-			commands.unshift(command);
+			const commands = [
+				command,
+				...this.commands.filter((name) => name !== command),
+			].slice(0, MAX_RECENT_COMMANDS);
 			localStorage.setItem("recentlyUsedCommands", JSON.stringify(commands));
 		},
 	};

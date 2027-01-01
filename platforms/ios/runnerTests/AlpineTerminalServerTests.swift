@@ -1,6 +1,8 @@
+import AcodeAlpine
 import Network
 import XCTest
 import WebKit
+@testable import runner
 
 @MainActor
 final class AlpineTerminalServerTests: BridgeTestCase {
@@ -27,6 +29,104 @@ final class AlpineTerminalServerTests: BridgeTestCase {
         _ = try await webView.callAsyncJavaScript(Self.prelude + #"""
             await request('/terminals/' + pid + '/terminate', {});
             """#, arguments: ["pid": pid], in: nil, contentWorld: .page)
+    }
+
+    func testOnlyServersFromATerminalCountAfterLeavingItsSession() async throws {
+        let webView = try await editorWebView()
+        let listener = "nc -lk -p 18991 -e true"
+        let pid = try await webView.callAsyncJavaScript(Self.prelude + #"""
+            await Executor.execute('setsid ' + listener + ' >/dev/null 2>&1 &', true);
+            if (!await waitFor(async () => (await processes()).includes('nc'), 50)) throw new Error('No listener');
+            return (await request('/terminals', {cols:80, rows:24})).data.trim();
+            """#, arguments: ["listener": listener], in: nil, contentWorld: .page) as? String ?? ""
+        XCTAssertFalse(alpine_terminal_serving(), "A plugin or language server is not terminal work")
+        let socket = RawWebSocket()
+        try await socket.open("/terminals/\(pid)")
+        try await socket.send("killall nc; setsid \(listener) >/dev/null 2>&1 &\r")
+        let detected = try await waitForServer(true)
+        XCTAssertTrue(detected, "A server in its own session was not seen as running")
+        try await socket.send("killall nc\r")
+        let ended = try await waitForServer(false)
+        XCTAssertTrue(ended, "A stopped server still counts as running")
+        socket.close()
+        _ = try await webView.callAsyncJavaScript(Self.prelude + #"""
+            await request('/terminals/' + pid + '/terminate', {});
+            """#, arguments: ["pid": pid], in: nil, contentWorld: .page)
+    }
+
+    func testAShellCountsAsBusyOnlyWhileItIsNotWaitingForInput() async throws {
+        let webView = try await editorWebView()
+        let pid = try await webView.callAsyncJavaScript(Self.prelude + #"""
+            return (await request('/terminals', {cols:80, rows:24})).data.trim();
+            """#, arguments: [:], in: nil, contentWorld: .page) as? String ?? ""
+        let socket = RawWebSocket()
+        try await socket.open("/terminals/\(pid)")
+        try await expectBusy(false, "A new shell at its prompt")
+        try await socket.send("for ((i = 0; i < 1000000000; i++)); do :; done\r")
+        try await expectBusy(true, "A loop of builtins")
+        try await socket.send("\u{03}")
+        try await expectBusy(false, "A shell after Ctrl-C")
+        try await socket.send("read answer\r")
+        try await expectBusy(false, "A script waiting for an answer")
+        try await socket.send("yes\r")
+        try await socket.send("exec sh\r")
+        try await expectBusy(false, "Another shell started with exec")
+        try await socket.send("exec sleep 600\r")
+        try await expectBusy(true, "A command started with exec")
+        socket.close()
+        _ = try await webView.callAsyncJavaScript(Self.prelude + #"""
+            await request('/terminals/' + pid + '/terminate', {});
+            """#, arguments: ["pid": pid], in: nil, contentWorld: .page)
+    }
+
+    func testATerminalOpeningWhileAcodeLeavesKeepsItsPageAwakeUntilReleased() async throws {
+        let server = TerminalServer.shared
+        defer { server.setUnattended(false) }
+        let webView = try await editorWebView()
+        _ = try await webView.callAsyncJavaScript(Self.prelude + "return true;", arguments: [:], in: nil, contentWorld: .page)
+        for released in [false, true] {
+            server.setUnattended(false)
+            let pid = try await openTerminal {
+                server.setUnattended(true)
+                if released { server.releasePages() }
+            }
+            let web = try XCTUnwrap(server.session(pid)?.webRuntime)
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(web.awake?.active, !released, released ? "A stopped app stays awake" : "The page can be suspended")
+            server.terminateSession(pid)
+        }
+    }
+
+    /// Holds the guest queue, so the shell cannot start before `leave` has run.
+    private func openTerminal(whileOpening leave: () -> Void) async throws -> Int32 {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:8767/terminals")))
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"cols":80,"rows":24}"#.utf8)
+        let guestQueue = AlpineRuntime.shared.queue
+        guestQueue.suspend()
+        async let opened = URLSession.shared.data(for: request)
+        try? await Task.sleep(for: .milliseconds(500))
+        leave()
+        guestQueue.resume()
+        let (body, _) = try await opened
+        return try XCTUnwrap(Int32(String(decoding: body, as: UTF8.self)))
+    }
+
+    /// The state must hold for two seconds, so a moment between commands is not mistaken for it.
+    private func expectBusy(_ expected: Bool, _ what: String) async throws {
+        var held = 0
+        for _ in 0..<150 where held < 20 {
+            try await Task.sleep(for: .milliseconds(100))
+            held = TerminalServer.shared.busy == expected ? held + 1 : 0
+        }
+        XCTAssertEqual(held, 20, "\(what) should \(expected ? "" : "not ")count as busy")
+    }
+
+    private func waitForServer(_ expected: Bool) async throws -> Bool {
+        for _ in 0..<100 where alpine_terminal_serving() != expected {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return alpine_terminal_serving() == expected
     }
 
     func testExecuteCommandRunsOnPtyWithResponseDeadline() async throws {

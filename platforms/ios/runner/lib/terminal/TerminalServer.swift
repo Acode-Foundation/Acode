@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 
 /// Serves the AXS HTTP/WebSocket API from the host so terminal traffic never
 /// passes through emulated sockets. Guest shells are the only emulated part.
@@ -19,6 +18,8 @@ final class TerminalServer {
     private let runtime = AlpineRuntime.shared
     private(set) var shell = ""
     private var accelerated = false
+    private var unattended = false
+    private var pagesAwake = false
     private let sessions = TerminalSessionRegistry()
 
     init(queue: DispatchQueue, notifications: NotificationCenter, makeListener: @escaping LocalHTTPServer.ListenerFactory) {
@@ -26,7 +27,7 @@ final class TerminalServer {
         listener = TerminalListener(queue: queue, makeListener: makeListener)
         listener.onRequest = { [weak self] request, client in self?.route(request, client) }
         // iOS reclaims listening sockets of suspended apps; sessions outlive the listener.
-        notifications.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+        notifications.addObserver(forName: BackgroundSession.didResume, object: nil, queue: nil) { [weak self] _ in
             self?.queue.async { self?.listener.relisten() }
         }
     }
@@ -39,10 +40,30 @@ final class TerminalServer {
         for (pid, session) in sessions { self.sessions.register(session, pid: pid) }
     }
 
+    func session(_ pid: Int32) -> TerminalSession? { queue.sync { sessions.live[pid] } }
+
     var sessionIDs: [String] { queue.sync { sessions.live.keys.map(String.init) } }
     #endif
 
     var isRunning: Bool { queue.sync { listener.isRunning } }
+
+    var busy: Bool { queue.sync { sessions.live.values.contains(where: \.busy) } }
+
+    func setUnattended(_ unattended: Bool) {
+        queue.async { [self] in
+            self.unattended = unattended
+            pagesAwake = unattended
+            for session in sessions.live.values { session.setUnattended(unattended) }
+        }
+    }
+
+    /// Lets WebKit suspend the accelerated terminals. Their output must stay unblocked until Acode returns.
+    func releasePages() {
+        queue.async { [self] in
+            pagesAwake = false
+            for session in sessions.live.values { session.webRuntime?.setUnattended(false) }
+        }
+    }
 
     /// A saved tab can still attach once to receive a detached shell's exit.
     func restorableSessionIDs(_ candidates: [String]) -> [String] {
@@ -85,6 +106,8 @@ final class TerminalServer {
         // Browsers send cross-origin simple POSTs and WebSocket upgrades without a
         // preflight, so preview or in-app browser pages could otherwise run commands.
         guard Self.allows(origin: request.headers["origin"]) else { respond(403, ["error": "Origin not allowed"]); return }
+        // Other apps can reach this port and need no Origin. Open terminals stay connected meanwhile.
+        guard !unattended else { respond(503, ["error": "Acode is in the background"]); return }
         let pid = parts.count >= 2 && parts[0] == "terminals" ? Int32(parts[1]) : nil
         switch (request.method, parts.count) {
         case ("OPTIONS", _): respond(204, "")
@@ -132,7 +155,10 @@ final class TerminalServer {
                 let session = try runtime.startTerminal(shell, rows: size.rows, cols: size.cols, queue: queue)
                 queue.async { [self, session] in
                     guard listener.isRunning, !client.finished else { web?.stop(); terminate(session); return }
+                    // Acode can leave the foreground while a terminal is opening.
+                    session.setUnattended(unattended)
                     session.webRuntime = web
+                    web?.setUnattended(pagesAwake)
                     web?.onFailure = { [weak session] in
                         session?.receive(Data("\r\nWeb runtime stopped. Open a new terminal or use ACODE_LINUX=1.\r\n".utf8))
                     }

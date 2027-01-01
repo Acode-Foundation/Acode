@@ -1,0 +1,10 @@
+.theme-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+
+  .icon {
+    margin-inline-start: 8px;
+    font-size: 1.2rem;
+  }
+}

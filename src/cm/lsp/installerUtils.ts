@@ -1,3 +1,5 @@
+import type { InstallArchiveType } from "./types";
+
 const ARCH_ALIASES = {
 	aarch64: ["aarch64", "arm64", "arm64-v8a"],
 	x86_64: ["x86_64", "amd64"],
@@ -49,11 +51,30 @@ export function getArchitectureMatchers(
 export function buildShellArchCase(
 	assets: Record<string, string> | undefined | null,
 	quote: (value: unknown) => string,
+	checksums?: Record<string, string>,
 ): string {
 	return getArchitectureMatchers(assets)
-		.map(
-			({ aliases, asset }) =>
-				`\t${aliases.join("|")}) ASSET=${quote(asset)} ;;`,
-		)
+		.map(({ aliases, asset }) => {
+			const checksum = checksums
+				? ` SHA256=${quote(checksums[asset] ?? "")}`
+				: "";
+			return `\t${aliases.join("|")}) ASSET=${quote(asset)}${checksum} ;;`;
+		})
 		.join("\n");
+}
+
+export function normalizeArchiveType(value: unknown): InstallArchiveType {
+	return value === "binary" || value === "tar.gz" ? value : "zip";
+}
+
+export function normalizeStringMap(
+	value: unknown,
+): Record<string, string> | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, entry]) => [
+			key,
+			String(entry ?? "").trim(),
+		]),
+	);
 }

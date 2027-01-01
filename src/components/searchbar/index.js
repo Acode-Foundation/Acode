@@ -21,6 +21,7 @@ function searchBar(
 	let hideOnBlur = true;
 	let timeout = null;
 	let closed = false;
+	let inputCount = 0;
 	const searchClones = new Map();
 	const $searchInput = Ref();
 	/**@type {HTMLDivElement} */
@@ -74,7 +75,7 @@ function searchBar(
 		}
 
 		releaseSearchClones();
-		$list.content = children;
+		restoreList();
 		$container.classList.add("hide");
 		setTimeout(() => {
 			$container.remove();
@@ -82,6 +83,7 @@ function searchBar(
 	}
 
 	function search() {
+		inputCount++;
 		if (timeout) clearTimeout(timeout);
 		timeout = setTimeout(searchNow.bind(this), 500);
 	}
@@ -92,9 +94,10 @@ function searchBar(
 	async function searchNow() {
 		if (closed) return;
 		const val = $searchInput.value.toLowerCase();
+		const searchedInput = inputCount;
 
 		if (!val) {
-			$list.content = children;
+			restoreList();
 			return;
 		}
 
@@ -116,9 +119,15 @@ function searchBar(
 			result = filterList(val);
 		}
 
-		if (closed) return;
+		if (closed || searchedInput !== inputCount) return;
 		$list.textContent = "";
 		$list.append(...(cloneResults ? buildSearchContent(result, val) : result));
+	}
+
+	/** The items may have changed since the search began, so the page is told. */
+	function restoreList() {
+		$list.content = children;
+		$list.dispatchEvent(new Event("search-restore"));
 	}
 
 	/**

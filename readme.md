@@ -41,7 +41,7 @@ Acode/
 |- platforms/ios/         - iOS app, native services (runner/lib), terminal runtime, and tests
 |
 |- tests/                 - Unit tests (Vitest)
-|- docs/                  - Platform notes (iOS port, iOS advertising)
+|- docs/                  - Platform notes (iOS port)
 |- dev/                   - CLI tools for building, string manipulation, and more
 </pre>
 
@@ -67,7 +67,7 @@ Clone the repository, then install dependencies with `npm ci`. Build scripts liv
 - **Android:** set `package.json.androidPackageId` to `com.foxdebug.acode` (paid) or `com.foxdebug.acodefree` (free), then run `npm run build -- android dev apk`. Paid builds exclude AdMob and its SDKs. Android builds use Java 26, the Gradle 9.8 RC3 wrapper and Android Gradle Plugin 9.4.1.
 - **iOS:** copy `platforms/ios/Config.xcconfig.example` to `platforms/ios/Config.xcconfig` on a new checkout and keep only local signing settings in it. Then run `npm run dev:ios` to install with live reload on a connected iPhone or simulator, or `npm run build -- ios` to create an App Store archive. iOS has one free app whose bundle ID comes from `package.json.appleAppId`, built with the `runner` scheme. Version, build number, display name and bundle ID are synced into the Xcode project from `package.json` by `dev/sync.js` on every build.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed setup, build and test instructions, [docs/ios-port.md](docs/ios-port.md) for iOS platform notes, and [docs/ios-advertising.md](docs/ios-advertising.md) for the iOS advertising setup.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed setup, build, iOS advertising, and test instructions, and [docs/ios-port.md](docs/ios-port.md) for iOS platform notes.
 
 The iOS terminal runs ARM64 Alpine Linux in an emulator behind the same terminal UI and AXS server as Android. See [its runtime sources, build requirements, and compatibility limits](platforms/ios/Alpine/README.md).
 

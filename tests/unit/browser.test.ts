@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("lib/settings", () => ({ default: { value: { appTheme: "system" } } }));
 vi.mock("theme/list", () => ({
-	default: { get: () => ({ toJSON: () => ({ type: "dark" }) }) },
+	default: { resolve: () => ({ toJSON: () => ({ type: "dark" }) }) },
 }));
 
 afterEach(() => vi.unstubAllGlobals());

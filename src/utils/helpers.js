@@ -4,12 +4,25 @@ import escapeStringRegexp from "escape-string-regexp";
 import adRewards from "lib/adRewards";
 import config from "lib/config";
 import fileIcons from "lib/fileIcons";
-import { interstitialAd, requestBannerForPage } from "lib/startAd";
+import proPrompt from "lib/proPrompt";
+import {
+	isInterstitialReady,
+	requestBannerForPage,
+	showInterstitial,
+} from "lib/startAd";
+import openProPage from "pages/pro";
 import { isBinaryFile } from "./binaryExtensions";
 import { isPlayStoreInstall } from "./installSource";
 import path from "./Path";
 import Uri from "./Uri";
 import Url from "./Url";
+
+/** Opening text peaks at about this many times its size across the app and its WebView. */
+const OPEN_MEMORY_FACTOR = 8;
+/** Bytes. Android can report no memory to spare long before a file this small fails to open. */
+const SMALL_FILE_SIZE = 5_000_000;
+const MEMORY_ERROR =
+	/OutOfMemoryError|allocation failed|Invalid string length/i;
 
 export default {
 	/**
@@ -91,15 +104,17 @@ export default {
 			}
 		});
 
-		if (sortByName) {
-			dir.sort(compare);
-			file.sort(compare);
-		}
+		if (!sortByName) return dir.concat(file);
+		return sortEntriesByName(dir).concat(sortEntriesByName(file));
 
-		return dir.concat(file);
-
-		function compare(a, b) {
-			return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+		function sortEntriesByName(entries) {
+			return entries
+				.map((entry) => ({ entry, sortKey: entry.name.toLowerCase() }))
+				.sort((a, b) => {
+					if (a.sortKey === b.sortKey) return 0;
+					return a.sortKey < b.sortKey ? -1 : 1;
+				})
+				.map(({ entry }) => entry);
 		}
 	},
 	/**
@@ -160,6 +175,9 @@ export default {
 		}
 		if (/ENOSPC|No space left on device/i.test(msg)) {
 			return strings["error-no-space"];
+		}
+		if (MEMORY_ERROR.test(msg)) {
+			return strings["error-no-memory"];
 		}
 		if (
 			/UnknownHostException|ConnectException|SocketTimeoutException|ECONNREFUSED|ETIMEDOUT/i.test(
@@ -282,7 +300,9 @@ export default {
 			}
 		}
 
-		return match ? match.name + url.slice(match.url.length) : url;
+		return match
+			? match.name + Url.unescapeName(url, url.slice(match.url.length))
+			: url;
 	},
 	/**
 	 * Updates uri of all active which matches the oldUrl as location
@@ -299,7 +319,11 @@ export default {
 			const fileUrl = Url.parse(file.uri).url;
 			if (new RegExp("^" + escapeStringRegexp(url)).test(fileUrl)) {
 				if (newUrl) {
-					file.uri = Url.join(newUrl, file.filename);
+					const path = Url.unescapeName(url, fileUrl.slice(url.length));
+					file.uri = Url.joinName(
+						newUrl,
+						path.startsWith("/") ? path : file.filename,
+					);
 				} else {
 					file.uri = null;
 				}
@@ -312,17 +336,16 @@ export default {
 	canShowAds() {
 		return Boolean(!config.HAS_PRO && adRewards.canShowAds());
 	},
+	/** Shows a full-screen ad or, once in a while, the Pro page in its place. */
 	async showInterstitialIfReady() {
 		if (!this.canShowAds()) return false;
-		if (
-			typeof interstitialAd?.isLoaded === "function" &&
-			typeof interstitialAd?.show === "function" &&
-			(await interstitialAd?.isLoaded())
-		) {
-			interstitialAd.show();
+		if (proPrompt.isDue() && (await isInterstitialReady())) {
+			openProPage({ source: "ad" }).catch(console.error);
 			return true;
 		}
-		return false;
+		const shown = await showInterstitial();
+		if (shown) proPrompt.recordAd();
+		return shown;
 	},
 	/**
 	 * Displays ad on the current page
@@ -430,7 +453,7 @@ export default {
 			if (
 				!(isExternalStorageUri || isTermuxUri || isAcodeTerminalPublicSafUri)
 			) {
-				return Url.join(baseUri, name);
+				return Url.joinName(baseUri, name);
 			}
 
 			let fullUri = baseUri;
@@ -554,6 +577,33 @@ export default {
 	getStatMtime(stat) {
 		return this.normalizeMtime(
 			stat?.modifiedDate ?? stat?.lastModified ?? stat?.mtime,
+		);
+	},
+	/**
+	 * Whether an operation failed because memory ran out.
+	 * @param {Error|string} error
+	 * @returns {boolean}
+	 */
+	isMemoryError(error) {
+		return MEMORY_ERROR.test(this.errorMessage(error));
+	},
+	/**
+	 * Whether opening a file as text can use up the device's memory.
+	 * Files of unknown size count as small.
+	 * @param {{length?: number, size?: number}} [stat]
+	 */
+	isLargeFile(stat) {
+		return Number(stat?.length ?? stat?.size) > SMALL_FILE_SIZE;
+	},
+	/**
+	 * Whether the device has the memory to open a file as text.
+	 * @param {{length?: number, size?: number}} [stat]
+	 */
+	hasMemoryToOpen(stat) {
+		if (!this.isLargeFile(stat)) return true;
+		const size = Number(stat.length ?? stat.size);
+		return (
+			window.Android?.hasDeviceMemoryFor?.(size * OPEN_MEMORY_FACTOR) ?? true
 		);
 	},
 	isBinary(file) {

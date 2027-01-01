@@ -37,6 +37,9 @@ import _template from "./fileBrowser.hbs";
 import _list from "./list.hbs";
 import util from "./util";
 
+/** Losing storage permission restarts the app, so a successful check stays true. */
+let isInternalStorageReadable = false;
+
 /**
  * @typedef {{url: String, name: String}} Location
  */
@@ -292,7 +295,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 
 					let zipName = Url.basename(zipFile).replace(/\.zip$/, "");
 					const targetDir = currentDir.url;
-					let extractDir = Url.join(targetDir, zipName);
+					let extractDir = Url.joinName(targetDir, zipName);
 
 					try {
 						const zipContent = await fsOperation(zipFile).readFile();
@@ -301,7 +304,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 						const targetFs = fsOperation(targetDir);
 						if (await fsOperation(extractDir).exists()) {
 							zipName = `${zipName}_${helpers.uuid()}`;
-							extractDir = Url.join(targetDir, zipName);
+							extractDir = Url.joinName(targetDir, zipName);
 						}
 						await targetFs.createDirectory(zipName);
 
@@ -330,7 +333,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 							parts = parts.filter((d) => d);
 							const cd = parts.shift();
 							if (!cd) return;
-							const newParent = Url.join(parent, cd);
+							const newParent = Url.joinName(parent, cd);
 
 							const isLast = parts.length === 0;
 							const needDir = !isLast || wantDirEnd;
@@ -408,7 +411,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 							correctFile = sanitizeZipPath(correctFile, isDirEntry);
 							if (!correctFile) continue;
 
-							const fileUrl = Url.join(extractDir, correctFile);
+							const fileUrl = Url.joinName(extractDir, correctFile);
 
 							if (isDirEntry) {
 								await createFileRecursive(extractDir, correctFile, true);
@@ -556,7 +559,10 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 									"Are you sure you want to remove {count} saved paths?"
 								).replace("{count}", removable.length);
 
-					const confirmation = await confirm(strings.warning, message);
+					const confirmation = await confirm(strings.warning, message, false, {
+						confirmText: strings.remove,
+						danger: true,
+					});
 					if (!confirmation) break;
 
 					isSelectionMode = false;
@@ -623,10 +629,10 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 										}
 									}
 								};
-								await addDirToZip(url, zip.folder(Url.basename(url)));
+								await addDirToZip(url, zip.folder(Url.entryName(url)));
 							} else {
 								const content = await fs.readFile();
-								zip.file(Url.basename(url), content);
+								zip.file(Url.entryName(url), content);
 							}
 						}
 
@@ -663,14 +669,19 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 						selectedItems.size === 1
 							? strings["delete entry"].replace(
 									"{name}",
-									Array.from(selectedItems)[0].split("/").pop(),
+									Url.entryName(Array.from(selectedItems)[0]),
 								)
 							: strings["delete entries"].replace(
 									"{count}",
 									selectedItems.size,
 								);
 
-					const confirmation = await confirm(strings.warning, confirmMessage);
+					const confirmation = await confirm(
+						strings.warning,
+						confirmMessage,
+						false,
+						{ confirmText: strings.delete, danger: true },
+					);
 					if (!confirmation) break;
 
 					const loadingDialog = loader.create(
@@ -1031,7 +1042,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 				for (const url of copiedItems) {
 					const fs = fsOperation(url);
 					const stat = await fs.stat();
-					const name = stat.name || Url.basename(url);
+					const name = stat.name || Url.entryName(url);
 
 					const result = await copyEntry(url, targetDirUrl, {
 						name,
@@ -1049,7 +1060,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 								return false;
 							}
 
-							const possibleConflictUrl = Url.join(targetDirUrl, name);
+							const possibleConflictUrl = Url.joinName(targetDirUrl, name);
 							if (!(await fsOperation(possibleConflictUrl).exists())) {
 								return true;
 							}
@@ -1074,6 +1085,8 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 											name,
 										)
 									: `"${name}" already exists in this location.`,
+								false,
+								{ confirmText: strings.overwrite, danger: true },
 							);
 							if (!confirmation) return false;
 
@@ -1394,7 +1407,15 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 							message = strings["remove entry"].replace("{name}", name);
 						}
 
-						const confirmation = await confirm(strings.warning, message);
+						const confirmation = await confirm(
+							strings.warning,
+							message,
+							false,
+							{
+								confirmText: uuid ? strings.remove : strings.delete,
+								danger: true,
+							},
+						);
 						if (!confirmation) break;
 						await deleteFunction();
 						break;
@@ -1550,19 +1571,24 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 		}
 
 		async function listAllStorages() {
-			let hasInternalStorage = !!Bridge.file.externalRootDirectory;
+			const { internalStorageDirectory } = Bridge.file;
+			let hasInternalStorage = !!internalStorageDirectory;
 			allStorages.length = 0;
 
-			if (ANDROID_SDK_INT === 29) {
-				const rootDirName = Bridge.file.externalRootDirectory;
+			if (ANDROID_SDK_INT === 29 && !isInternalStorageReadable) {
 				const testDirName = "Acode_Test_file" + helpers.uuid();
-				const testDirFs = fsOperation(Url.join(rootDirName, testDirName));
+				const testDirFs = fsOperation(
+					Url.join(internalStorageDirectory, testDirName),
+				);
 
 				try {
-					await fsOperation(rootDirName).createDirectory(testDirName);
+					await fsOperation(internalStorageDirectory).createDirectory(
+						testDirName,
+					);
 					await testDirFs.createFile("test" + helpers.uuid());
 
 					hasInternalStorage = !!(await testDirFs.lsDir()).length;
+					isInternalStorageReadable = hasInternalStorage;
 				} catch (error) {
 					console.error(error);
 				} finally {
@@ -1576,7 +1602,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 				util.pushFolder(
 					allStorages,
 					"Internal storage",
-					Bridge.file.externalRootDirectory,
+					internalStorageDirectory,
 					{
 						uuid: "internal-storage",
 						notRemovable: true,
@@ -1850,7 +1876,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 				const files = Object.keys(projectFiles); // All project files
 
 				newUrl = await fs.createDirectory(projectName);
-				projectLocation = Url.join(url, projectName, "/");
+				projectLocation = Url.join(Url.joinName(url, projectName), "/");
 				await createProject(files); // Creating project
 				loader.destroy();
 				return newUrl;
@@ -1903,7 +1929,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 		 */
 		function pushToNavbar(name, url, action) {
 			if (!url) return;
-			const displayName = name || Url.basename(url) || url;
+			const displayName = name || Url.entryName(url) || url;
 			$navigation.append(
 				<span
 					id={getNavId(url)}
@@ -1921,6 +1947,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 				actionStack.push({
 					id: url,
 					action,
+					isStep: true,
 				});
 			}
 		}
@@ -1936,7 +1963,7 @@ function FileBrowserInclude(mode, info, doesOpenLast = true) {
 			const lastState = states.pop();
 			if (!lastState || !lastState.url) return;
 			const { url } = lastState;
-			const name = lastState.name || Url.basename(url) || url;
+			const name = lastState.name || Url.entryName(url) || url;
 			let { url: lastUrl, name: lastName } = currentDir;
 
 			while (states.length) {

@@ -5,6 +5,7 @@ import AudioPlayer from "components/audioPlayer";
 import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
 import loader from "dialogs/loader";
+import { filesize } from "filesize";
 import { reopenWithNewEncoding } from "palettes/changeEncoding";
 import { decode, detectEncoding } from "utils/encodings";
 import helpers from "utils/helpers";
@@ -17,7 +18,10 @@ import appSettings from "./settings";
 
 /** Documents opened from other apps that only a plugin handler can show. */
 export const EXTERNAL_DOCUMENT_PATTERN =
-	/\.(pdf|docx|dotx|xlsx|xls|ods|pptx|ppsx|potx)$/i;
+	/\.(pdf|docx?|dotx|odt|xlsx?|ods|pptx?|ppsx|potx|odp)$/i;
+
+/** Text longer than about 512 MB does not fit in a JavaScript string. */
+const MAX_TEXT_FILE_SIZE = 500_000_000;
 
 let loadingFileCount = 0;
 
@@ -37,29 +41,31 @@ function preloadLanguageFor(filename) {
 
 /**
  * @typedef {object} FileOptions
- * @property {string} text
- * @property {{ row: number, column: number }} cursorPos
- * @property {boolean} render
- * @property {function} onsave
- * @property {string} encoding
- * @property {string} mode
- * @property {string} uri
- * @property {string} paneId
- * @property {boolean} persistInSession
- * @property {AbortSignal} signal Discard an obsolete open before activating its file.
- * @property {boolean} external Receive an Android file intent; report failures to the batch and require document handlers.
+ * @property {string} [text]
+ * @property {{ row: number, column: number }} [cursorPos]
+ * @property {boolean} [render]
+ * @property {function} [onsave]
+ * @property {string} [encoding]
+ * @property {string} [mode]
+ * @property {string} [uri]
+ * @property {string} [paneId]
+ * @property {boolean} [persistInSession]
+ * @property {AbortSignal} [signal] Discard an obsolete open before activating its file.
+ * @property {boolean} [external] Receive an Android file intent; report failures to the batch and require document handlers.
  */
 
 /**
  * Opens a editor file
- * @param {String & FileOptions} file
- * @param {FileOptions} options
+ * @param {string | FileOptions} file
+ * @param {FileOptions} [options]
+ * @returns {Promise<false | void>} false when the user declines to open the file
  */
 
 export default async function openFile(file, options = {}) {
 	const { signal } = options;
 	if (signal?.aborted) return;
 	let releaseTitleLoader;
+	let isReading = false;
 	try {
 		let uri = typeof file === "string" ? file : file.uri;
 		if (!uri) return;
@@ -487,27 +493,12 @@ export default async function openFile(file, options = {}) {
 			return;
 		}
 
-		// Files from other apps that fail to open already get a dialog that
-		// links to plugins.
+		// For files from other apps, handlers/incomingFiles searches plugins.
 		if (
 			!options.external &&
 			(helpers.isBinary(name) || helpers.isBinary(uri))
 		) {
 			recommendModePlugin(name);
-		}
-
-		// Else open a new file
-		// Checks for valid file
-		if (fileInfo.length * 0.000001 > settings.maxFileSize) {
-			if (options.external)
-				throw Object.assign(new Error("File too large"), { filename: name });
-			return alert(
-				strings.error,
-				strings["file too large"].replace(
-					"{size}",
-					settings.maxFileSize + "MB",
-				),
-			);
 		}
 
 		if (
@@ -517,11 +508,43 @@ export default async function openFile(file, options = {}) {
 		) {
 			throw Object.assign(new Error("Unsupported file"), { filename: name });
 		}
-		if (helpers.isBinary(uri)) {
-			const confirmation = await confirm(strings.info, strings["binary file"]);
-			if (!confirmation || signal?.aborted) return;
+
+		// Else open a new file
+		// Checks for valid file
+		if (fileInfo.length > MAX_TEXT_FILE_SIZE) {
+			if (options.external)
+				throw Object.assign(new Error("File too large"), { filename: name });
+			return alert(
+				strings.error,
+				strings["file too large"].replace(
+					"{size}",
+					filesize(MAX_TEXT_FILE_SIZE),
+				),
+			);
+		}
+		if (!helpers.hasMemoryToOpen(fileInfo)) {
+			if (options.external)
+				throw Object.assign(new Error("OutOfMemoryError"), { filename: name });
+			return alert(strings.error, strings["error-no-memory"]);
+		}
+		if (fileInfo.length * 0.000001 > settings.maxFileSize) {
+			const confirmation = await confirm(
+				strings.warning,
+				strings["open large file"]
+					.replace("{size}", filesize(fileInfo.length))
+					.replace("{name}", () => name),
+				false,
+				{ confirmText: strings["open anyway"], signal },
+			);
+			if (!confirmation || signal?.aborted) return false;
 		}
 
+		if (helpers.isBinary(uri)) {
+			const confirmation = await confirm(strings.info, strings["binary file"]);
+			if (!confirmation || signal?.aborted) return false;
+		}
+
+		isReading = true;
 		const binData = await fs.readFile();
 		if (signal?.aborted) return;
 
@@ -552,14 +575,16 @@ export default async function openFile(file, options = {}) {
 		return;
 	} catch (error) {
 		if (options.external && !signal?.aborted) throw error;
-		if (!signal?.aborted) console.error(error);
+		if (signal?.aborted) return;
+		console.error(error);
+		if (isReading) helpers.error(error);
 	} finally {
 		releaseTitleLoader?.();
 	}
 }
 
 /** Keep the shared indicator visible while any file open still needs it. */
-function acquireTitleLoader(signal) {
+export function acquireTitleLoader(signal) {
 	if (loadingFileCount++ === 0) loader.showTitleLoader();
 	let released = false;
 	const release = () => {

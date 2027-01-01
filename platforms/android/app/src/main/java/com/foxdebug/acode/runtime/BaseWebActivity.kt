@@ -4,17 +4,20 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.Insets
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.ViewCompat
@@ -24,6 +27,7 @@ import com.foxdebug.acode.BuildConfig
 import com.foxdebug.acode.runtime.webview.AppWebView
 import com.foxdebug.acode.runtime.webview.AcodeChromeClient
 import com.foxdebug.acode.runtime.webview.AcodeWebViewClient
+import com.foxdebug.acode.runtime.webview.ExternalPages
 import com.foxdebug.acode.settings.AppPreferences
 import org.json.JSONException
 import java.lang.ref.WeakReference
@@ -46,19 +50,22 @@ open class BaseWebActivity : AppCompatActivity() {
         AppPreferences.initialize(this)
         context = WeakReference<Context?>(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        extendIntoDisplayCutout()
         host = Host(this)
         content = FrameLayout(this)
         appWebView = AppWebView(this)
         bridge = Bridge(appWebView!!,this)
         appWebView!!.initialize(bridge!!)
-        acodeChromeClient = AcodeChromeClient(this, appWebView!!)
-        appWebView!!.webViewClient = AcodeWebViewClient(this, bridge!!)
+        val externalPages = ExternalPages(this)
+        acodeChromeClient = AcodeChromeClient(this, appWebView!!, externalPages)
+        appWebView!!.webViewClient = AcodeWebViewClient(this, bridge!!, externalPages)
         appWebView!!.webChromeClient = acodeChromeClient!!
         appWebView!!.setFullscreenController(acodeChromeClient!!)
         appWebView!!.addJavascriptInterface(bridge!!, "Android")
         appWebView!!.isVerticalScrollBarEnabled = false
         appWebView!!.settings.javaScriptEnabled = true
         appWebView!!.settings.javaScriptCanOpenWindowsAutomatically = true
+        appWebView!!.settings.setSupportMultipleWindows(true)
         appWebView!!.settings.setSaveFormData(false)
         appWebView!!.settings.setGeolocationEnabled(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(
@@ -87,12 +94,19 @@ open class BaseWebActivity : AppCompatActivity() {
                 )
                 val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
                 val fullscreen = acodeChromeClient!!.isFullscreen
+                val cutout =
+                    if (fullscreen) Insets.NONE
+                    else insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                // Ads are added next to the content, so the root has to keep clear
+                // of a cutout at the side.
+                findViewById<View>(android.R.id.content)
+                    .setPadding(cutout.left, 0, cutout.right, 0)
                 val top =
                     if (!fullscreen && statusBar.visibility != View.GONE) bars.top else 0
                 val params =
                     appWebView!!.layoutParams as FrameLayout.LayoutParams
-                val left = if (fullscreen) 0 else bars.left
-                val right = if (fullscreen) 0 else bars.right
+                val left = if (fullscreen) 0 else bars.left - cutout.left
+                val right = if (fullscreen) 0 else bars.right - cutout.right
                 val bottom = if (fullscreen) 0 else max(bars.bottom, keyboard)
                 if (params.leftMargin != left || params.topMargin != top || params.rightMargin != right || params.bottomMargin != bottom
                 ) {
@@ -100,7 +114,7 @@ open class BaseWebActivity : AppCompatActivity() {
                     appWebView!!.layoutParams = params
                 }
                 statusBar.layoutParams = FrameLayout.LayoutParams(-1, top, Gravity.TOP)
-                insets
+                insets.inset(cutout.left, 0, cutout.right, 0)
             })
 
        OnBackPressedDispatcher().addCallback(
@@ -184,7 +198,7 @@ open class BaseWebActivity : AppCompatActivity() {
         super.onPause()
         if (appWebView == null) return
         hasPaused = true
-        appWebView!!.fireDocumentEvent("pause")
+        appWebView!!.fireDocumentEvent("appbackground")
         for (service in bridge!!.activeServices) service.onPause(true)
         acodeChromeClient!!.pause()
     }
@@ -196,7 +210,7 @@ open class BaseWebActivity : AppCompatActivity() {
         appWebView!!.resumeTimers()
         acodeChromeClient!!.resume()
         for (service in bridge!!.activeServices) service.onResume(true)
-        if (hasPaused) appWebView!!.fireDocumentEvent("resume")
+        if (hasPaused) appWebView!!.fireDocumentEvent("appforeground")
     }
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
@@ -233,6 +247,19 @@ open class BaseWebActivity : AppCompatActivity() {
             appWebView!!.destroy()
         }
         super.onDestroy()
+    }
+
+    // Android leaves a black strip above the app when the cutout is taller than
+    // the status bar, unless the window extends into it.
+    private fun extendIntoDisplayCutout() {
+        if (Build.VERSION.SDK_INT < 28) return
+        val attributes = window.attributes
+        attributes.layoutInDisplayCutoutMode =
+            if (Build.VERSION.SDK_INT >= 30)
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        window.attributes = attributes
     }
 
     companion object {

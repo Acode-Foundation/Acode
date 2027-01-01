@@ -3,9 +3,10 @@ package com.foxdebug.acode.terminal;
 import java.lang.reflect.Field;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import android.util.Log;
 
 public class ProcessUtils {
     
@@ -38,15 +39,26 @@ public class ProcessUtils {
      * Forcefully kills a process and its children
      */
     public static void killProcessTree(Process process) {
-        try {
-            long pid = getPid(process);
-            if (pid > 0) {
-                Runtime.getRuntime().exec(new String[]{"kill", "-9", "-" + pid});
+        int pid = (int) getPid(process);
+        // Listed first: children of a killed process are handed to another parent.
+        List<Integer> tree = pid > 0 ? findDescendants(pid) : new ArrayList<>();
+        // PRoot ignores the polite signal that destroy() sends.
+        process.destroyForcibly();
+        for (int descendant : tree) android.os.Process.killProcess(descendant);
+    }
+
+    private static List<Integer> findDescendants(int root) {
+        JSONArray processes = getAllProcesses();
+        List<Integer> tree = new ArrayList<>();
+        tree.add(root);
+        for (int index = 0; index < tree.size(); index++) {
+            for (int i = 0; i < processes.length(); i++) {
+                JSONObject candidate = processes.optJSONObject(i);
+                if (candidate.optInt("ppid") == tree.get(index)) tree.add(candidate.optInt("pid"));
             }
-        } catch (Exception error) {
-            Log.w("ProcessUtils", "Failed to kill process tree.", error);
         }
-        process.destroy();
+        tree.remove(0);
+        return tree;
     }
 
     /**

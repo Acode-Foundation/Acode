@@ -24,33 +24,50 @@ vi.mock("cm/editorUtils", () => ({
 		mainIndex: 0,
 	})),
 }));
+vi.mock("components/sidebar", () => ({ default: { hide: vi.fn() } }));
+vi.mock("components/toast", () => ({ default: vi.fn() }));
 vi.mock("dialogs/alert", () => ({ default: vi.fn() }));
 vi.mock("dialogs/confirm", () => ({ default: vi.fn() }));
+vi.mock("dialogs/loader", () => ({
+	default: { showTitleLoader: vi.fn(), removeTitleLoader: vi.fn() },
+}));
 vi.mock("dialogs/select", () => ({ default: vi.fn() }));
 vi.mock("fileSystem", () => ({ default: vi.fn() }));
 vi.mock("lib/auth", () => ({ default: {} }));
 vi.mock("lib/config", () => ({
 	default: { DEFAULT_FILE_SESSION: "default-session" },
 }));
-vi.mock("lib/openFile", () => ({ default: runtime.openFile }));
-vi.mock("lib/loadPlugins", () => ({ isInitialPluginLoadComplete: () => true }));
+vi.mock("lib/openFile", () => ({
+	default: runtime.openFile,
+	acquireTitleLoader: vi.fn(),
+	EXTERNAL_DOCUMENT_PATTERN: /\.pdf$/i,
+}));
+vi.mock("lib/loadPlugins", () => ({
+	isInitialPluginLoadComplete: () => true,
+	LOADED_PLUGINS: new Set(),
+	isHandlerReady: () => true,
+	onHandlersReady: vi.fn(),
+}));
 vi.mock("lib/openFolder", () => ({
 	default: vi.fn(),
 	addedFolder: [],
 }));
 vi.mock("lib/settings", () => ({ default: runtime.settings }));
-vi.mock("lib/startAd", () => ({
-	BANNER_SUPPRESSION_REASON: {},
-	setBannerSuppressed: vi.fn(),
-}));
+vi.mock("lib/removeAds", () => ({ enablePro: vi.fn() }));
+vi.mock("utils/closePages", () => ({ default: vi.fn() }));
 vi.mock("utils/helpers", () => ({
-	default: { error: vi.fn(), errorMessage: vi.fn() },
+	default: {
+		error: vi.fn(),
+		errorMessage: vi.fn(),
+		parseJSON: (json) => JSON.parse(json),
+	},
 }));
 
 import HandleIntent from "handlers/intent";
 import { promoteSessionPersistence } from "lib/fileSessionPersistence";
 import saveState from "lib/saveState";
 import FileBrowser from "pages/fileBrowser";
+import { EOL_VERSION } from "utils/eol";
 
 describe("file session persistence", () => {
 	beforeEach(() => {
@@ -159,6 +176,7 @@ describe("file session persistence", () => {
 		expect(savedFile.eol).toBe("windows");
 		expect(savedFile.savedEol).toBe("unix");
 		expect(savedFile.eolOverridden).toBe(true);
+		expect(savedFile.eolVersion).toBe(EOL_VERSION);
 	});
 
 	it("keeps the restored cursor while a remote tab is still loading", () => {

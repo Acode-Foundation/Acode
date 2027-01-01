@@ -1,8 +1,8 @@
 import fsOperation from "fileSystem";
-import ajax from "lib/ajax";
 import { decode, encode } from "utils/encodings";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
+import readInternalUrl from "./readInternalUrl";
 
 const internalFs = {
 	/**
@@ -68,6 +68,30 @@ const internalFs = {
 	},
 
 	/**
+	 * Add data to the end of an existing file without reading it
+	 * @param {string} filename
+	 * @param {string|ArrayBuffer} data
+	 * @returns {Promise<number>} The new size of the file in bytes
+	 */
+	appendFile(filename, data) {
+		return new Promise((resolve, reject) => {
+			reject = setMessage(reject, filename);
+			window.resolveLocalFileSystemURL(
+				filename,
+				(fileEntry) => {
+					fileEntry.createWriter((writer) => {
+						writer.onwrite = () => resolve(writer.length);
+						writer.onerror = (err) => reject(err.target.error);
+						writer.seek(writer.length);
+						writer.write(data);
+					}, reject);
+				},
+				reject,
+			);
+		});
+	},
+
+	/**
 	 * Delete a file or directory
 	 * @param {string} filename
 	 * @returns {Promise}
@@ -99,15 +123,8 @@ const internalFs = {
 		// Skips the native resolve round trip when the WebView URL is known.
 		const internalUrl = globalThis.Bridge?.file?.toInternalURL?.(filename);
 		if (internalUrl) {
-			try {
-				const data = await ajax({
-					url: internalUrl,
-					responseType: "arraybuffer",
-				});
-				return { data };
-			} catch {
-				// Missing files and other failures keep the native path's errors.
-			}
+			const data = await readInternalUrl(internalUrl);
+			if (data) return { data };
 		}
 
 		return new Promise((resolve, reject) => {
@@ -116,25 +133,20 @@ const internalFs = {
 				filename,
 				(fileEntry) => {
 					(async () => {
-						const url = fileEntry.toInternalURL();
-						try {
-							const data = await ajax({
-								url: url,
-								responseType: "arraybuffer",
-							});
-
+						const data = await readInternalUrl(fileEntry.toInternalURL());
+						if (data) {
 							resolve({ data });
-						} catch (error) {
-							fileEntry.file((file) => {
-								const fileReader = new FileReader();
-								fileReader.onerror = reject;
-								fileReader.readAsArrayBuffer(file);
-								fileReader.onloadend = () => {
-									resolve({ data: fileReader.result });
-								};
-							}, reject);
+							return;
 						}
-					})();
+						fileEntry.file((file) => {
+							const fileReader = new FileReader();
+							fileReader.onerror = reject;
+							fileReader.readAsArrayBuffer(file);
+							fileReader.onloadend = () => {
+								resolve({ data: fileReader.result });
+							};
+						}, reject);
+					})().catch(reject);
 				},
 				reject,
 			);

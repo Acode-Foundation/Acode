@@ -1,0 +1,356 @@
+#pro-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: auto;
+  padding: 16px 20px 24px;
+  box-sizing: border-box;
+  color: var(--secondary-text-color);
+
+  // Only a box on wide screens, so the checkout can stick to the page.
+  .pro-column {
+    display: contents;
+
+    > * {
+      width: 100%;
+      max-width: 400px;
+    }
+  }
+
+  p,
+  ul {
+    margin: 0;
+    padding: 0;
+  }
+
+  button {
+    font: inherit;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.5;
+    }
+  }
+
+  .carousel {
+    --fade: linear-gradient(
+      to right,
+      transparent,
+      #000 32px,
+      #000 calc(100% - 32px),
+      transparent
+    );
+    display: flex;
+    padding: 4px 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    -webkit-mask-image: var(--fade);
+    mask-image: var(--fade);
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    // Lets the first and last items reach the center.
+    &::before,
+    &::after {
+      content: "";
+      flex: 0 0 calc(50% - var(--size) / 2);
+    }
+  }
+
+  .carousel-slot {
+    display: flex;
+    flex: 0 0 var(--size);
+    justify-content: center;
+    min-width: 0;
+    scroll-snap-align: center;
+
+    // A ring just outside the item. Reduced animation turns off box shadows.
+    > * {
+      box-sizing: content-box;
+      flex-shrink: 0;
+      width: var(--size);
+      height: var(--size);
+      padding: 2px;
+      border: 3px solid transparent;
+      background-clip: content-box;
+    }
+
+    > .selected {
+      border-color: var(--active-color);
+    }
+  }
+
+  .pro-icons img {
+    border-radius: 27px;
+
+    // This icon is only the logo; launchers add the background.
+    &[src*="ic_acode_default"] {
+      background-color: #3a3e54;
+    }
+  }
+
+  .pro-reason {
+    margin-top: 12px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .pro-benefits {
+    margin: 16px 0 20px;
+    list-style: none;
+
+    li {
+      display: flex;
+      align-items: center;
+      padding: 6px 0;
+      line-height: 1.35;
+    }
+
+    .icon {
+      position: relative;
+      flex-shrink: 0;
+      width: 36px;
+      height: 36px;
+      margin-inline-end: 14px;
+      font-size: 1.25rem;
+      color: var(--active-color);
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background-color: var(--active-color);
+        opacity: 0.12;
+      }
+    }
+  }
+
+  // Themes are stacked while a new one spreads over the last.
+  .mock-stage {
+    display: grid;
+  }
+
+  .mock-screen {
+    grid-area: 1 / 1;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    color: var(--mock-text);
+    background-color: var(--mock-body);
+  }
+
+  .mock-header {
+    display: flex;
+    align-items: center;
+    height: 40px;
+    padding: 0 8px;
+    color: var(--mock-header-text);
+    background-color: var(--mock-header);
+
+    .icon {
+      width: 28px;
+      height: 28px;
+      font-size: 1.15rem;
+      color: inherit;
+    }
+  }
+
+  .mock-title {
+    flex: 1;
+    margin-inline-start: 6px;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .mock-label {
+    padding: 12px 14px 2px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-align: start;
+    color: var(--mock-active);
+  }
+
+  .mock-row {
+    display: flex;
+    align-items: center;
+    height: 46px;
+    margin: 0 14px;
+
+    + .mock-row {
+      border-top: 1px solid color-mix(in srgb, var(--mock-text), transparent 80%);
+    }
+  }
+
+  .mock-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.95rem;
+    text-align: start;
+
+    &::first-letter {
+      text-transform: uppercase;
+    }
+  }
+
+  .mock-switch {
+    display: flex;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 42px;
+    height: 24px;
+    padding: 2px;
+    border: 1px solid color-mix(in srgb, var(--mock-text), transparent 80%);
+    border-radius: 12px;
+
+    &::before {
+      content: "";
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background-color: var(--mock-text);
+    }
+
+    &.on {
+      justify-content: flex-end;
+      border-color: var(--mock-button);
+      background-color: var(--mock-button);
+
+      &::before {
+        background-color: var(--mock-button-text);
+      }
+    }
+  }
+
+  .theme-previews .carousel {
+    margin-top: 8px;
+  }
+
+  .theme-tile {
+    border-radius: 20px;
+    background: none;
+  }
+
+  .tile-colors {
+    display: block;
+    height: 100%;
+    border-radius: 15px;
+    background: linear-gradient(
+      135deg,
+      var(--mock-header) 36%,
+      var(--mock-body) 36% 60%,
+      var(--mock-active) 60%
+    );
+    box-shadow: 0 0 0 1px var(--border-color);
+    pointer-events: none;
+  }
+
+  // Keep the price and button in view while the rest scrolls.
+  .pro-checkout {
+    position: sticky;
+    z-index: 1;
+    bottom: -24px;
+    margin-top: 16px;
+    padding: 4px 0 12px;
+    text-align: center;
+    background-color: var(--secondary-color);
+
+    &::before {
+      content: "";
+      position: absolute;
+      right: 0;
+      bottom: 100%;
+      left: 0;
+      height: 16px;
+      background: linear-gradient(to top, var(--secondary-color), transparent);
+      pointer-events: none;
+    }
+  }
+
+  .pro-store {
+    text-align: center;
+  }
+
+  .pro-price {
+    font-size: 1.8rem;
+    font-weight: 700;
+    line-height: 1.2;
+
+    &.unknown {
+      font-size: 1rem;
+      font-weight: 400;
+    }
+  }
+
+  .pro-terms,
+  .pro-note {
+    font-size: 0.85rem;
+    line-height: 1.4;
+    opacity: 0.8;
+  }
+
+  .pro-buy {
+    width: 100%;
+    min-height: 50px;
+    margin-top: 12px;
+    border: none;
+    border-radius: 25px;
+    font-size: 1.05rem;
+    font-weight: 600;
+    background-color: var(--button-background-color);
+    color: var(--button-text-color);
+    transition: transform 120ms;
+
+    &:active {
+      transform: scale(0.98);
+      background-color: var(--button-active-color);
+    }
+  }
+
+  .pro-restore {
+    min-height: 44px;
+    padding: 0 16px;
+    border: none;
+    background: none;
+    color: var(--link-text-color);
+  }
+
+  // Two columns in landscape, so the price sits beside the benefits.
+  @media (min-width: 560px) and (orientation: landscape) {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 32px;
+
+    .pro-column {
+      display: block;
+      flex: 1;
+      min-width: 0;
+      max-width: 400px;
+    }
+  }
+
+  // Short screens, such as phones in landscape, need the height for the page.
+  @media (max-height: 480px) {
+    .pro-checkout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 16px;
+      align-items: center;
+    }
+
+    .pro-price {
+      font-size: 1.4rem;
+    }
+
+    .pro-buy {
+      grid-area: 1 / 2 / span 2;
+      margin-top: 0;
+    }
+  }
+}

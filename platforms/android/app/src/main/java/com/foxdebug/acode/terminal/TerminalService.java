@@ -1,13 +1,8 @@
 package com.foxdebug.acode.terminal;
 
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -15,15 +10,19 @@ import android.os.Message;
 import android.os.Messenger;
 import android.os.PowerManager;
 import android.os.RemoteException;
-import androidx.core.app.NotificationCompat;
+import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 
 public class TerminalService extends Service {
@@ -34,35 +33,55 @@ public class TerminalService extends Service {
     public static final int MSG_IS_RUNNING = 4;
     public static final int MSG_EXEC = 5;
     public static final int MSG_LIST_PROCESSES = 6;
+    public static final int MSG_REFRESH = 7;
+    public static final int MSG_STOP_PROCESSES = 8;
 
-    public static final String CHANNEL_ID = "terminal_exec_channel";
-    
+    private static final long IDLE_DELAY_MS = 5000;
+
     public static final String ACTION_EXIT_SERVICE = "com.foxdebug.acode.ACTION_EXIT_SERVICE";
-    public static final String MOVE_TO_BACKGROUND = "com.foxdebug.acode.MOVE_TO_BACKGROUND";
-    public static final String MOVE_TO_FOREGROUND = "com.foxdebug.acode.MOVE_TO_FOREGROUND";
     public static final String ACTION_TOGGLE_WAKE_LOCK = "com.foxdebug.acode.ACTION_TOGGLE_WAKE_LOCK";
-    public static boolean Default_Foreground = true;
+
+    /** Set by Executor, which sends MSG_REFRESH afterwards when the service is running. */
+    static volatile boolean keepRunning = true;
+    /** Something other than a process, such as a plugin, needs the app to keep running. */
+    static volatile boolean held = false;
+    /** Whether the system currently lets the app keep running behind other apps. */
+    static volatile boolean inForeground = false;
+    /** Told "exit" when the user stops everything, "suspend" when the service leaves the foreground. */
+    static volatile Consumer<String> onStop;
+    static volatile String sessionTitle = "";
+    static volatile String sessionSummary = "";
 
     private final Map<String, Process> processes = new ConcurrentHashMap<>();
     private final Map<String, OutputStream> processInputs = new ConcurrentHashMap<>();
+    /** Input for processes that are still starting. Removing an entry stops its process once it has started. */
+    private final Map<String, List<String>> pendingInputs = new ConcurrentHashMap<>();
     private final Map<String, Messenger> clientMessengers = new ConcurrentHashMap<>();
     private final Map<String, ProcessDetails> processDetails = new ConcurrentHashMap<>();
+    private final Map<String, Process> commands = new ConcurrentHashMap<>();
+    /** Cleared by Exit at once, while the processes it stopped are still ending. */
+    private final Set<String> activeWork = ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.ExecutorService threadPool = Executors.newCachedThreadPool();
 
-    private final Messenger serviceMessenger = new Messenger(new ServiceHandler());
-    
+    private final Handler handler = new ServiceHandler();
+    private final Messenger serviceMessenger = new Messenger(handler);
+    private final Runnable leaveForeground = () -> {
+        releaseWakeLock();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        if (!inForeground) return;
+        inForeground = false;
+        reportStop("suspend");
+    };
+
     private PowerManager.WakeLock wakeLock;
     private boolean isWakeLockHeld = false;
+    private long workStartedAt;
     private ProcessManager processManager;
 
     @Override
     public void onCreate() {
         super.onCreate();
         processManager = new ProcessManager(this);
-        if(Default_Foreground){
-            createNotificationChannel();
-            updateNotification();
-        }
     }
 
     @Override
@@ -75,21 +94,13 @@ public class TerminalService extends Service {
         if (intent != null) {
             String action = intent.getAction();
             if (ACTION_EXIT_SERVICE.equals(action)) {
-                stopForeground(true);
-                stopSelf();
-                return START_NOT_STICKY;
+                stopEverything();
             } else if (ACTION_TOGGLE_WAKE_LOCK.equals(action)) {
                 toggleWakeLock();
-            } else if(MOVE_TO_BACKGROUND.equals(action)){
-                Default_Foreground = false;
-                stopForeground(true);
-            } else if(MOVE_TO_FOREGROUND.equals(action)){
-                Default_Foreground = true;
-                createNotificationChannel();
-                updateNotification();
             }
         }
-        return START_STICKY;
+        // Processes die with the app, so a restarted service would have nothing to run.
+        return START_NOT_STICKY;
     }
 
     private class ServiceHandler extends Handler {
@@ -104,6 +115,8 @@ public class TerminalService extends Service {
                     String cmd = bundle.getString("cmd");
                     String alpine = bundle.getString("alpine");
                     clientMessengers.put(id, clientMessenger);
+                    activeWork.add(id);
+                    refreshForeground();
                     startProcess(id, cmd, "true".equals(alpine));
                     break;
                 case MSG_WRITE_TO_PROCESS:
@@ -120,10 +133,18 @@ public class TerminalService extends Service {
                     String execCmd = bundle.getString("cmd");
                     String execAlpine = bundle.getString("alpine");
                     clientMessengers.put(id, clientMessenger);
+                    activeWork.add(id);
+                    refreshForeground();
                     exec(id, execCmd, "true".equals(execAlpine));
                     break;
                 case MSG_LIST_PROCESSES:
                     listProcesses(id, clientMessenger);
+                    break;
+                case MSG_REFRESH:
+                    refreshForeground();
+                    break;
+                case MSG_STOP_PROCESSES:
+                    stopProcesses();
                     break;
             }
         }
@@ -135,7 +156,7 @@ public class TerminalService extends Service {
         } else {
             acquireWakeLock();
         }
-        updateNotification();
+        refreshForeground();
     }
 
     private void acquireWakeLock() {
@@ -158,6 +179,7 @@ public class TerminalService extends Service {
     }
 
     private void startProcess(String pid, String cmd, boolean useAlpine) {
+        pendingInputs.put(pid, new ArrayList<>());
         threadPool.execute(() -> {
             try {
                 ProcessBuilder builder = processManager.createProcessBuilder(cmd, useAlpine);
@@ -165,31 +187,18 @@ public class TerminalService extends Service {
                 
                 long pidVal = ProcessUtils.getPid(process);
                 processes.put(pid, process);
-                processInputs.put(pid, process.getOutputStream());
                 processDetails.put(pid, new ProcessDetails(cmd, useAlpine, pidVal));
+                handler.post(() -> attachInput(pid, process));
                 
-                // Stream stdout
-                threadPool.execute(() -> 
-                    StreamHandler.streamOutput(process.getInputStream(), 
-                        line -> sendMessageToClient(pid, "stdout", line))
+                int exitCode = StreamHandler.streamUntilExit(
+                    process,
+                    line -> sendMessageToClient(pid, "stdout", line),
+                    line -> sendMessageToClient(pid, "stderr", line)
                 );
-                
-                // Stream stderr
-                threadPool.execute(() -> 
-                    StreamHandler.streamOutput(process.getErrorStream(), 
-                        line -> sendMessageToClient(pid, "stderr", line))
-                );
-                
-                // Wait for process completion
-                threadPool.execute(() -> {
-                    try {
-                        int exitCode = process.waitFor();
-                        sendMessageToClient(pid, "exit", String.valueOf(exitCode));
-                        cleanup(pid);
-                    } catch (InterruptedException e) {
-                        e.printStackTrace();
-                    }
-                });
+                sendMessageToClient(pid, "exit", String.valueOf(exitCode));
+                cleanup(pid);
+            } catch (InterruptedException e) {
+                e.printStackTrace();
             } catch (IOException e) {
                 e.printStackTrace();
                 sendMessageToClient(pid, "stderr", "Failed to start process: " + e.getMessage());
@@ -202,7 +211,11 @@ public class TerminalService extends Service {
     private void exec(String execId, String cmd, boolean useAlpine) {
         threadPool.execute(() -> {
             try {
-                ProcessManager.ExecResult result = processManager.executeCommand(cmd, useAlpine);
+                Process process = processManager.createProcessBuilder(cmd, useAlpine).start();
+                commands.put(execId, process);
+                // Exit may have run before the command was listed.
+                if (!activeWork.contains(execId)) ProcessUtils.killProcessTree(process);
+                ProcessManager.ExecResult result = ProcessManager.readResult(process);
                 
                 if (result.isSuccess()) {
                     sendExecResultToClient(execId, true, result.stdout);
@@ -253,7 +266,22 @@ public class TerminalService extends Service {
         }
     }
 
+    private void attachInput(String pid, Process process) {
+        List<String> inputs = pendingInputs.remove(pid);
+        if (inputs == null) {
+            if (ProcessUtils.isAlive(process)) ProcessUtils.killProcessTree(process);
+            return;
+        }
+        processInputs.put(pid, process.getOutputStream());
+        inputs.forEach(input -> writeToProcess(pid, input));
+    }
+
     private void writeToProcess(String pid, String input) {
+        List<String> inputs = pendingInputs.get(pid);
+        if (inputs != null) {
+            inputs.add(input);
+            return;
+        }
         try {
             OutputStream os = processInputs.get(pid);
             if (os != null) {
@@ -264,7 +292,13 @@ public class TerminalService extends Service {
         }
     }
 
+    private void stopProcesses() {
+        pendingInputs.clear();
+        processes.values().forEach(ProcessUtils::killProcessTree);
+    }
+
     private void stopProcess(String pid) {
+        pendingInputs.remove(pid);
         Process process = processes.get(pid);
         if (process != null) {
             ProcessUtils.killProcessTree(process);
@@ -331,8 +365,12 @@ public class TerminalService extends Service {
     private void cleanup(String id) {
         processes.remove(id);
         processInputs.remove(id);
+        pendingInputs.remove(id);
         clientMessengers.remove(id);
         processDetails.remove(id);
+        commands.remove(id);
+        activeWork.remove(id);
+        handler.post(this::refreshForeground);
     }
 
     private static class ProcessDetails {
@@ -349,70 +387,62 @@ public class TerminalService extends Service {
         }
     }
 
-    private void createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel serviceChannel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "Terminal Executor Channel",
-                    NotificationManager.IMPORTANCE_LOW
-            );
-            NotificationManager manager = getSystemService(NotificationManager.class);
-            if (manager != null) {
-                manager.createNotificationChannel(serviceChannel);
-            }
+    /** Holds the foreground only while something needs it, so an idle service never keeps the app alive. */
+    private void refreshForeground() {
+        // Processes killed by onDestroy end a moment later, when a new service may already be running.
+        if (threadPool.isShutdown()) return;
+        handler.removeCallbacks(leaveForeground);
+        if (held || (keepRunning && !activeWork.isEmpty())) {
+            enterForeground();
+        } else if (keepRunning) {
+            handler.postDelayed(leaveForeground, IDLE_DELAY_MS);
+        } else {
+            leaveForeground.run();
         }
     }
 
-    private void updateNotification() {
-        Intent exitIntent = new Intent(this, TerminalService.class);
-        exitIntent.setAction(ACTION_EXIT_SERVICE);
-        PendingIntent exitPendingIntent = PendingIntent.getService(this, 0, exitIntent, 
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    private void enterForeground() {
+        if (!inForeground) workStartedAt = System.currentTimeMillis();
+        try {
+            startForeground(TerminalNotification.ID,
+                TerminalNotification.build(this, sessionTitle, sessionSummary, workStartedAt, isWakeLockHeld));
+            inForeground = true;
+        } catch (IllegalStateException error) {
+            // Android 12+ refuses this when the work was started from the background.
+            Log.w("TerminalService", "Could not enter the foreground", error);
+            reportStop("suspend");
+        }
+    }
 
-        Intent wakeLockIntent = new Intent(this, TerminalService.class);
-        wakeLockIntent.setAction(ACTION_TOGGLE_WAKE_LOCK);
-        PendingIntent wakeLockPendingIntent = PendingIntent.getService(this, 1, wakeLockIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    private void stopEverything() {
+        activeWork.clear();
+        stopProcesses();
+        commands.values().forEach(ProcessUtils::killProcessTree);
+        held = false;
+        leaveForeground.run();
+        stopSelf();
+        reportStop("exit");
+    }
 
-        String contentText = "Executor service" + (isWakeLockHeld ? " (wakelock held)" : "");
-        String wakeLockButtonText = isWakeLockHeld ? "Release Wake Lock" : "Acquire Wake Lock";
-
-        int notificationIcon = resolveDrawableId("ic_notification", "ic_launcher_foreground", "ic_launcher");
-
-        Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("Acode Service")
-                .setContentText(contentText)
-                .setSmallIcon(notificationIcon)
-                .setOngoing(true)
-                .addAction(notificationIcon, wakeLockButtonText, wakeLockPendingIntent)
-                .addAction(notificationIcon, "Exit", exitPendingIntent)
-                .build();
-
-        startForeground(1, notification);
+    private static void reportStop(String reason) {
+        Consumer<String> listener = onStop;
+        if (listener != null) listener.accept(reason);
     }
 
     @Override
     public void onDestroy() {
-        stopForeground(true);
+        handler.removeCallbacksAndMessages(null);
+        leaveForeground.run();
         super.onDestroy();
-        releaseWakeLock();
-        
-        for (Process process : processes.values()) {
-            ProcessUtils.killProcessTree(process);
-        }
+
+        stopProcesses();
 
         processes.clear();
         processInputs.clear();
         clientMessengers.clear();
         processDetails.clear();
+        commands.clear();
+        activeWork.clear();
         threadPool.shutdown();
-    }
-
-    private int resolveDrawableId(String... names) {
-        for (String name : names) {
-            int id = getResources().getIdentifier(name, "drawable", getPackageName());
-            if (id != 0) return id;
-        }
-        return android.R.drawable.sym_def_app_icon;
     }
 }

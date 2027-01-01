@@ -55,6 +55,7 @@ import { addIntentHandler, removeIntentHandler } from "handlers/intent";
 import keyboardHandler from "handlers/keyboard";
 import windowResize from "handlers/windowResize";
 import actionStack from "lib/actionStack";
+import background from "lib/background";
 import commands from "lib/commands";
 import EditorFile from "lib/editorFile";
 import fileIcons from "lib/fileIcons";
@@ -63,6 +64,7 @@ import files from "lib/fileList";
 import fileTypeHandler from "lib/fileTypeHandler";
 import fonts from "lib/fonts";
 import fullscreen from "lib/fullscreen";
+import isPluginInstalled from "lib/isPluginInstalled";
 import {
 	BROKEN_PLUGINS,
 	LOADED_PLUGINS,
@@ -91,6 +93,7 @@ import Color from "utils/color";
 import encodings, { decode, encode } from "utils/encodings";
 import helpers from "utils/helpers";
 import KeyboardEvent from "utils/keyboardEvent";
+import toCssUrl from "utils/toCssUrl";
 import Url from "utils/Url";
 import config from "./config";
 import quickToolsAdapters from "./quickToolsAdapter";
@@ -452,6 +455,7 @@ class Acode {
 		this.define("terminal", terminalModule);
 		this.define("webview", webview);
 		this.define("orientation", orientation);
+		this.define("background", background);
 		this.define("fullscreen", fullscreen);
 		this.define("codemirror", codemirrorModule);
 		this.define("codeHighlight", codeHighlightModule);
@@ -597,8 +601,7 @@ class Acode {
 	 */
 	installPlugin(pluginId, installerPluginName) {
 		return new Promise((resolve, reject) => {
-			fsOperation(Url.join(PLUGIN_DIR, pluginId))
-				.exists()
+			isPluginInstalled(pluginId)
 				.then((isPluginExists) => {
 					if (isPluginExists) {
 						reject(new Error("Plugin already installed"));
@@ -625,9 +628,14 @@ class Acode {
 							})
 							.then((remotePlugin) => {
 								if (remotePlugin) {
-									const isPaid = remotePlugin.price > 0;
-									helpers
-										.promisify(iap.getProducts, [remotePlugin.sku])
+									const isPaid = Number.parseFloat(remotePlugin.price) > 0;
+									// What is linked to the account needs no purchase on this device.
+									const accountOwned = isPaid && remotePlugin.owned;
+									Promise.resolve(
+										accountOwned
+											? []
+											: helpers.promisify(iap.getProducts, [remotePlugin.sku]),
+									)
 										.then((products) => {
 											[product] = products;
 											if (product) {
@@ -638,7 +646,7 @@ class Acode {
 										.then((purchase) => {
 											purchaseToken = purchase?.purchaseToken;
 
-											if (isPaid && !purchaseToken) {
+											if (isPaid && !purchaseToken && !accountOwned) {
 												if (!product) throw new Error("Product not found");
 												return helpers
 													.checkAPIStatus()
@@ -656,6 +664,10 @@ class Acode {
 																onpurchase,
 																onerror,
 																product.productId,
+																{
+																	name: remotePlugin.name,
+																	pluginId: remotePlugin.id,
+																},
 															),
 														);
 														return helpers.promisify(
@@ -672,15 +684,14 @@ class Acode {
 														pluginId,
 														remotePlugin.name,
 														purchaseToken,
-													).then(() => {
-														resolve();
-													});
+													).then(() => resolve(), reject);
 												},
 											);
 										});
 
-									async function onpurchase(e) {
-										const purchase = await getPurchase(product.productId);
+									async function onpurchase(received) {
+										const purchase =
+											received ?? (await getPurchase(product.productId));
 										await fetch(Url.join(config.API_BASE, "plugin/order"), {
 											method: "POST",
 											headers: {
@@ -814,6 +825,7 @@ class Acode {
 
 		delete appSettings.uiSettings[`plugin-${id}`];
 		fileIcons.unregisterByPlugin(id);
+		background.disable(id).catch(console.error);
 	}
 
 	registerFormatter(id, extensions, format, displayName) {
@@ -960,11 +972,13 @@ class Acode {
 	 * @param {string} className - The class name for the icon (used as .icon.className)
 	 * @param {string} src - URL or data URI of the icon image
 	 * @param {object} [options] - Optional settings
-	 * @param {boolean} [options.monochrome=false] - If true, icon will use currentColor and adapt to theme
+	 * @param {boolean} [options.monochrome] - If true, icon will use currentColor and adapt to theme.
+	 * If false, the sidebar also keeps the original image instead of turning it into a theme-coloured mask.
 	 */
 	addIcon(className, src, options = {}) {
 		let style = document.head.get(`style[icon="${className}"]`);
 		if (!style) {
+			const url = toCssUrl(src);
 			let css;
 			if (options.monochrome) {
 				// Monochrome icons: use mask-image (on ::before) for currentColor/theme support
@@ -975,14 +989,15 @@ class Acode {
 					width: 24px;
 					height: 24px;
 					vertical-align: middle;
-					-webkit-mask: url(${src}) no-repeat center / contain;
-					mask: url(${src}) no-repeat center / contain;
+					-webkit-mask: ${url} no-repeat center / contain;
+					mask: ${url} no-repeat center / contain;
 					background-color: currentColor;
 				}`;
 			} else {
 				// Default: preserve original icon colors
 				css = `.icon.${className}{
-					background: url(${src}) no-repeat center / 24px;
+					background: ${url} no-repeat center / 24px;
+					${options.monochrome === false ? "--sidebar-icon: original;" : ""}
 				}`;
 			}
 			style = <style icon={className}>{css}</style>;
