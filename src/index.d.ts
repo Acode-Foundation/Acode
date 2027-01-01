@@ -13,6 +13,7 @@ declare const acode: {
 	exec(command: string, value?: unknown): unknown;
 	require(module: "fullscreen"): AcodeFullscreenAPI;
 	require(module: "orientation"): AcodeOrientationAPI;
+	require(module: "background"): AcodeBackgroundAPI;
 	require(module: string): unknown;
 	[key: string]: unknown;
 };
@@ -56,10 +57,17 @@ interface Executor {
 	stop: (uuid: string) => Promise<void>;
 	isRunning: (uuid: string) => Promise<boolean>;
 	listProcesses: () => Promise<ExecutorProcess[]>;
-	/** Move the executor service to the foreground (shows notification) */
+	/** Keep running commands alive in the background (Android notification, iOS Live Activity) */
 	moveToForeground: () => Promise<void>;
-	/** Move the executor service to the background (hides notification) */
+	/** Let the system pause running commands in the background */
 	moveToBackground: () => Promise<void>;
+	/** Used by `acode.require("background")`, which plugins should call instead. */
+	setBackground: (
+		hold: boolean,
+		title: string,
+		summary: string,
+	) => Promise<void>;
+	watchBackground: (onStop: (reason: "exit" | "suspend") => void) => void;
 	setProotDebug: (enabled: boolean) => Promise<string>;
 	/** Stop the executor service completely */
 	stopService: () => Promise<void>;
@@ -438,6 +446,32 @@ interface AcodeFullscreenAPI {
 	 * Resolves when the native request is accepted.
 	 */
 	setBackHandler(callback: (() => void | Promise<void>) | null): Promise<void>;
+}
+
+/**
+ * Keeps Acode running behind other apps while at least one source needs it.
+ * Meanwhile `pause` and `resume` are not fired. They still fire if the system stops
+ * Acode anyway: iOS allows about 30 seconds, or longer from iOS 26, never indefinitely.
+ * Turn it on for work the user started and off as soon as that work ends.
+ */
+interface AcodeBackgroundAPI {
+	/**
+	 * Records `source`; the first one turns background running on. Use the plugin id,
+	 * which is also removed when the plugin is uninstalled. Call it while Acode is open.
+	 */
+	enable(source: string, options?: AcodeBackgroundOptions): Promise<void>;
+	/** Removes `source`; the last one turns background running off. */
+	disable(source: string): Promise<void>;
+	/** Whether `source`, or any source when omitted, has background running on. */
+	isEnabled(source?: string): boolean;
+}
+
+interface AcodeBackgroundOptions {
+	/** Shown in the Android notification and the iOS Live Activity. */
+	title?: string;
+	summary?: string;
+	/** Needs the background only while a terminal command runs, not for its own work. */
+	whileCommandsRun?: boolean;
 }
 
 /** Fullscreen-scoped orientation requests resolve on native acceptance. */

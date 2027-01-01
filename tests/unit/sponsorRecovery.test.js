@@ -26,14 +26,16 @@ it.each([
 });
 
 it.each([
-	"resume",
+	"appforeground",
 	"online",
 ])("retries a failed registration on %s, preserving the original profile", async (event) => {
 	const f = setup();
 	f.fetch.mockRejectedValueOnce(new Error("Offline"));
 	await f.service.default();
 	expect(f.pending.list()).toHaveLength(1);
-	(event === "resume" ? f.document : f.window).dispatchEvent(new Event(event));
+	(event === "appforeground" ? f.document : f.window).dispatchEvent(
+		new Event(event),
+	);
 	await vi.waitFor(() => expect(f.pending.list()).toEqual([]));
 	expect(f.recoverDetails).not.toHaveBeenCalled();
 	expect(f.iap.consume).toHaveBeenCalledOnce();
@@ -145,7 +147,7 @@ it("retries observer registration after a bridge failure without duplicating lif
 	await f.service.default();
 	await f.service.default();
 	expect(f.iap.addPurchaseUpdatedListener).toHaveBeenCalledTimes(2);
-	f.document.dispatchEvent(new Event("resume"));
+	f.document.dispatchEvent(new Event("appforeground"));
 	await vi.waitFor(() => expect(f.iap.getPurchases).toHaveBeenCalledTimes(3));
 });
 

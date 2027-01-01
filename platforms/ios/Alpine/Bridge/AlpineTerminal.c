@@ -6,6 +6,7 @@
 #include "kernel/signal.h"
 #include "kernel/task.h"
 #include "fs/devices.h"
+#include "fs/sockrestart.h"
 #include "fs/tty.h"
 #include "AlpineSpawn.h"
 
@@ -26,6 +27,7 @@ struct AlpineTerminal {
 static int terminal_write(struct tty *tty, const void *data, size_t length, bool blocking);
 static void terminal_cleanup(struct tty *tty);
 static int attach_terminal(void *argument);
+static bool awaits_input(struct task *task, struct tty *tty);
 
 static const struct tty_driver_ops terminal_ops = {
     .write = terminal_write,
@@ -74,6 +76,33 @@ void alpine_terminal_drained(AlpineTerminal *terminal) {
     unlock(&terminal->lock);
 }
 
+// Shells with job control give every job its own process group within the session.
+// The leader itself is busy unless it waits for input: `exec` or a loop of builtins starts no job.
+bool alpine_terminal_busy(AlpineTerminal *terminal) {
+    struct tty *tty = terminal->tty;
+    lock(&tty->lock);
+    pid_t_ leader = tty->session;
+    unlock(&tty->lock);
+    if (leader == 0) return false;
+    bool busy = false;
+    lock(&pids_lock);
+    struct pid *session = pid_get(leader);
+    if (session != NULL) {
+        struct task *shell = session->task;
+        busy = shell != NULL && !shell->zombie && !shell->exiting && !shell->group->stopped && !awaits_input(shell, tty);
+        struct tgroup *group;
+        list_for_each_entry(&session->session, group, session) {
+            if (group->pgid != leader && !group->stopped) { busy = true; break; }
+        }
+    }
+    unlock(&pids_lock);
+    return busy;
+}
+
+bool alpine_terminal_serving(void) {
+    return sockrestart_terminal_listening();
+}
+
 void alpine_terminal_close(AlpineTerminal *terminal) {
     lock(&terminal->lock);
     terminal->closed = true;
@@ -114,6 +143,14 @@ static int terminal_write(struct tty *tty, const void *data, size_t length, bool
     return 0;
 }
 
+// Called with pids_lock, which keeps the task alive.
+static bool awaits_input(struct task *task, struct tty *tty) {
+    lock(&task->waiting_cond_lock);
+    bool reading = task->waiting_cond == &tty->produced;
+    unlock(&task->waiting_cond_lock);
+    return reading || task->polling_terminal;
+}
+
 // Runs once the host and every guest descriptor have released the tty.
 static void terminal_cleanup(struct tty *tty) {
     AlpineTerminal *terminal = tty->data;
@@ -130,6 +167,7 @@ static int attach_terminal(void *argument) {
     tty->data = terminal;
     tty->winsize = (struct winsize_) {.row = terminal->rows, .col = terminal->cols};
     terminal->tty = tty;
+    current->group->from_terminal = true;
     char path[32];
     snprintf(path, sizeof(path), "/dev/pts/%d", tty->num);
     return create_stdio(path, TTY_PSEUDO_SLAVE_MAJOR, tty->num);

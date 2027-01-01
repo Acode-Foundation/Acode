@@ -126,7 +126,7 @@ final class AlpineInteractionTests: BridgeTestCase {
                 }
                 if (!second.component.disconnected || second.component.intentionalClose) throw new Error('Tab was not kept after reconnect failures');
                 second.component.options.port = 8767;
-                document.dispatchEvent(new CustomEvent('resume'));
+                document.dispatchEvent(new CustomEvent('appforeground'));
                 for (let i = 0; i < 100 && (second.component.websocket === lost || !second.component.isConnected); i++) {
                     await new Promise(resolve => setTimeout(resolve, 100));
                 }

@@ -79,6 +79,12 @@ class Executor {
 	moveToForeground() {
 		return this.call<string>("moveToForeground");
 	}
+	setBackground(hold: boolean, title: string, summary: string) {
+		return this.call("setBackground", [hold, title, summary]);
+	}
+	watchBackground(onStop: (reason: "exit" | "suspend") => void) {
+		this.call.exec(onStop, console.error, "watchBackground");
+	}
 	stop(id: string) {
 		return this.call<string>("stop", [id]);
 	}

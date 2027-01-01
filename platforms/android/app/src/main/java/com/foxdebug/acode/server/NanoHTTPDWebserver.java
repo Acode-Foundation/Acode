@@ -223,8 +223,7 @@ public class NanoHTTPDWebserver extends NanoHTTPD {
       }
     } catch (Exception e) {
       Log.d("ServeFileError", e.getMessage());
-      String type = e.getClass().getName();
-      if (type.equals("FileNotFoundException")) res =
+      if (e instanceof FileNotFoundException) res =
         newFixedLengthResponse(
           Response.Status.NOT_FOUND,
           NanoHTTPD.MIME_PLAINTEXT,

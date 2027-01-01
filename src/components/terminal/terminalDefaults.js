@@ -16,6 +16,7 @@ export const DEFAULT_TERMINAL_SETTINGS = {
 	imageSupport: false,
 	fontLigatures: false,
 	confirmTabClose: true,
+	backgroundSessions: true,
 	failsafeMode: false,
 	prootDebug: false,
 	// Touch selection settings

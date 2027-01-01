@@ -160,7 +160,7 @@ export default class TerminalComponent {
 		// Retry a dropped session on the next keypress or when the app returns
 		this.terminal.onData(() => this.resumeConnection());
 		this.boundResumeConnection = () => this.resumeConnection();
-		document.addEventListener("resume", this.boundResumeConnection);
+		document.addEventListener("appforeground", this.boundResumeConnection);
 	}
 
 	/**
@@ -932,6 +932,7 @@ export default class TerminalComponent {
 			this.reconnectAttempts = 0;
 			this.disconnected = true;
 			this.terminal.write(DISCONNECTED_NOTICE);
+			this.onConnectionLost?.();
 			return;
 		}
 		const delay = RECONNECT_DELAYS[this.reconnectAttempts++];
@@ -1504,7 +1505,7 @@ export default class TerminalComponent {
 		this.terminate();
 
 		if (this.boundResumeConnection) {
-			document.removeEventListener("resume", this.boundResumeConnection);
+			document.removeEventListener("appforeground", this.boundResumeConnection);
 			this.boundResumeConnection = null;
 		}
 
@@ -1545,6 +1546,7 @@ export default class TerminalComponent {
 	// Event handlers (can be overridden)
 	onConnect() {}
 	onDisconnect(_info) {}
+	onConnectionLost() {}
 	onError(error) {}
 	onTitleChange(title) {}
 	onBell() {}

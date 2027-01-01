@@ -89,7 +89,7 @@ it("saves the search that a picked pattern replaces", () => {
 it("doesn't save a replacement that was only typed", () => {
 	context.$replace.el.value = "beta";
 	context.$replace.el.dispatchEvent(new Event("blur"));
-	document.dispatchEvent(new Event("pause"));
+	document.dispatchEvent(new Event("appbackground"));
 
 	expect(context.replacePatterns.recent({ value: "" })).toEqual([]);
 });

@@ -16,7 +16,23 @@ void sockrestart_begin_listen(struct fd *sock) {
         return;
     lock(&sockrestart_lock);
     list_add(&listen_fds, &sock->sockrestart.listen);
+    sock->sockrestart.from_terminal = current->group->from_terminal;
     unlock(&sockrestart_lock);
+}
+
+bool sockrestart_terminal_listening() {
+    bool listening = false;
+    lock(&sockrestart_lock);
+    struct fd *sock;
+    list_for_each_entry(&listen_fds, sock, sockrestart.listen) {
+        // Helpers such as ssh-agent only listen on local sockets.
+        if (sock->sockrestart.from_terminal && sock->socket.domain != AF_LOCAL_) {
+            listening = true;
+            break;
+        }
+    }
+    unlock(&sockrestart_lock);
+    return listening;
 }
 
 void sockrestart_end_listen(struct fd *sock) {

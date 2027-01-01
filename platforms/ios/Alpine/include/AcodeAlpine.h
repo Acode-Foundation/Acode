@@ -33,10 +33,14 @@ void alpine_resume(void);
 // owned by the terminal from this call on, including when starting fails.
 int alpine_terminal_start(const char *command, const char *environment, int rows, int cols,
                           void *context, AlpineTerminalCallbacks callbacks, AlpineTerminal **terminal);
-// Input, resize, drained and close are thread-safe and do not need AlpineRuntime.queue.
+// Input, resize, drained, busy and close are thread-safe and do not need AlpineRuntime.queue.
 long alpine_terminal_input(AlpineTerminal *terminal, const char *data, size_t length);
 void alpine_terminal_resize(AlpineTerminal *terminal, int rows, int cols);
 void alpine_terminal_drained(AlpineTerminal *terminal);
+// Whether the shell has a running job, in the foreground or started with `&`.
+bool alpine_terminal_busy(AlpineTerminal *terminal);
+// Whether a server started from any terminal is listening, even as a daemon that left its session.
+bool alpine_terminal_serving(void);
 // Releases waiting writers, hangs up the session and drops the host's reference;
 // the handle is invalid afterwards.
 void alpine_terminal_close(AlpineTerminal *terminal);

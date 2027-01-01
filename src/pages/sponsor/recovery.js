@@ -16,7 +16,7 @@ export default function startSponsorRecovery(retryCancelled = false) {
 	if (typeof iap === "undefined") return Promise.resolve(null);
 	if (!started) {
 		started = true;
-		document.addEventListener("resume", retry);
+		document.addEventListener("appforeground", retry);
 		window.addEventListener("online", retry);
 	}
 	return recoverSponsorPurchases(retryCancelled);

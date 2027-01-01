@@ -827,6 +827,9 @@ declare type LangStrings = {
 	"quicktools-trigger:touch": string;
 	"settings-info-terminal-uninstall": string;
 	"terminal:inactive outline": string;
+	"terminal:background sessions": string;
+	"info-backgroundSessions": string;
+	"terminals running": string;
 	"restored successfully": string;
 	"uninstalled successfully": string;
 	"enter plugin source": string;

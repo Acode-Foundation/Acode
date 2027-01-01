@@ -371,12 +371,12 @@ function setupPatternSuggestions() {
 	});
 
 	$search.el.addEventListener("blur", rememberSearchPattern);
-	document.addEventListener("pause", rememberSearchPattern);
+	document.addEventListener("appbackground", rememberSearchPattern);
 	Sidebar.on("hide", onSidebarHide);
 
 	return () => {
 		onSidebarHide();
-		document.removeEventListener("pause", rememberSearchPattern);
+		document.removeEventListener("appbackground", rememberSearchPattern);
 		Sidebar.off("hide", onSidebarHide);
 	};
 

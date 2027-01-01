@@ -15,14 +15,29 @@ import platform from "lib/platform";
 import appSettings from "lib/settings";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
+import {
+	applyBackgroundSessions,
+	syncBackgroundSource,
+} from "./backgroundSessions";
 import { TERMINAL_SESSION_STORAGE_KEY } from "./loader";
 import TerminalComponent from "./terminal";
+import { getTerminalSettings } from "./terminalDefaults";
 import TerminalTouchSelection from "./terminalTouchSelection";
 
 class TerminalManager {
 	constructor() {
 		this.terminals = new Map();
 		this.terminalCounter = 0;
+		this.syncBackgroundTitles = helpers.debounce(
+			() => this.syncBackgroundSource(),
+			500,
+		);
+		// Running in the background is on until told otherwise.
+		if (!getTerminalSettings().backgroundSessions) applyBackgroundSessions();
+	}
+
+	syncBackgroundSource() {
+		syncBackgroundSource(this.terminals);
 	}
 
 	extractTerminalNumber(name) {
@@ -283,6 +298,7 @@ class TerminalManager {
 			const isServerMode = serverMode !== false;
 			const isReconnecting = reconnecting === true;
 			const isRemoteSsh = !!terminalOptions.remoteSsh;
+			applyBackgroundSessions();
 
 			const terminalId = `terminal_${++this.terminalCounter}`;
 			const providedName =
@@ -382,6 +398,7 @@ class TerminalManager {
 						};
 
 						this.terminals.set(uniqueId, instance);
+						this.syncBackgroundSource();
 
 						if (
 							terminalComponent.serverMode &&
@@ -581,6 +598,7 @@ class TerminalManager {
 					};
 
 					this.terminals.set(terminalId, instance);
+					this.syncBackgroundSource();
 					resolve(instance);
 				} catch (error) {
 					console.error("Failed to create installation terminal:", error);
@@ -816,7 +834,10 @@ class TerminalManager {
 		// Terminal event handlers
 		terminalComponent.onConnect = () => {
 			console.log(`Terminal ${terminalId} connected`);
+			this.syncBackgroundSource();
 		};
+
+		terminalComponent.onConnectionLost = () => this.syncBackgroundSource();
 
 		terminalComponent.onDisconnect = (info = {}) => {
 			console.log(`Terminal ${terminalId} disconnected`, info);
@@ -848,6 +869,7 @@ class TerminalManager {
 				// Keep the tab prefix stable for this terminal instance.
 				const formattedTitle = `${titlePrefix} - ${title}`;
 				terminalFile.filename = formattedTitle;
+				this.syncBackgroundTitles();
 
 				if (
 					terminalComponent.serverMode &&
@@ -977,6 +999,7 @@ class TerminalManager {
 
 			// Remove from map before tab removal so onclose re-entry is a no-op
 			this.terminals.delete(terminalId);
+			this.syncBackgroundSource();
 
 			// Optionally remove the tab as well
 			if (removeTab && terminal.file) {

@@ -147,9 +147,9 @@ export default function showRewardedAd({
 				if (!recoveryRequest) recoveryAttempts = 0;
 				return recoverPresentation();
 			};
-			document.addEventListener("resume", resumeRecovery);
+			document.addEventListener("appforeground", resumeRecovery);
 			unsubscribe.push(() =>
-				document.removeEventListener("resume", resumeRecovery),
+				document.removeEventListener("appforeground", resumeRecovery),
 			);
 			recovery = setTimeout(recoverPresentation, PRESENTATION_RECOVERY_MS);
 			const shown = await ad.show();
