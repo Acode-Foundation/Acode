@@ -29,6 +29,8 @@ interface FileShortcut {
 
 interface Intent {
 	uris?: string[];
+	/** The `uris` that stay readable after the app restarts. Android only. */
+	persistedUris?: string[];
 	action: string;
 	data: string;
 	type: string;

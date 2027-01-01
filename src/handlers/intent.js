@@ -84,7 +84,11 @@ export default async function HandleIntent(
 		if (!Array.isArray(incoming) || !incoming.length) return;
 		// Android repeats the launch intent after a page reload. iOS does not, and
 		// gives every delivery an id.
-		await openIncomingFiles(incoming, isLaunch && !intent.deliveryId);
+		await openIncomingFiles(
+			incoming,
+			isLaunch && !intent.deliveryId,
+			intent.persistedUris,
+		);
 	}
 }
 

@@ -8,13 +8,15 @@ const SAVED_FILES_KEY = "incomingFiles";
  * @property {string[]} pending URIs of files that still have to open
  * @property {Array<[string, string]>} waiting URIs and names of documents that
  * need a plugin
+ * @property {string[]} persisted URIs of those files that stay readable after
+ * the app restarts
  */
 
 /** @returns {SavedFiles} */
 export function readSavedFiles() {
-	const { pending = [], waiting = [] } =
+	const { pending = [], waiting = [], persisted = [] } =
 		helpers.parseJSON(sessionStorage.getItem(SAVED_FILES_KEY)) ?? {};
-	return { pending, waiting };
+	return { pending, waiting, persisted };
 }
 
 /** @param {SavedFiles} files */
