@@ -1,6 +1,8 @@
-import fsOperation from "fileSystem";
+import internalFs from "fileSystem/internalFs";
 import Url from "utils/Url";
 import config from "./config";
+
+const NEW_LINE_BYTE = 10;
 
 /*
 /**
@@ -16,13 +18,13 @@ import config from "./config";
  * @param {number} [flushInterval=30000] - Interval in milliseconds for automatic log flushing.
  */
 class Logger {
-	#logBuffer;
+	#logBuffer = [];
 	#maxBufferSize;
 	#logLevel;
-	#logFileName;
 	#flushInterval;
 	#autoFlushInterval;
 	#maxFileSize;
+	#lastWrite = Promise.resolve();
 
 	constructor(
 		maxBufferSize = 1000,
@@ -30,10 +32,8 @@ class Logger {
 		flushInterval = 30000,
 		maxFileSize = 10 * 1024 * 1024,
 	) {
-		this.#logBuffer = new Map();
 		this.#maxBufferSize = maxBufferSize;
 		this.#logLevel = logLevel;
-		this.#logFileName = config.LOG_FILE_NAME;
 		this.#flushInterval = flushInterval;
 		this.#maxFileSize = maxFileSize;
 		this.#startAutoFlush(); // Automatically flush logs at intervals
@@ -56,55 +56,52 @@ class Logger {
 			} else {
 				logEntry = `[${new Date().toISOString()}] [${level.toUpperCase()}] ${message}`;
 			}
-			// LRU Mechanism for efficient log buffer management
-			if (this.#logBuffer.size >= this.#maxBufferSize) {
-				// Remove oldest entry
-				const oldestKey = this.#logBuffer.keys().next().value;
-				this.#logBuffer.delete(oldestKey);
+			if (this.#logBuffer.length >= this.#maxBufferSize) {
+				this.#logBuffer.shift();
 			}
-			this.#logBuffer.set(Date.now(), logEntry); // Using timestamp as key
+			this.#logBuffer.push(logEntry);
 		}
 	}
 
+	/** @returns {Promise<void>} settles when everything logged so far is written */
 	flushLogs() {
-		if (this.#logBuffer.size > 0) {
-			const logContent = Array.from(this.#logBuffer.values()).join("\n");
-			this.#writeLogToFile(logContent);
-			this.#logBuffer.clear(); // Clear the buffer after flushing
+		if (this.#logBuffer.length) {
+			const logContent = this.#logBuffer.join("\n");
+			this.#logBuffer = [];
+			// Overlapping writes would append at the same offset.
+			this.#lastWrite = this.#lastWrite.then(() =>
+				this.#writeLogToFile(logContent),
+			);
 		}
+		return this.#lastWrite;
 	}
 
 	#writeLogToFile = async (logContent) => {
 		try {
-			const logFilePath = Url.join(DATA_STORAGE, config.LOG_FILE_NAME);
-			if (!(await fsOperation(logFilePath).exists())) {
-				await fsOperation(window.DATA_STORAGE).createFile(
-					config.LOG_FILE_NAME,
-					logContent,
-				);
-			} else {
-				let existingData = await fsOperation(logFilePath).readFile("utf8");
-				let newData = existingData + "\n" + logContent;
-				// Check if the new data exceeds the maximum file size
-				if (new Blob([newData]).size > this.#maxFileSize) {
-					const lines = newData.split("\n");
-					while (
-						new Blob([lines.join("\n")]).size > this.#maxFileSize &&
-						lines.length > 0
-					) {
-						lines.shift();
-					}
-					newData = lines.join("\n");
-				}
-
-				await fsOperation(logFilePath).writeFile(newData);
+			const logFileUrl = Url.join(DATA_STORAGE, config.LOG_FILE_NAME);
+			if (!(await internalFs.exists(logFileUrl))) {
+				await internalFs.writeFile(logFileUrl, logContent, true);
+				return;
 			}
+
+			const size = await internalFs.appendFile(logFileUrl, `\n${logContent}`);
+			if (size > this.#maxFileSize) await this.#trimLogFile(logFileUrl);
 		} catch (error) {
 			console.error(
 				"Error in handling fs operation on log file. Error:",
 				error,
 			);
 		}
+	};
+
+	/** Keeps only the newest half, so a full log is not trimmed on every flush. */
+	#trimLogFile = async (logFileUrl) => {
+		const { data } = await internalFs.readFile(logFileUrl);
+		const bytes = new Uint8Array(data);
+		const cutAt = bytes.length - Math.floor(this.#maxFileSize / 2);
+		const lineEnd = bytes.indexOf(NEW_LINE_BYTE, cutAt);
+		const newestLogs = bytes.slice(lineEnd === -1 ? cutAt : lineEnd + 1);
+		await internalFs.writeFile(logFileUrl, newestLogs.buffer);
 	};
 
 	#startAutoFlush = () => {

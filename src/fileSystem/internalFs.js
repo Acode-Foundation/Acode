@@ -68,6 +68,30 @@ const internalFs = {
 	},
 
 	/**
+	 * Add data to the end of an existing file without reading it
+	 * @param {string} filename
+	 * @param {string|ArrayBuffer} data
+	 * @returns {Promise<number>} The new size of the file in bytes
+	 */
+	appendFile(filename, data) {
+		return new Promise((resolve, reject) => {
+			reject = setMessage(reject, filename);
+			window.resolveLocalFileSystemURL(
+				filename,
+				(fileEntry) => {
+					fileEntry.createWriter((writer) => {
+						writer.onwrite = () => resolve(writer.length);
+						writer.onerror = (err) => reject(err.target.error);
+						writer.seek(writer.length);
+						writer.write(data);
+					}, reject);
+				},
+				reject,
+			);
+		});
+	},
+
+	/**
 	 * Delete a file or directory
 	 * @param {string} filename
 	 * @returns {Promise}
