@@ -3208,6 +3208,8 @@ async function EditorManager($header, $body) {
 			extensionSignature,
 		);
 
+		const viewport = restoreScroll ? getShownViewport(file) : null;
+
 		if (!forceRecreate && isReusableEditorState(file, extensionSignature)) {
 			const reusedState = getRawEditorState(file.session);
 			editor.setState(reusedState);
@@ -3232,7 +3234,7 @@ async function EditorManager($header, $body) {
 				}
 			}
 
-			if (restoreScroll) restoreFileScrollPosition(file);
+			if (restoreScroll) restoreViewport(file, viewport);
 			if (scheduleLsp) scheduleLspForFile(file);
 			return;
 		}
@@ -3343,8 +3345,33 @@ async function EditorManager($header, $body) {
 			);
 		}
 
-		if (restoreScroll) restoreFileScrollPosition(file);
+		if (restoreScroll) restoreViewport(file, viewport);
 		if (scheduleLsp) scheduleLspForFile(file);
+	}
+
+	/**
+	 * Where the editor is scrolled, as a document position, if it already shows
+	 * this file. Applying a state resets CodeMirror's measured line heights, so
+	 * a pixel offset would land on other text until they are measured again.
+	 */
+	function getShownViewport(file) {
+		const isShown =
+			editor.scrollDOM?.clientHeight > 0 &&
+			editor.state.doc === getRawEditorState(file.session)?.doc;
+		return isShown ? (editor.scrollSnapshot?.() ?? null) : null;
+	}
+
+	function restoreViewport(file, viewport) {
+		if (!viewport) {
+			restoreFileScrollPosition(file);
+			return;
+		}
+		cancelPendingScrollRestore();
+		suppressCursorReveal(450);
+		editor.dispatch({ effects: viewport });
+		// Reading the layout scrolls there now instead of on the next frame, as
+		// the file may be applied again or its scroll position saved before that.
+		editor.elementAtHeight(0);
 	}
 
 	function restoreFileScrollPosition(file) {
