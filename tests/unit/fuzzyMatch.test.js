@@ -35,10 +35,10 @@ describe("rankMatches", () => {
 			"Table",
 			"Stable",
 		]);
-		expect(rank("open", ["Oppen", "Reopen", "Open"])).toEqual([
+		expect(rank("open", ["Output end", "Reopen", "Open"])).toEqual([
 			"Open",
 			"Reopen",
-			"Oppen",
+			"Output end",
 		]);
 	});
 
