@@ -157,6 +157,20 @@ describe("inputhints", () => {
 		]);
 	});
 
+	it("selects the best match, not the hint that was active before typing", () => {
+		const { $input, $hints, onSelect } = openHints([
+			{ value: "javascript", text: "JavaScript", active: true },
+			{ value: "java", text: "Java" },
+		]);
+
+		expect($hints.children[0].className).toBe("active");
+		type($input, "java");
+		press($input, "Enter");
+
+		expect($hints.querySelectorAll(".active")).toHaveLength(1);
+		expect(onSelect).toHaveBeenCalledExactlyOnceWith("java");
+	});
+
 	it("matches hints that are plain strings", async () => {
 		const { $input, $hints } = openHints(["undo", "redo"]);
 

@@ -217,7 +217,9 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		const valueMatches = hints.filter(
 			(hint) => !matched.has(hint) && isInValue(query, hint),
 		);
-		updateUlNow([...matches, ...valueMatches]);
+		const results = [...matches, ...valueMatches];
+		// The best match is the one to pick, not the hint that was active before.
+		updateUlNow(query.trim() ? results.map(withoutActive) : results);
 	}
 
 	/**
@@ -470,6 +472,14 @@ function Ul({ hints = [] }) {
 			))}
 		</ul>
 	);
+}
+
+/**
+ * @param {Hint} hint
+ * @returns {Hint}
+ */
+function withoutActive(hint) {
+	return hint.active ? { ...hint, active: false } : hint;
 }
 
 /**
