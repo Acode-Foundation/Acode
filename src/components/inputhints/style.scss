@@ -19,7 +19,7 @@
   min-height: 30px;
   max-height: 70vh;
   z-index: 999;
-  overflow-y: scroll;
+  overflow-y: auto;
 
   &.bottom {
     border-radius: 4px 4px 0 0;
@@ -31,13 +31,13 @@
 
   [data-action="hint"],
   [action="hint"] {
-    font-size: 0.9rem;
-    min-height: 30px;
+    font-size: 1rem;
+    min-height: 44px;
     height: fit-content;
     display: flex;
     align-items: center;
     box-sizing: border-box;
-    padding: 5px;
+    padding: 6px 12px;
     overflow-x: hidden;
     text-overflow: ellipsis;
 
@@ -47,37 +47,26 @@
 
     [data-str]::after {
       content: attr(data-str);
-      font-size: 0.6rem;
-      opacity: 0.5;
-      margin-left: 10px;
+      font-size: 0.8rem;
+      opacity: 0.7;
+      margin-left: 8px;
     }
 
     small:not(:empty) {
       margin-left: auto;
-      color: rgb(51, 153, 255);
-      color: var(--active-color);
       padding: 2px;
-      border-radius: 2px;
-      font-size: 0.6rem;
+      font-size: 0.85rem;
+      opacity: 0.7;
     }
 
-    &.active {
-      background-color: rgb(51, 153, 255);
-      background-color: var(--active-color);
-      color: rgb(27, 26, 26);
-      color: var(--primary-text-color);
-
-      small {
-        color: rgb(255, 215, 0);
-        color: var(--active-text-color);
+    @media (hover: hover) {
+      &:hover {
+        background-color: rgba(127, 127, 127, 0.12);
       }
     }
 
-    &:hover {
-      background-color: rgb(107, 168, 229);
-      background-color: var(--primary-color);
-      color: rgb(27, 26, 26);
-      color: var(--secondary-text-color);
+    &.active {
+      background-color: rgba(127, 127, 127, 0.25);
     }
   }
 
