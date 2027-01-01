@@ -20,7 +20,7 @@ import { readSavedFiles, writeSavedFiles } from "./savedFiles";
  */
 const PLUGIN_GRACE_MS = 1000;
 
-const { pending, waiting } = readSavedFiles();
+const { pending, waiting, persisted } = readSavedFiles();
 /**
  * Batches wait for restored files and plugin handlers, then open sequentially.
  * @type {Array<{uris: string[], invalid: boolean}>}
@@ -34,6 +34,8 @@ const pendingIntents = pending.length
  * @type {Map<string, string>}
  */
 const waitingDocuments = new Map(waiting);
+/** Files that stay readable after a restart, so their tabs can be restored. */
+const persistedUris = new Set(persisted);
 const restoredDocuments = new Set(waitingDocuments.keys());
 /** Waiting documents that the user has not been told about yet. */
 const unannounced = new Set();
@@ -50,11 +52,14 @@ let unopened = [];
  * @param {unknown[]} incoming
  * @param {boolean} [mayBeRepeated] Whether the system may have delivered these
  * files before the page reloaded. Documents that already wait then keep waiting.
+ * @param {string[]} [persisted] The files that stay readable after a restart
  */
 export default async function openIncomingFiles(
 	incoming,
 	mayBeRepeated = false,
+	persisted = [],
 ) {
+	for (const uri of persisted) persistedUris.add(uri);
 	const uris = [
 		...new Set(
 			incoming.filter(
@@ -161,7 +166,7 @@ async function openBatch({ uris, invalid }) {
 			const result = await openFile(uri, {
 				mode: "single",
 				render: true,
-				persistInSession: false,
+				persistInSession: persistedUris.has(uri),
 				external: true,
 			});
 			if (result !== false) isOpened = true;
@@ -210,12 +215,17 @@ function isPending(uri) {
 
 function saveFiles() {
 	const documents = [...waitingDocuments];
+	const pending = [
+		...documents.map(([uri]) => uri).filter((uri) => unannounced.has(uri)),
+		...unopened,
+		...pendingIntents.flatMap(({ uris }) => uris),
+	];
+	const waiting = documents.filter(([uri]) => !unannounced.has(uri));
 	writeSavedFiles({
-		pending: [
-			...documents.map(([uri]) => uri).filter((uri) => unannounced.has(uri)),
-			...unopened,
-			...pendingIntents.flatMap(({ uris }) => uris),
-		],
-		waiting: documents.filter(([uri]) => !unannounced.has(uri)),
+		pending,
+		waiting,
+		persisted: [...pending, ...waiting.map(([uri]) => uri)].filter((uri) =>
+			persistedUris.has(uri),
+		),
 	});
 }

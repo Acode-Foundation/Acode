@@ -2703,7 +2703,9 @@ public class System extends Service {
       json.put("data", intent.getDataString());
       json.put("type", intent.getType());
       json.put("package", intent.getPackage());
-      json.put("uris", getIntentUris(intent));
+      JSONArray uris = getIntentUris(intent);
+      json.put("uris", uris);
+      json.put("persistedUris", persistUriAccess(intent, uris));
       json.put("extras", getExtrasJson(intent.getExtras()));
     } catch (JSONException | RuntimeException e) {
       e.printStackTrace();
@@ -2741,17 +2743,37 @@ public class System extends Service {
     for (Uri uri : uris) {
       if (!"content".equals(uri.getScheme()) && !"file".equals(uri.getScheme())) continue;
       result.put(uri.toString());
-      int grants = intent.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-      if ("content".equals(uri.getScheme()) && grants != 0 &&
-          (intent.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+    }
+    return result;
+  }
+
+  /** Keeps access to shared documents and returns those that stay readable after a restart. */
+  private JSONArray persistUriAccess(Intent intent, JSONArray uris) throws JSONException {
+    ContentResolver resolver = context.getContentResolver();
+    int flags = intent.getFlags();
+    int grants = flags & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+    if (grants != 0 && (flags & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+      for (int i = 0; i < uris.length(); i++) {
+        Uri uri = Uri.parse(uris.getString(i));
+        if (!"content".equals(uri.getScheme())) continue;
         try {
-          context.getContentResolver().takePersistableUriPermission(uri, grants);
+          resolver.takePersistableUriPermission(uri, grants);
         } catch (SecurityException | IllegalArgumentException ignored) {
           // Temporary access remains valid when a provider cannot persist the grant.
         }
       }
     }
-    return result;
+    // Includes access kept earlier, which this intent may not offer again.
+    Set<String> readable = new HashSet<>();
+    for (UriPermission permission : resolver.getPersistedUriPermissions()) {
+      if (permission.isReadPermission()) readable.add(permission.getUri().toString());
+    }
+    JSONArray persisted = new JSONArray();
+    for (int i = 0; i < uris.length(); i++) {
+      String uri = uris.getString(i);
+      if (readable.contains(uri)) persisted.put(uri);
+    }
+    return persisted;
   }
 
   private JSONObject getExtrasJson(Bundle extras) {

@@ -157,6 +157,41 @@ function setup({
 	};
 }
 
+it("restores only the tabs of files that stay readable after a restart", async () => {
+	const f = setup();
+	f.ready();
+	await f.default({
+		action: "android.intent.action.SEND_MULTIPLE",
+		uris: ["content://docs/lasting", "content://docs/temporary"],
+		persistedUris: ["content://docs/lasting"],
+	});
+	expect(
+		f.open.mock.calls.map(([uri, { persistInSession }]) => [
+			uri,
+			persistInSession,
+		]),
+	).toEqual([
+		["content://docs/lasting", true],
+		["content://docs/temporary", false],
+	]);
+});
+
+it("remembers across a page reload which files stay readable", async () => {
+	const storage = new Map();
+	await setup({ storage }).default({
+		action: "android.intent.action.VIEW",
+		uris: ["content://docs/lasting"],
+		persistedUris: ["content://docs/lasting"],
+	});
+	const afterReload = setup({ storage });
+	afterReload.ready();
+	await afterReload.processPendingIntents();
+	expect(afterReload.open).toHaveBeenCalledWith(
+		"content://docs/lasting",
+		expect.objectContaining({ persistInSession: true }),
+	);
+});
+
 it("queues cold-start and in-startup batches until both files and plugins are ready", async () => {
 	const f = setup();
 	await f.send(["content://docs/1"]);
