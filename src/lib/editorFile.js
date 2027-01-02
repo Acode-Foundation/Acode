@@ -1218,7 +1218,7 @@ export default class EditorFile {
 		this.isUnsaved = this.hasUnsavedChanges();
 	}
 
-	scheduleCacheWrite(delay = 1500) {
+	scheduleCacheWrite(delay = 500) {
 		if (
 			this.type !== "editor" ||
 			this.id === config.DEFAULT_FILE_SESSION ||

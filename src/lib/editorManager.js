@@ -3632,6 +3632,41 @@ async function EditorManager($header, $body) {
 	if (typeof document !== "undefined") {
 		const globalTarget =
 			typeof globalThis !== "undefined" ? globalThis : document;
+
+		// Flush pending recovery snapshots when the WebView is backgrounded or
+		// navigated away from. The normal debounce remains in place while active.
+		const recoveryFlushListenerKey = "__acodeRecoveryCacheFlushListeners";
+		const previousRecoveryListeners = globalTarget?.[recoveryFlushListenerKey];
+		if (previousRecoveryListeners) {
+			document.removeEventListener(
+				"visibilitychange",
+				previousRecoveryListeners.visibility,
+			);
+			globalTarget.removeEventListener(
+				"pagehide",
+				previousRecoveryListeners.pagehide,
+			);
+		}
+		const flushRecoveryCache = () => {
+			void manager.flushCacheWrites().catch((error) => {
+				warnRecoverable(
+					"Failed to flush editor recovery cache",
+					error,
+					"recovery-cache-flush",
+				);
+			});
+		};
+		const visibilityListener = () => {
+			if (document.visibilityState === "hidden") flushRecoveryCache();
+		};
+		const pagehideListener = () => flushRecoveryCache();
+		document.addEventListener("visibilitychange", visibilityListener);
+		globalTarget.addEventListener("pagehide", pagehideListener);
+		globalTarget[recoveryFlushListenerKey] = {
+			visibility: visibilityListener,
+			pagehide: pagehideListener,
+		};
+
 		const diagnosticsListenerKey = "__acodeDiagnosticsListener";
 		const existing = globalTarget?.[diagnosticsListenerKey];
 		if (typeof existing === "function") {
@@ -4039,6 +4074,18 @@ async function EditorManager($header, $body) {
 
 			file.markEdited();
 
+			// Start the recovery snapshot debounce with the document change. Do not
+			// make crash protection wait for the secondary UI update debounce.
+			try {
+				void file.scheduleCacheWrite();
+			} catch (error) {
+				warnRecoverable(
+					`Failed to schedule recovery cache for ${file.filename || file.uri}`,
+					error,
+					`cache-schedule-${file.id}`,
+				);
+			}
+
 			// Debounced change handling (unsaved flag, cache, autosave)
 			const timers = getDocSyncTimers(file);
 			if (timers.checkTimeout) clearTimeout(timers.checkTimeout);
@@ -4047,16 +4094,6 @@ async function EditorManager($header, $body) {
 			timers.checkTimeout = setTimeout(async () => {
 				timers.checkTimeout = null;
 				file.refreshUnsavedState?.();
-				try {
-					file.scheduleCacheWrite();
-				} catch (error) {
-					warnRecoverable(
-						`Failed to write cache for ${file.filename || file.uri}`,
-						error,
-						`cache-write-${file.id}`,
-					);
-				}
-
 				events.emit("file-content-changed", file);
 				manager.onupdate("file-changed");
 				manager.emit("update", "file-changed");
