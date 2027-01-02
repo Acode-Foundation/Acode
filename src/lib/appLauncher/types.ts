@@ -1,23 +1,14 @@
-export const ACTION_TYPES = [
-	"website",
-	"link",
-	"command",
-	"file",
-	"folder",
-	"project",
-	"terminal",
-	"phoneApp",
-] as const;
+export const ACTION_TYPES = ["website", "file", "script", "phoneApp"] as const;
 
 export type AppActionType = (typeof ACTION_TYPES)[number];
 
 export interface AppAction {
 	type: AppActionType;
-	/** A URL, command name, shell command or package name, depending on the type */
+	/** A URL or package name, depending on the type */
 	value: string;
 	/** Shown instead of a value that is not readable, such as a file URL */
 	label?: string;
-	/** The port of a project, which the data that its page saves belongs to */
+	/** The port of an HTML file, which the data that its page saves belongs to */
 	port?: number;
 }
 

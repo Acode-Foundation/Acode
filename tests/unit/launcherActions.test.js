@@ -1,17 +1,20 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("cm/commandRegistry", () => ({}));
-vi.mock("components/sidebar", () => ({ default: {} }));
-vi.mock("components/terminal/runInTerminal", () => ({ default: vi.fn() }));
 const openFile = vi.hoisted(() => vi.fn());
+const openWebApp = vi.hoisted(() => vi.fn());
+const runScript = vi.hoisted(() => vi.fn());
+const openMarkdownApp = vi.hoisted(() => vi.fn());
 vi.mock("lib/openFile", () => ({ default: openFile }));
-vi.mock("lib/openFolder", () => ({ addedFolder: [] }));
-vi.mock("lib/appLauncher/project", () => ({ default: vi.fn() }));
+vi.mock("lib/appLauncher/webApp", () => ({ default: openWebApp }));
+vi.mock("lib/appLauncher/runScript", () => ({ default: runScript }));
+vi.mock("pages/markdownPreview", () => ({ openMarkdownApp }));
 vi.mock("native/browser", () => ({ default: {} }));
-vi.mock("pages/fileBrowser", () => ({ default: {} }));
 
 const { default: toWebsiteUrl } = await import("lib/appLauncher/websiteUrl");
 const { default: runAction } = await import("lib/appLauncher/actions");
+const { getAppTitle } = await import("lib/appLauncher/appFile");
+
+beforeEach(() => vi.clearAllMocks());
 
 it.each([
 	["example.com", "https://example.com"],
@@ -29,9 +32,51 @@ it.each([
 
 it.each([
 	["content://media.documents/document/12", "single"],
-	["content://storage.documents/tree/a%3Ab::a:b/index.html", undefined],
-	["file:///storage/emulated/0/index.html", undefined],
-])("opens %s in mode %s", async (value, mode) => {
-	await runAction({ id: "a", title: "A", action: { type: "file", value } });
-	expect(openFile).toHaveBeenLastCalledWith(value, { render: true, mode });
+	["content://storage.documents/tree/a%3Ab::a:b/notes.txt", undefined],
+	["file:///storage/emulated/0/notes.txt", undefined],
+])("opens %s in the editor in mode %s", async (value, mode) => {
+	await runAction(createApp(value, "notes.txt"));
+	expect(openFile).toHaveBeenCalledWith(value, { render: true, mode });
+	expect(openWebApp).not.toHaveBeenCalled();
+	expect(openMarkdownApp).not.toHaveBeenCalled();
 });
+
+it.each([
+	["file:///calculator/index.html", undefined],
+	["file:///calculator/main.HTM", "main.HTM"],
+	["content://media.documents/document/12", "page.html"],
+])("opens %s like an app", async (value, label) => {
+	const app = createApp(value, label);
+	await runAction(app);
+	expect(openWebApp).toHaveBeenCalledWith(app);
+	expect(openFile).not.toHaveBeenCalled();
+});
+
+it("shows a Markdown file without the editor", async () => {
+	await runAction(createApp("file:///book/notes.md", "notes.md"));
+	expect(openMarkdownApp).toHaveBeenCalledWith("file:///book/notes.md");
+	expect(openFile).not.toHaveBeenCalled();
+});
+
+it("runs a script, which another app may open in the editor", async () => {
+	const app = createApp("file:///notes.js", "notes.js");
+	await runAction(app);
+	expect(openFile).toHaveBeenCalled();
+	expect(runScript).not.toHaveBeenCalled();
+	app.action.type = "script";
+	await runAction(app);
+	expect(runScript).toHaveBeenCalledWith(app);
+});
+
+it.each([
+	["file:///projects/calculator/index.html", "index.html", "calculator"],
+	["file:///projects/my book/README.md", "README.md", "my book"],
+	["file:///projects/tic.tac.html", "tic.tac.html", "tic.tac"],
+	["content://media.documents/document/12", "index.html", "index"],
+])("names the app of %s", (url, fileName, title) => {
+	expect(getAppTitle(url, fileName)).toBe(title);
+});
+
+function createApp(value, label) {
+	return { id: "a", title: "A", action: { type: "file", value, label } };
+}

@@ -44,6 +44,8 @@ function patchProjectFile(pkg) {
 						return `PRODUCT_BUNDLE_IDENTIFIER = "${pkg.appleAppId}.ui-tests";`;
 					if (bundleId.endsWith(".tests"))
 						return `PRODUCT_BUNDLE_IDENTIFIER = ${pkg.appleAppId}.tests;`;
+					if (bundleId.endsWith(".widget"))
+						return `PRODUCT_BUNDLE_IDENTIFIER = ${pkg.appleAppId}.widget;`;
 					return `PRODUCT_BUNDLE_IDENTIFIER = ${pkg.appleAppId};`;
 				},
 			)

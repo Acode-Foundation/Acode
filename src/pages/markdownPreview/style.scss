@@ -1,3 +1,15 @@
+wc-page.standalone {
+  > header {
+    display: none;
+  }
+
+  > .markdown-preview {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 100%;
+  }
+}
+
 .markdown-preview {
   overflow: auto;
   padding: 16px;

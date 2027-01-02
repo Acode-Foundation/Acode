@@ -22,6 +22,7 @@ import helpers from "utils/helpers";
 import Path from "utils/Path";
 import Uri from "utils/Uri";
 import Url from "utils/Url";
+import { getAppTitle, getFileAction } from "./appLauncher/appFile";
 import config from "./config";
 import * as FileList from "./fileList";
 import iosGuestPath from "./iosGuestPath";
@@ -475,7 +476,11 @@ async function handleContextmenu(type, url, name, $target) {
 		strings["install as plugin"] || "Install as Plugin",
 		"extension",
 	];
-	const ADD_TO_APPS = ["add-to-apps", strings["launcher:add-project"], "apps"];
+	const ADD_TO_APPS = [
+		"add-to-apps",
+		strings["launcher:add-to-drawer"],
+		"apps",
+	];
 	const OPEN_SSH_TERMINAL = [
 		"open-ssh-terminal",
 		strings["open ssh terminal"] || "Open SSH Terminal",
@@ -494,6 +499,7 @@ async function handleContextmenu(type, url, name, $target) {
 		) {
 			options.push(INSTALL_PLUGIN);
 		}
+		if (getFileAction(url, name)) options.push(ADD_TO_APPS);
 	} else if (helpers.isDir(type)) {
 		options = [SELECT, COPY, CUT, COPY_RELATIVE_PATH, REMOVE, RENAME];
 
@@ -513,7 +519,6 @@ async function handleContextmenu(type, url, name, $target) {
 		} else if (/^sftp:/.test(url)) {
 			options.push(OPEN_SSH_TERMINAL);
 		}
-		options.push(ADD_TO_APPS);
 	} else if (type === "root") {
 		options = [];
 
@@ -534,7 +539,7 @@ async function handleContextmenu(type, url, name, $target) {
 			options.push(OPEN_SSH_TERMINAL);
 		}
 
-		options.push(ADD_TO_APPS, REFRESH, COLLAPSE_ALL, CLOSE_FOLDER);
+		options.push(REFRESH, COLLAPSE_ALL, CLOSE_FOLDER);
 	}
 
 	if (clipBoard.action) options.push(CANCEL);
@@ -616,18 +621,13 @@ function execOperation(type, action, url, $target, name) {
 	}
 
 	async function addToApps() {
-		const { hasIndexPage } = await import("./appLauncher/project");
-		if (!(await hasIndexPage(url))) {
-			alert(strings.info, strings["launcher:no-index-page"]);
-			return;
-		}
 		const { default: editLauncherApp } = await import(
 			/* webpackChunkName: "launcherApp" */ "pages/launcherApp"
 		);
 		Sidebar.hide();
 		editLauncherApp({
-			title: name,
-			action: { type: "project", value: url, label: name },
+			title: getAppTitle(url, name),
+			action: getFileAction(url, name),
 		});
 	}
 

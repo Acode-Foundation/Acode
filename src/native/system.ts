@@ -171,6 +171,18 @@ const api = {
 	) {
 		exec(onSuccess, onFail, "pin-file-shortcut", [shortcut]);
 	},
+	pinWidgetApp(app: WidgetApp, onSuccess: () => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "pin-widget-app", [app]);
+	},
+	unpinWidgetApp(id: string, onSuccess: () => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "unpin-widget-app", [id]);
+	},
+	getWidgetApps(onSuccess: (apps: WidgetAppSource[]) => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "get-widget-apps", []);
+	},
+	getWidgetRoom(onSuccess: (room: number) => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "get-widget-room", []);
+	},
 	manageAllFiles(onSuccess: OnSuccessBool, onFail: OnFail) {
 		exec(onSuccess, onFail, "manage-all-files", []);
 	},

@@ -16,7 +16,7 @@ const userApp = {
 const ftpApp = {
 	id: "server",
 	title: "Server",
-	action: { type: "folder", value: "ftp://me:secret@example.com/" },
+	action: { type: "file", value: "ftp://me:secret@example.com/a.md" },
 };
 const pluginApp = { id: "github", title: "GitHub", onclick() {} };
 
@@ -122,14 +122,4 @@ it.each([
 	expect(saveUserApps).not.toHaveBeenCalled();
 	expect(alert).not.toHaveBeenCalled();
 	expect(confirm).toHaveBeenCalledTimes(2);
-});
-
-it("shows the terminal commands of a backup before restoring them", async () => {
-	const action = { type: "terminal", value: "cat < notes | sh" };
-	const launcherApps = [{ id: "example-terminal", title: "Terminal", action }];
-	const backup = JSON.stringify({ version: 2, metadata: {}, launcherApps });
-	const { confirm, openPage } = setup(new Map([["backup", backup]]));
-	await openPage.restore("backup");
-	const [[, question]] = confirm.mock.calls;
-	expect(question).toContain("Terminal: <code>cat &lt; notes | sh</code>");
 });

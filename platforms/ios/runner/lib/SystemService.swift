@@ -97,6 +97,25 @@ final class SystemService: BaseService {
                     HomeScreenShortcuts.remove(id: id)
                     callback.success()
                 }
+            case "pin-widget-app":
+                guard let app = args[safe: 0] as? [String: Any] else { throw FileFailure(5) }
+                DispatchQueue.main.async {
+                    do {
+                        try HomeScreenWidget.pin(app)
+                        callback.success()
+                    } catch { callback.error(error.localizedDescription) }
+                }
+            case "unpin-widget-app":
+                guard let id = args[safe: 0] as? String else { throw FileFailure(5) }
+                DispatchQueue.main.async {
+                    do {
+                        try HomeScreenWidget.unpin(id: id)
+                        callback.success()
+                    } catch { callback.error(error.localizedDescription) }
+                }
+            case "get-widget-apps":
+                callback.success(try PinnedApps().load().map { ["id": $0.id, "pluginId": $0.pluginId ?? ""] })
+            case "get-widget-room": DispatchQueue.main.async { HomeScreenWidget.room(callback) }
             case "set-fullscreen":
                 DispatchQueue.main.async { [weak self] in
                     guard let fullscreen = self?.viewController?.fullscreen,

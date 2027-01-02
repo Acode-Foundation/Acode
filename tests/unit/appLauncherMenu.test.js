@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import tag from "html-tag-js";
+import * as appFile from "lib/appLauncher/appFile";
 import { beforeEach, expect, it, vi } from "vitest";
 import strings from "../../src/lang/en-us.json";
 import { loadSourceModule } from "../helpers/loadSourceModule";
@@ -22,6 +23,7 @@ let apps;
 let select;
 let uninstall;
 let deleteUserApp;
+let widget;
 let $container;
 
 beforeEach(() => {
@@ -30,6 +32,11 @@ beforeEach(() => {
 	select = vi.fn(async () => choose);
 	uninstall = vi.fn();
 	deleteUserApp = vi.fn();
+	widget = {
+		add: vi.fn(),
+		isInWidget: vi.fn(async () => false),
+		removeFromWidget: vi.fn(),
+	};
 	setup();
 });
 
@@ -55,6 +62,36 @@ it("deletes the user's own app", async () => {
 	expect(uninstall).not.toHaveBeenCalled();
 });
 
+it("adds an app to the widget on iOS, or takes it out again", async () => {
+	setup({ isIOS: true });
+	choose = "add-to-widget";
+	expect(await openMenu("blog")).toEqual([
+		"edit",
+		"add-to-widget",
+		"shortcut",
+		"delete",
+	]);
+	await vi.waitFor(() => expect(widget.add).toHaveBeenCalledWith(userApp));
+
+	widget.isInWidget.mockResolvedValue(true);
+	choose = "remove-from-widget";
+	expect(await openMenu("issues")).toEqual([
+		"remove-from-widget",
+		"shortcut",
+		"uninstall",
+	]);
+	await vi.waitFor(() =>
+		expect(widget.removeFromWidget).toHaveBeenCalledWith("issues"),
+	);
+});
+
+it("opens the menu even if the widget's apps can't be read", async () => {
+	setup({ isIOS: true });
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	widget.isInWidget.mockRejectedValue("no app group");
+	expect(await openMenu("blog")).toContain("delete");
+});
+
 it("says so while it is empty", () => {
 	expect($container.classList.contains("empty")).toBe(false);
 	apps = [];
@@ -71,7 +108,7 @@ async function openMenu(id) {
 	return select.mock.calls[0][1].map(([action]) => action);
 }
 
-function setup() {
+function setup(platform = {}) {
 	const module = loadSourceModule(
 		"src/sidebarApps/appLauncher/index.tsx",
 		{
@@ -98,7 +135,9 @@ function setup() {
 				...asDefault(vi.fn()),
 				removeShortcut: vi.fn(),
 			},
-			"lib/platform": asDefault({}),
+			"lib/appLauncher/appFile": appFile,
+			"lib/appLauncher/widget": { ...asDefault(widget.add), ...widget },
+			"lib/platform": asDefault(platform),
 			"utils/helpers": asDefault({ error: vi.fn() }),
 			"utils/Url": asDefault({ join: (...parts) => parts.join("/") }),
 			"../extensions": { uninstall },

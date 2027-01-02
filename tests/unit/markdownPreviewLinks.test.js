@@ -3,12 +3,14 @@ import { createRequire } from "node:module";
 import DOMPurify from "dompurify";
 import tag from "html-tag-js";
 import * as renderer from "pages/markdownPreview/renderer";
+import Url from "utils/Url";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
 createRequire(import.meta.url)("html-tag-js/polyfill");
 
 const DIRECTORY = "file:///storage/emulated/0/book/";
+const files = new Map();
 
 afterEach(() => {
 	document.body.replaceChildren();
@@ -47,29 +49,20 @@ it.each([
 	expect(page.isConnected).toBe(false);
 });
 
-async function clickLink(href) {
-	const page = createPage();
-	const openFile = vi.fn();
-	const { default: openMarkdownPreview } = loadSourceModule(
-		"src/pages/markdownPreview/index.js",
-		{
-			"./style.scss": {},
-			"./localImages": async () => [],
-			"./renderer": renderer,
-			"cm/editorUtils": { getDocText: (text) => text },
-			"components/page": () => page,
-			dompurify: DOMPurify,
-			"lib/actionStack": { push: vi.fn(), remove: vi.fn() },
-			"lib/openFile": openFile,
-			"utils/codeHighlight": { initHighlighting: vi.fn() },
-		},
-		{
-			tag,
-			app: document.body,
-			editorManager: { on: vi.fn(), off: vi.fn(), getFile: vi.fn() },
-		},
-	);
+it("follows a Markdown link of an app without the editor", async () => {
+	files.set(`${DIRECTORY}README.md`, "[notes](notes.md)");
+	files.set(`${DIRECTORY}notes.md`, "# Notes");
+	const { page, openFile, openMarkdownApp } = loadPreview();
+	await openMarkdownApp(`${DIRECTORY}README.md`);
+	expect(page.classList.contains("standalone")).toBe(true);
 
+	page.querySelector("a").click();
+	await vi.waitFor(() => expect(page.textContent.trim()).toBe("Notes"));
+	expect(openFile).not.toHaveBeenCalled();
+});
+
+async function clickLink(href) {
+	const { page, openFile, openMarkdownPreview } = loadPreview();
 	await openMarkdownPreview({
 		filename: "test.md",
 		uri: `${DIRECTORY}test.md`,
@@ -79,6 +72,39 @@ async function clickLink(href) {
 	await vi.waitFor(() => expect(openFile).toHaveBeenCalled());
 
 	return { page, openFile };
+}
+
+function loadPreview() {
+	const page = createPage();
+	const openFile = vi.fn();
+	const { default: openMarkdownPreview, openMarkdownApp } = loadSourceModule(
+		"src/pages/markdownPreview/index.js",
+		{
+			"./style.scss": {},
+			"./localImages": async () => [],
+			"./renderer": renderer,
+			fileSystem: (url) => ({ readFile: async () => files.get(url) }),
+			"cm/editorUtils": { getDocText: (text) => text },
+			"components/page": () => page,
+			dompurify: DOMPurify,
+			"lib/actionStack": { push: vi.fn(), remove: vi.fn() },
+			"lib/openFile": openFile,
+			"utils/codeHighlight": { initHighlighting: vi.fn() },
+			"utils/encodings": {
+				decode: async (text) => text,
+				detectEncoding: async () => "UTF-8",
+			},
+			"utils/helpers": { error: vi.fn() },
+			"utils/Url": Url,
+		},
+		{
+			tag,
+			app: document.body,
+			editorManager: { on: vi.fn(), off: vi.fn(), getFile: vi.fn() },
+		},
+	);
+
+	return { page, openFile, openMarkdownPreview, openMarkdownApp };
 }
 
 function createPage() {

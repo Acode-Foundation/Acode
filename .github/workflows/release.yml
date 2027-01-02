@@ -275,6 +275,7 @@ jobs:
           sparse-checkout: |
             fastlane
             dev/ios
+            platforms/ios/AppsWidgetShared
       - uses: actions/download-artifact@v8
         with:
           name: unsigned-ios
@@ -285,6 +286,7 @@ jobs:
           CERTIFICATE: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
           PROVISIONING_PROFILE: ${{ secrets.APPLE_PROVISIONING_PROFILE }}
+          WIDGET_PROVISIONING_PROFILE: ${{ secrets.APPLE_WIDGET_PROVISIONING_PROFILE }}
         run: |
           mkdir "$RUNNER_TEMP/archive"
           tar -xzf "$RUNNER_TEMP/unsigned/Acode.xcarchive.tar.gz" -C "$RUNNER_TEMP/archive" Acode.xcarchive

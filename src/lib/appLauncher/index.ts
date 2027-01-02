@@ -1,11 +1,12 @@
 import fsOperation from "fileSystem";
+import platform from "lib/platform";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
 import writeOrCreateFile from "utils/writeOrCreateFile";
 import createExampleApps from "./examples";
 import isValidUserApp from "./isValidUserApp";
-import withProjectPort from "./projectPort";
 import type { LauncherApp, PluginApp, UserApp } from "./types";
+import withWebAppPort from "./webAppPort";
 
 const FILE_NAME = ".app-launcher.json";
 const DAMAGED_FILE_NAME = ".app-launcher.damaged.json";
@@ -65,13 +66,14 @@ export default {
 	},
 
 	/** Adds the apps, each in place of the one with the same id if there is one. */
-	saveUserApps(...saved: UserApp[]): Promise<void> {
-		return updateUserApps((apps) => {
+	async saveUserApps(...saved: UserApp[]): Promise<void> {
+		await updateUserApps((apps) => {
 			const appsById = new Map(apps.map((app) => [app.id, app]));
 			for (const app of saved)
-				appsById.set(app.id, withProjectPort(app, [...appsById.values()]));
+				appsById.set(app.id, withWebAppPort(app, [...appsById.values()]));
 			return [...appsById.values()];
 		});
+		if (platform.isIOS) updateWidget(saved).catch(console.error);
 	},
 
 	deleteUserApp(id: string): Promise<void> {
@@ -100,6 +102,11 @@ export function isUserApp(app: LauncherApp): app is UserApp {
 
 function notify(): void {
 	for (const listener of listeners) listener();
+}
+
+async function updateWidget(apps: UserApp[]): Promise<void> {
+	const { updateInWidget } = await import("./widget");
+	for (const app of apps) await updateInWidget(app);
 }
 
 async function readUserApps(): Promise<void> {

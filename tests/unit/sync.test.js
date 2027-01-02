@@ -13,6 +13,7 @@ test("patchProjectFile syncs version, versionCode, bundle ids and display name",
 		"CURRENT_PROJECT_VERSION = 1;",
 		"PRODUCT_BUNDLE_IDENTIFIER = app.acode;",
 		"PRODUCT_BUNDLE_IDENTIFIER = app.acode.tests;",
+		"PRODUCT_BUNDLE_IDENTIFIER = app.acode.widget;",
 		'PRODUCT_BUNDLE_IDENTIFIER = "app.acode.ui-tests";',
 		"INFOPLIST_KEY_CFBundleDisplayName = Old Name;",
 	].join("\n");
@@ -36,6 +37,9 @@ test("patchProjectFile syncs version, versionCode, bundle ids and display name",
 	);
 	expect(content).toContain(
 		'PRODUCT_BUNDLE_IDENTIFIER = "com.example.app.ui-tests";',
+	);
+	expect(content).toContain(
+		"PRODUCT_BUNDLE_IDENTIFIER = com.example.app.widget;",
 	);
 	expect(content).toContain("INFOPLIST_KEY_CFBundleDisplayName = Example;");
 });

@@ -495,6 +495,7 @@ async function onAppRendered(proPurchaseCheck) {
 		// Ensure at least one sidebar app is active after all plugins are loaded
 		// This handles cases where the stored section was from an uninstalled plugin
 		sidebarApps.ensureActiveApp();
+		if (platform.isIOS) cleanWidget().catch(console.error);
 
 		// Re-emit events for active file after plugins are loaded
 		const { activeFile } = editorManager;
@@ -1148,4 +1149,9 @@ function ensureAceCompatApi() {
 	};
 
 	window.ace = ace;
+}
+
+async function cleanWidget() {
+	const { removeMissingFromWidget } = await import("lib/appLauncher/widget");
+	await removeMissingFromWidget();
 }

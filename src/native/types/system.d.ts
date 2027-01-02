@@ -32,6 +32,18 @@ interface FileShortcut {
 	uri: string;
 }
 
+interface WidgetApp {
+	id: string;
+	label: string;
+	uri: string;
+	/** A base64 encoded PNG with the size of an Android adaptive icon */
+	icon: string;
+	/** The plugin that the app is from, if it isn't the user's own */
+	pluginId?: string;
+}
+
+type WidgetAppSource = Pick<WidgetApp, "id" | "pluginId">;
+
 interface Intent {
 	uris?: string[];
 	action: string;
@@ -280,6 +292,20 @@ interface System {
 		onSuccess: OnSuccessBool,
 		onFail: OnFail,
 	): void;
+	/** Shows an app in Acode's home screen widget, iOS only */
+	pinWidgetApp(app: WidgetApp, onSuccess: () => void, onFail: OnFail): void;
+	/** Takes an app out of the widget, iOS only */
+	unpinWidgetApp(id: string, onSuccess: () => void, onFail: OnFail): void;
+	/** Gets the apps in the widget, in the order that it shows them, iOS only */
+	getWidgetApps(
+		onSuccess: (apps: WidgetAppSource[]) => void,
+		onFail: OnFail,
+	): void;
+	/**
+	 * Gets how many apps the largest widget on the home screen shows, or 0 if
+	 * there is none, iOS only
+	 */
+	getWidgetRoom(onSuccess: (room: number) => void, onFail: OnFail): void;
 	/**
 	 * Gets android version
 	 * @param onSuccess

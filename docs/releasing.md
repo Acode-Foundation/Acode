@@ -78,8 +78,12 @@ Add variables as **repository** variables and secrets as **`production` environm
 1. In App Store Connect, under **Users and Access → Integrations**, create an API key with the App Manager role.
 2. In the Apple Developer portal, create an **Apple Distribution** certificate and export it with its
    private key as a password-protected `.p12`.
-3. Create an **App Store Connect** provisioning profile for `app.acode` with that certificate. Both
-   expire after a year and must be replaced together.
+3. Register the app group `group.app.acode` and the app ID `app.acode.widget`, then turn on **App
+   Groups** with that group for both `app.acode` and `app.acode.widget`. The home screen widget reads
+   its apps from there.
+4. Create an **App Store Connect** provisioning profile for `app.acode` and one for
+   `app.acode.widget` with that certificate. All three expire after a year and must be replaced
+   together.
 
 | Name | Kind | Value |
 |---|---|---|
@@ -89,6 +93,7 @@ Add variables as **repository** variables and secrets as **`production` environm
 | `APP_STORE_CONNECT_KEY` | Secret | Contents of the `.p8` file |
 | `APPLE_DISTRIBUTION_CERTIFICATE` | Secret | The `.p12`, base64-encoded |
 | `APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD` | Secret | The `.p12` password |
-| `APPLE_PROVISIONING_PROFILE` | Secret | The `.mobileprovision`, base64-encoded |
+| `APPLE_PROVISIONING_PROFILE` | Secret | The `.mobileprovision` of `app.acode`, base64-encoded |
+| `APPLE_WIDGET_PROVISIONING_PROFILE` | Secret | The `.mobileprovision` of `app.acode.widget`, base64-encoded |
 
 Encode a file with `base64 -i FILE | pbcopy`.

@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	toast: vi.fn(),
 	closePages: vi.fn(),
+	closeWebApp: vi.fn(),
 	finishPlugins: () => {},
 	finishSlowPlugins: () => {},
 	listeners: new Set(),
@@ -16,21 +17,19 @@ const mocks = vi.hoisted(() => ({
 			return () => mocks.listeners.delete(listener);
 		},
 	},
-	commands: [],
 	tabsRestored: undefined,
 	mayNeedPluginHandler: vi.fn(),
 	showError: vi.fn(),
 }));
 
 vi.mock("components/toast", () => ({ default: mocks.toast }));
-vi.mock("cm/commandRegistry", () => ({
-	getRegisteredCommands: () => mocks.commands,
-	onCommandAdded: (listener) => mocks.launcher.onChange(listener),
-}));
 vi.mock("lib/restoredTabs", () => ({
 	waitForRestoredTabs: () => mocks.tabsRestored,
 }));
 vi.mock("utils/closePages", () => ({ default: mocks.closePages }));
+vi.mock("lib/appLauncher/webApp", () => ({
+	closeWebApp: mocks.closeWebApp,
+}));
 vi.mock("utils/helpers", () => ({ default: { error: mocks.showError } }));
 vi.mock("lib/appLauncher", () => ({
 	default: mocks.launcher,
@@ -56,7 +55,6 @@ const app = { id: "github" };
 beforeEach(() => {
 	vi.clearAllMocks();
 	sessionStorage.clear();
-	mocks.commands = [];
 	mocks.tabsRestored = undefined;
 	vi.stubGlobal("strings", {
 		"launcher:not-found": "gone",
@@ -108,6 +106,26 @@ it("doesn't open a tapped link again after the page reloads", async () => {
 	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
 });
 
+it("closes the open web app before the app opens, which it would cover", async () => {
+	const action = { type: "website", value: "example.com" };
+	mocks.launcher.get.mockReturnValue({ id: "mine", action });
+	await openLauncherLink("mine", false);
+	const [closed] = mocks.closeWebApp.mock.invocationCallOrder;
+	const [launched] = mocks.launcher.launch.mock.invocationCallOrder;
+	expect(closed).toBeLessThan(launched);
+});
+
+it("runs a script after plugins loaded, which it may use", async () => {
+	const script = { type: "script", value: "file:///notes.js" };
+	mocks.launcher.get.mockReturnValue({ id: "mine", action: script });
+	const opening = openLauncherLink("mine", false);
+	await settle();
+	expect(mocks.launcher.launch).not.toHaveBeenCalled();
+	mocks.finishPlugins();
+	await opening;
+	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
+});
+
 it("shows why an app couldn't be opened", async () => {
 	const error = new Error("No app can open it");
 	mocks.launcher.launch.mockRejectedValueOnce(error);
@@ -134,8 +152,6 @@ it("opens an app whose plugin is added after startup stopped waiting", async () 
 
 it.each([
 	["website", false, true],
-	["terminal", false, true],
-	["command", false, false],
 	["file", false, true],
 	["file", true, false],
 ])("opens the user's %s app before plugins load: %s, %s", async (type, needsHandler, isOpened) => {
@@ -152,35 +168,12 @@ it.each([
 	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
 });
 
-it("waits for a slow plugin to add the command that an app runs", async () => {
-	const action = { type: "command", value: "slowCommand" };
-	mocks.launcher.get.mockReturnValue({ id: "mine", action });
-	const opening = openLauncherLink("mine", false);
-	await settle();
-	mocks.finishPlugins();
-	await settle();
-	expect(mocks.launcher.launch).not.toHaveBeenCalled();
-	mocks.commands = [{ name: "slowCommand" }];
-	for (const listener of mocks.listeners) listener();
-	await opening;
-	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
-	expect(mocks.listeners.size).toBe(0);
-});
-
-it("opens a command that Acode has already without waiting for plugins", async () => {
-	const action = { type: "command", value: "openTerminal" };
-	mocks.commands = [{ name: "openTerminal" }];
-	mocks.launcher.get.mockReturnValue({ id: "mine", action });
-	await openLauncherLink("mine", false);
-	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
-});
-
 it("waits for the tabs of the last session, which would cover the app's", async () => {
 	let finishRestoring;
 	mocks.tabsRestored = new Promise((resolve) => {
 		finishRestoring = resolve;
 	});
-	const action = { type: "terminal", value: "ls" };
+	const action = { type: "website", value: "example.com" };
 	mocks.launcher.get.mockReturnValue({ id: "mine", action });
 	const opening = openLauncherLink("mine", false);
 	await settle();

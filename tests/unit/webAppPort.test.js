@@ -1,0 +1,34 @@
+import isValidUserApp from "lib/appLauncher/isValidUserApp";
+import withWebAppPort from "lib/appLauncher/webAppPort";
+import { expect, it, vi } from "vitest";
+
+const webApp = {
+	id: "calculator",
+	title: "Calculator",
+	action: { type: "file", value: "file:///calculator/index.html" },
+};
+
+it("gives a web app a port that no other app has, and keeps it", () => {
+	vi.spyOn(Math, "random").mockReturnValueOnce(0).mockReturnValueOnce(0.5);
+	const other = { ...webApp, action: { ...webApp.action, port: 20000 } };
+	const saved = withWebAppPort(webApp, [other]);
+	expect(saved.action.port).toBe(25000);
+	expect(withWebAppPort(saved, [other])).toBe(saved);
+	expect(isValidUserApp(saved)).toBe(true);
+});
+
+it("leaves other apps alone", () => {
+	const app = { ...webApp, action: { type: "file", value: "file:///a.md" } };
+	expect(withWebAppPort(app, [])).toBe(app);
+});
+
+it.each([
+	undefined,
+	80,
+	99999,
+	"20001",
+	20001.5,
+])("doesn't trust a saved web app with port %s", (port) => {
+	const action = { ...webApp.action, port };
+	expect(isValidUserApp({ ...webApp, action })).toBe(false);
+});

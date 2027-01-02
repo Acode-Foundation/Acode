@@ -10,7 +10,6 @@ import config from "lib/config";
 import platform from "lib/platform";
 import appSettings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
-import { escapeHtml } from "utils/codeHighlight";
 import helpers from "utils/helpers";
 import Uri from "utils/Uri";
 import Url from "utils/Url";
@@ -425,7 +424,6 @@ backupRestore.restore = async function (url) {
 			`${strings["key bindings"]}: ${backup.keyBindings ? strings.yes : strings.no}<br>`,
 			`${strings.plugins}: ${backup.installedPlugins?.length || 0}<br>`,
 			`${strings["launcher:title"]}: ${launcherApps.length}<br>`,
-			describeTerminalApps(launcherApps),
 		];
 
 		if (backupInfo.createdAt) {
@@ -752,22 +750,6 @@ backupRestore.restore = async function (url) {
  */
 function isSafeToBackUp({ action }) {
 	return !/^s?ftp:/i.test(action.value);
-}
-
-/**
- * Terminal commands run with access to Acode's files, and a backup may come
- * from someone else, so the user sees them before restoring.
- * @param {import("lib/appLauncher/types").UserApp[]} apps
- */
-function describeTerminalApps(apps) {
-	const commands = apps
-		.filter(({ action }) => action.type === "terminal")
-		.map(
-			({ title, action }) =>
-				`- ${escapeHtml(title)}: <code>${escapeHtml(action.value)}</code><br>`,
-		);
-	if (!commands.length) return "";
-	return `<br><strong>${strings["launcher:run-in-terminal"]}:</strong><br>${commands.join("")}`;
 }
 
 export default backupRestore;

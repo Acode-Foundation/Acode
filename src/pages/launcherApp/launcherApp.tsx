@@ -120,24 +120,25 @@ export default function editLauncherApp(app?: Partial<UserApp>): void {
 			default: action.type,
 		})) as AppActionType | undefined;
 		if (!type || type === action.type) return;
-		Object.assign(action, {
-			type,
-			value: "",
-			label: undefined,
-			port: undefined,
-		});
+		// The port stays, because what an app's page saved belongs to it
+		Object.assign(action, { type, value: "", label: undefined });
 		showAction();
 	}
 
 	async function pickValue(): Promise<void> {
-		const picked = await getField().pick?.();
-		if (!picked) return;
-		Object.assign(action, picked);
-		if (!$title.value.trim()) {
-			$title.value = picked.label;
-			showIcon();
+		try {
+			const picked = await getField().pick?.();
+			if (!picked) return;
+			const { title, ...value } = picked;
+			Object.assign(action, value);
+			if (!$title.value.trim()) {
+				$title.value = title;
+				showIcon();
+			}
+			showAction();
+		} catch (error) {
+			helpers.error(error as Error);
 		}
-		showAction();
 	}
 
 	async function changeIcon(): Promise<void> {

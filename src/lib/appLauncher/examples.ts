@@ -16,25 +16,5 @@ export default function createExampleApps(): UserApp[] {
 			icon: "github",
 			action: { type: "website", value: config.GITHUB_URL },
 		},
-		{
-			id: "example-terminal",
-			title: strings.terminal,
-			icon: "terminal",
-			action: {
-				type: "command",
-				value: "openTerminal",
-				label: "Open Terminal",
-			},
-		},
-		{
-			id: "example-theme",
-			title: strings["change theme"],
-			icon: "palette",
-			action: {
-				type: "command",
-				value: "changeAppTheme",
-				label: "Change App Theme",
-			},
-		},
 	];
 }

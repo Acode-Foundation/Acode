@@ -1,45 +1,48 @@
-import fsOperation from "fileSystem";
 import webview from "lib/webview";
 import nativeWebview from "native/webview";
-import Url from "utils/Url";
-import serveFolder from "./serveFolder";
+import checkFileExists from "./checkFileExists";
+import servePage from "./servePage";
 import type { UserApp } from "./types";
 
 let opening: Promise<void> = Promise.resolve();
-let closeOpenProject = async () => {};
+let closeOpenApp = async () => {};
 
-/** Opens a project's page like an app of its own, in place of the one that is open. */
-export default function openProject(app: UserApp): Promise<void> {
-	const opened = opening.then(async () => {
-		await closeOpenProject();
+/** Opens an HTML file like an app of its own, in place of the one that is open. */
+export default function openWebApp(app: UserApp): Promise<void> {
+	return runInTurn(async () => {
+		await closeOpenApp();
 		try {
-			await showProject(app);
+			await showWebApp(app);
 		} catch (error) {
-			await closeOpenProject();
+			await closeOpenApp();
 			throw error;
 		}
 	});
-	opening = opened.catch(() => {});
-	return opened;
 }
 
-export function hasIndexPage(folder: string): Promise<boolean> {
-	return fsOperation(Url.join(folder, "index.html")).exists();
+/** Closes the web app that is open, if there is one. */
+export function closeWebApp(): Promise<void> {
+	return runInTurn(() => closeOpenApp());
 }
 
-/** Deletes what the project's page saved, such as its localStorage. */
-export async function deleteProjectData(id: string): Promise<void> {
-	await closeOpenProject();
+/** Deletes what the app's page saved, such as its localStorage. */
+export async function deleteWebAppData(id: string): Promise<void> {
+	await closeOpenApp();
 	await nativeWebview.clearProfile(getProfileName(id));
 }
 
-async function showProject({ id, title, action }: UserApp): Promise<void> {
-	if (!(await hasIndexPage(action.value)))
-		throw new Error(strings["launcher:no-index-page"]);
+function runInTurn(change: () => Promise<void>): Promise<void> {
+	const changed = opening.then(change);
+	opening = changed.catch(() => {});
+	return changed;
+}
+
+async function showWebApp({ id, title, action }: UserApp): Promise<void> {
+	await checkFileExists(action);
 
 	const port = action.port as number;
 	const stopServer = await startServer(action.value, port, title);
-	closeOpenProject = stopServer;
+	closeOpenApp = stopServer;
 	const view = await webview.create({
 		mode: webview.modes.FULLSCREEN,
 		standalone: true,
@@ -47,7 +50,7 @@ async function showProject({ id, title, action }: UserApp): Promise<void> {
 		profileName: getProfileName(id),
 		allowDownloads: true,
 	});
-	closeOpenProject = async () => {
+	closeOpenApp = async () => {
 		// The user may be closing it at the same time
 		if (!view.isDestroyed) await view.destroy().catch(console.error);
 		await stopServer();
@@ -58,12 +61,12 @@ async function showProject({ id, title, action }: UserApp): Promise<void> {
 }
 
 async function startServer(
-	folder: string,
+	pageUrl: string,
 	port: number,
 	title: string,
 ): Promise<() => Promise<void>> {
 	try {
-		return await serveFolder(folder, port);
+		return await servePage(pageUrl, port);
 	} catch (error) {
 		console.error(error);
 		throw new Error(

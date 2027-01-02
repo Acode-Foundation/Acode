@@ -10,12 +10,8 @@ export default function toWebsiteUrl(value: string): string {
 }
 
 export function isWebsite(value: string): boolean {
-	return isUrl(value) && /^https?:/i.test(toWebsiteUrl(value));
-}
-
-export function isUrl(value: string): boolean {
 	try {
-		return Boolean(new URL(toWebsiteUrl(value)));
+		return /^https?:$/.test(new URL(toWebsiteUrl(value)).protocol);
 	} catch {
 		return false;
 	}

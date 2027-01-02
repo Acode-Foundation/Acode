@@ -4,6 +4,7 @@ import writeOrCreateFile from "utils/writeOrCreateFile";
 import { createLauncherLink } from "./link";
 import renderShortcutIcon from "./shortcutIcon";
 import type { LauncherApp } from "./types";
+import { removeFromWidget } from "./widget";
 
 /** Lets the user open an app from the phone's home screen */
 export default async function addShortcut(app: LauncherApp): Promise<void> {
@@ -17,6 +18,7 @@ export default async function addShortcut(app: LauncherApp): Promise<void> {
 }
 
 export function removeShortcut(id: string): void {
+	if (platform.isIOS) removeFromWidget(id).catch(console.error);
 	window.system.removeShortcut(
 		getShortcutId(id),
 		() => {},

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const files = vi.hoisted(() => new Map());
 const runAction = vi.hoisted(() => vi.fn());
 const failRead = vi.hoisted(() => vi.fn());
+const updateInWidget = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("fileSystem", () => ({
 	default: (url) => ({
@@ -32,6 +33,8 @@ vi.mock("utils/helpers", () => ({
 	},
 }));
 vi.mock("lib/appLauncher/actions", () => ({ default: runAction }));
+vi.mock("lib/appLauncher/widget", () => ({ updateInWidget }));
+vi.mock("lib/platform", () => ({ default: { isIOS: true } }));
 
 const FILE = "data/.app-launcher.json";
 const userApp = {
@@ -190,4 +193,9 @@ describe("user apps", () => {
 		await expect(appLauncher.saveUserApps(userApp)).rejects.toThrow();
 		expect(files.get(FILE)).toBe("[]");
 	});
+});
+
+it("shows a saved app's changes in the widget", async () => {
+	await appLauncher.saveUserApps(userApp);
+	await vi.waitFor(() => expect(updateInWidget).toHaveBeenCalledWith(userApp));
 });

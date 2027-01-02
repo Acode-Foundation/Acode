@@ -5,8 +5,13 @@ import Sidebar from "components/sidebar";
 import confirm from "dialogs/confirm";
 import select from "dialogs/select";
 import appLauncher, { isUserApp } from "lib/appLauncher";
+import { isWebApp } from "lib/appLauncher/appFile";
 import addShortcut, { removeShortcut } from "lib/appLauncher/shortcut";
 import type { LauncherApp, UserApp } from "lib/appLauncher/types";
+import addToWidget, {
+	isInWidget,
+	removeFromWidget,
+} from "lib/appLauncher/widget";
 import platform from "lib/platform";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
@@ -85,20 +90,19 @@ async function launch(app: LauncherApp): Promise<void> {
 }
 
 async function showMenu(app: LauncherApp): Promise<void> {
-	const shortcutLabel = platform.isIOS
-		? strings["launcher:add-to-icon-menu"]
-		: strings["launcher:add-to-home-screen"];
-	const items = [["shortcut", shortcutLabel, "pin"]];
-	if (isUserApp(app)) {
-		items.unshift(["edit", strings.edit, "edit"]);
-		items.push(["delete", strings.delete, "delete"]);
-	} else if (app.pluginId) {
-		items.push(["uninstall", strings["launcher:uninstall-plugin"], "delete"]);
-	}
-
 	try {
+		const items = await getHomeScreenItems(app);
+		if (isUserApp(app)) {
+			items.unshift(["edit", strings.edit, "edit"]);
+			items.push(["delete", strings.delete, "delete"]);
+		} else if (app.pluginId) {
+			items.push(["uninstall", strings["launcher:uninstall-plugin"], "delete"]);
+		}
+
 		const action = await select(app.title, items);
 		if (action === "shortcut") await addShortcut(app);
+		if (action === "add-to-widget") await addToWidget(app);
+		if (action === "remove-from-widget") await removeFromWidget(app.id);
 		if (!isUserApp(app)) {
 			if (action === "uninstall" && app.pluginId)
 				await uninstallPlugin(app.pluginId);
@@ -109,6 +113,22 @@ async function showMenu(app: LauncherApp): Promise<void> {
 	} catch (error) {
 		helpers.error(error as Error);
 	}
+}
+
+async function getHomeScreenItems({ id }: LauncherApp): Promise<string[][]> {
+	const addLabel = strings["launcher:add-to-home-screen"];
+	if (!platform.isIOS) return [["shortcut", addLabel, "pin"]];
+	const isAdded = await isInWidget(id).catch((error) => {
+		console.error("Unable to read the widget's apps:", error);
+		return false;
+	});
+	const removeLabel = strings["launcher:remove-from-home-screen"];
+	return [
+		isAdded
+			? ["remove-from-widget", removeLabel, "pin-off"]
+			: ["add-to-widget", addLabel, "pin"],
+		["shortcut", strings["launcher:add-to-icon-menu"], "apps"],
+	];
 }
 
 async function uninstallPlugin(id: string): Promise<void> {
@@ -131,7 +151,7 @@ async function deleteApp({ id, title, action }: UserApp): Promise<void> {
 		return;
 	await appLauncher.deleteUserApp(id);
 	removeShortcut(id);
-	if (action.type !== "project") return;
-	const { deleteProjectData } = await import("lib/appLauncher/project");
-	await deleteProjectData(id);
+	if (!isWebApp(action)) return;
+	const { deleteWebAppData } = await import("lib/appLauncher/webApp");
+	await deleteWebAppData(id);
 }

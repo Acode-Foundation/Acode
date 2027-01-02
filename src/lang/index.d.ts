@@ -1085,15 +1085,9 @@ declare type LangStrings = {
 	"launcher:use-initials": string;
 	"launcher:not-an-image": string;
 	"launcher:open-website": string;
-	"launcher:open-link": string;
-	"launcher:run-command": string;
-	"launcher:run-in-terminal": string;
 	"launcher:open-phone-app": string;
-	"launcher:choose-command": string;
 	"launcher:choose-file": string;
-	"launcher:choose-folder": string;
 	"launcher:incomplete": string;
-	"launcher:command-failed": string;
 	"launcher:add-to-home-screen": string;
 	"launcher:add-to-icon-menu": string;
 	"launcher:added-to-icon-menu": string;
@@ -1102,11 +1096,16 @@ declare type LangStrings = {
 	"launcher:added": string;
 	"launcher:empty": string;
 	"launcher:uninstall-plugin": string;
-	"launcher:open-project": string;
-	"launcher:choose-project": string;
-	"launcher:add-project": string;
-	"launcher:no-index-page": string;
+	"launcher:add-to-drawer": string;
 	"launcher:port-in-use": string;
+	"launcher:remove-from-home-screen": string;
+	"launcher:added-to-widget": string;
+	"launcher:add-widget": string;
+	"launcher:add-widget-steps": string;
+	"launcher:widget-full": string;
+	"launcher:run-script": string;
+	"launcher:choose-script": string;
+	"launcher:script-failed": string;
 };
 
 declare var strings: LangStrings;
