@@ -7,10 +7,18 @@ export function animateExpand($folder: HTMLElement, $content: HTMLElement) {
 	if (!canAnimate($content)) return;
 	const height = $content.offsetHeight;
 	if (!height) return;
-	// A folder taller than the screen only moves its rows off it.
-	const distance = Math.min(height, window.innerHeight);
+	const { innerHeight } = window;
+	const distance = Math.min(height, innerHeight);
+	const $rows = getRowsBelow($folder, innerHeight + height);
+	const $staying = $rows.filter(($row) => getTop($row) < innerHeight);
+	// On screen before, off it now.
+	const $leaving = $rows.filter(
+		($row) => getTop($row) >= Math.max(innerHeight, height),
+	);
 	revealDown($content, distance);
-	slideRowsBelow($folder, -height, distance - height);
+	slideRows($staying, -distance);
+	// Below a folder taller than the screen, rows only move until they are off it.
+	slideRows($leaving, -height, distance - height);
 }
 
 /** Runs `collapse`, which must hide the entries right away. */
@@ -22,13 +30,12 @@ export function animateCollapse($folder: HTMLElement, collapse: () => void) {
 	const { bottom } = $folder.getBoundingClientRect();
 	collapse();
 	const height = bottom - $folder.getBoundingClientRect().bottom;
-	slideRowsBelow($folder, Math.min(height, window.innerHeight));
+	if (!height) return;
+	const { innerHeight } = window;
+	slideRows(getRowsBelow($folder, innerHeight), Math.min(height, innerHeight));
 }
 
-function slideRowsBelow($folder: HTMLElement, startY: number, endY = 0) {
-	if (!startY) return;
-	// Rows pushed down start on screen, rows pulled up end on it.
-	const $rows = getRowsBelow($folder, window.innerHeight - Math.min(startY, 0));
+function slideRows($rows: HTMLElement[], startY: number, endY = 0) {
 	slideFrom(new Map($rows.map(($row) => [$row, { x: 0, y: startY }])), {
 		y: endY,
 	});
@@ -40,11 +47,15 @@ function getRowsBelow($folder: HTMLElement, limit: number) {
 	let $current: HTMLElement | null | undefined = $folder;
 	while ($current) {
 		let $row = $current.nextElementSibling as HTMLElement | null;
-		while ($row && $row.getBoundingClientRect().top < limit) {
+		while ($row && getTop($row) < limit) {
 			$rows.push($row);
 			$row = $row.nextElementSibling as HTMLElement | null;
 		}
 		$current = $current.parentElement?.closest<HTMLElement>(FOLDER);
 	}
 	return $rows;
+}
+
+function getTop($row: HTMLElement) {
+	return $row.getBoundingClientRect().top;
 }

@@ -148,6 +148,13 @@ it("slides rows out in step with a folder taller than the screen", () => {
 	);
 });
 
+it("ends visible rows in place below a tall folder scrolled past", () => {
+	const { $folder, $content } = createExpandedFolder(1000, -900);
+	animateExpand($folder, $content);
+
+	expect(getSlides()).toEqual({ staying: [-200, 0] });
+});
+
 /** Where each animated element starts. */
 function getAnimations() {
 	return Object.fromEntries(
@@ -169,17 +176,17 @@ function getSlides() {
 	);
 }
 
-/** A folder on a 200px screen, with rows that were 30, 100 and 250px down. */
-function createExpandedFolder(height: number) {
+/** A folder on a 200px screen, with rows that were 30, 100 and 250px below it. */
+function createExpandedFolder(height: number, top = 0) {
 	vi.stubGlobal("innerHeight", 200);
 	document.body.innerHTML = `
 		<ul class="file-tree">
-			<div class="list collapsible" id="folder" data-top="0">
-				<ul class="file-tree" id="content" data-top="30"></ul>
+			<div class="list collapsible" id="folder" data-top="${top}">
+				<ul class="file-tree" id="content" data-top="${top + 30}"></ul>
 			</div>
-			<li id="staying" data-top="${height + 30}"></li>
-			<li id="leaving" data-top="${height + 100}"></li>
-			<li id="offscreen" data-top="${height + 250}"></li>
+			<li id="staying" data-top="${top + height + 30}"></li>
+			<li id="leaving" data-top="${top + height + 100}"></li>
+			<li id="offscreen" data-top="${top + height + 250}"></li>
 		</ul>`;
 	placeRows();
 	const $content = document.getElementById("content") as HTMLElement;
