@@ -55,7 +55,10 @@ function setup() {
 	const iconNormalizer = module({ watch() {}, unwatch() {} });
 	const SidebarApp = loadSourceModule(
 		"src/sidebarApps/sidebarApp.js",
-		{ "./iconNormalizer": iconNormalizer },
+		{
+			"utils/motion": { animateEntrance() {} },
+			"./iconNormalizer": iconNormalizer,
+		},
 		globals,
 	);
 	const app = (id) => module([id, id, id, () => {}]);
