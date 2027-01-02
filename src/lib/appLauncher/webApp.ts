@@ -1,5 +1,6 @@
 import webview from "lib/webview";
 import nativeWebview from "native/webview";
+import { escapeHtml } from "utils/codeHighlight";
 import checkFileExists from "./checkFileExists";
 import servePage from "./servePage";
 import type { UserApp } from "./types";
@@ -71,8 +72,8 @@ async function startServer(
 		console.error(error);
 		throw new Error(
 			strings["launcher:port-in-use"]
-				.replace("{name}", title)
-				.replace("{port}", String(port)),
+				.replace("{port}", String(port))
+				.replace("{name}", () => escapeHtml(title)),
 		);
 	}
 }

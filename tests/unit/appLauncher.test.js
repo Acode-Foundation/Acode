@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const files = vi.hoisted(() => new Map());
 const runAction = vi.hoisted(() => vi.fn());
 const failRead = vi.hoisted(() => vi.fn());
-const updateInWidget = vi.hoisted(() => vi.fn(async () => {}));
+const updateShortcut = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("fileSystem", () => ({
 	default: (url) => ({
@@ -33,8 +33,7 @@ vi.mock("utils/helpers", () => ({
 	},
 }));
 vi.mock("lib/appLauncher/actions", () => ({ default: runAction }));
-vi.mock("lib/appLauncher/widget", () => ({ updateInWidget }));
-vi.mock("lib/platform", () => ({ default: { isIOS: true } }));
+vi.mock("lib/appLauncher/shortcut", () => ({ updateShortcut }));
 
 const FILE = "data/.app-launcher.json";
 const userApp = {
@@ -126,6 +125,18 @@ describe("example apps", () => {
 		expect(await loadAfterRestart()).toEqual(ids);
 		expect(ids.filter((id) => id === example.id)).toHaveLength(1);
 	});
+
+	it("stay away on a new install if the restored backup lacks them", async () => {
+		await appLauncher.load();
+		await appLauncher.restoreUserApps(userApp);
+		expect(await loadAfterRestart()).toEqual(["blog"]);
+	});
+
+	it("go away for a backup of a user who deleted every app", async () => {
+		await appLauncher.load();
+		await appLauncher.restoreUserApps();
+		expect(await loadAfterRestart()).toEqual([]);
+	});
 });
 
 async function loadAfterRestart() {
@@ -162,6 +173,12 @@ describe("user apps", () => {
 		expect(JSON.parse(files.get(FILE)).map(({ id }) => id)).toEqual(["other"]);
 	});
 
+	it("stay when a backup is restored", async () => {
+		await appLauncher.saveUserApps(userApp);
+		await appLauncher.restoreUserApps({ ...userApp, id: "other" });
+		expect(appLauncher.apps.map(({ id }) => id)).toEqual(["blog", "other"]);
+	});
+
 	it("keeps both of two apps saved at once", async () => {
 		await Promise.all([
 			appLauncher.saveUserApps(userApp),
@@ -195,12 +212,12 @@ describe("user apps", () => {
 	});
 });
 
-it("shows a saved app's changes in the widget", async () => {
+it("shows a saved app's changes on the home screen", async () => {
 	await appLauncher.saveUserApps(userApp);
-	await vi.waitFor(() => expect(updateInWidget).toHaveBeenCalledWith("blog"));
+	await vi.waitFor(() => expect(updateShortcut).toHaveBeenCalledWith("blog"));
 });
 
-it("shows a plugin's new title and icon in the widget", async () => {
+it("shows a plugin's new title and icon on the home screen", async () => {
 	appLauncher.add({ id: "github", title: "GitHub", onclick() {} }, "plugin");
-	await vi.waitFor(() => expect(updateInWidget).toHaveBeenCalledWith("github"));
+	await vi.waitFor(() => expect(updateShortcut).toHaveBeenCalledWith("github"));
 });

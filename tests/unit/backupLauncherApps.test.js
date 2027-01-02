@@ -37,7 +37,7 @@ const ftpApp = {
 const pluginApp = { id: "github", title: "GitHub", onclick() {} };
 
 function setup(files = new Map()) {
-	const saveUserApps = vi.fn(async () => {});
+	const restoreUserApps = vi.fn(async () => {});
 	const alert = vi.fn();
 	const confirm = vi.fn(
 		async (title) => title !== strings["restore completed"],
@@ -73,7 +73,7 @@ function setup(files = new Map()) {
 				default: {
 					load: async () => {},
 					apps: [pluginApp, userApp, ftpApp],
-					saveUserApps,
+					restoreUserApps,
 				},
 				isUserApp: (app) => "action" in app,
 			},
@@ -100,7 +100,7 @@ function setup(files = new Map()) {
 		},
 	);
 	openPage();
-	return { files, alert, confirm, saveUserApps, openPage, runItem };
+	return { files, alert, confirm, restoreUserApps, openPage, runItem };
 }
 
 it("moves the user's own apps to another phone", async () => {
@@ -113,7 +113,7 @@ it("moves the user's own apps to another phone", async () => {
 
 	const phone = setup(new Map([[url, content]]));
 	await phone.openPage.restore(url);
-	expect(phone.saveUserApps).toHaveBeenCalledWith(userApp);
+	expect(phone.restoreUserApps).toHaveBeenCalledWith(userApp);
 	const [[, question]] = phone.confirm.mock.calls;
 	expect(question).toContain("Apps: 1");
 	expect(question).not.toContain(strings["backup checksum mismatch"]);
@@ -135,7 +135,7 @@ it("shows the files of the scripts that a backup adds", async () => {
 	const backup = JSON.stringify({ version: 2, metadata: {}, launcherApps });
 	const phone = setup(new Map([["backup", backup]]));
 	await phone.openPage.restore("backup");
-	expect(phone.saveUserApps).toHaveBeenCalledWith(real, picked, unreadable);
+	expect(phone.restoreUserApps).toHaveBeenCalledWith(real, picked, unreadable);
 	const [[, question]] = phone.confirm.mock.calls;
 	expect(question).toContain("&lt;b>Docs&lt;/b>: <code>file:///sdcard/a&b.js");
 	expect(question).toContain(`<code>a.js (${DOCUMENT}/1)</code>`);
@@ -156,11 +156,18 @@ it.each([
 	],
 ])("restores a backup with %s", async (description, launcherApps) => {
 	const backup = JSON.stringify({ version: 2, metadata: {}, launcherApps });
-	const { saveUserApps, alert, confirm, openPage } = setup(
+	const { restoreUserApps, alert, confirm, openPage } = setup(
 		new Map([["backup", backup]]),
 	);
 	await openPage.restore("backup");
-	expect(saveUserApps).not.toHaveBeenCalled();
+	expect(restoreUserApps).not.toHaveBeenCalled();
 	expect(alert).not.toHaveBeenCalled();
 	expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it("restores that the user had no apps", async () => {
+	const backup = JSON.stringify({ version: 2, metadata: {}, launcherApps: [] });
+	const phone = setup(new Map([["backup", backup]]));
+	await phone.openPage.restore("backup");
+	expect(phone.restoreUserApps).toHaveBeenCalledWith();
 });

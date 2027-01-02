@@ -7,6 +7,7 @@ final class PluginWebView: NSObject, WKScriptMessageHandler {
     let controller: PreviewViewController
     let fullscreen: Bool
     let profileName: String?
+    let incognito: Bool
     private let allowNavigation: Bool
     private var ready: Bool
     private var requestedURL: URL?
@@ -15,12 +16,17 @@ final class PluginWebView: NSObject, WKScriptMessageHandler {
     private var pendingURL: URL?
     var emit: (([String: Any]) -> Void)?
 
-    init(options: [String: Any]) {
+    /// An incognito view keeps its data in memory, which it shares with `peer`.
+    init(options: [String: Any], peer: PluginWebView? = nil) {
         fullscreen = options["mode"] as? String == "fullscreen"
         ready = !fullscreen
         allowNavigation = options["allowNavigation"] as? Bool ?? true
         profileName = options["profileName"] as? String
-        controller = PreviewViewController(url: URL(string: "about:blank")!, theme: [:], console: true, dataStore: profileName.map(Self.dataStore))
+        incognito = options["incognito"] as? Bool ?? false
+        let dataStore = incognito
+            ? peer?.controller.webView.configuration.websiteDataStore ?? .nonPersistent()
+            : profileName.map(Self.dataStore)
+        controller = PreviewViewController(url: URL(string: "about:blank")!, theme: [:], console: true, dataStore: dataStore)
         super.init()
         controller.consoleEnabled = false
         controller.standalone = options["standalone"] as? Bool ?? false

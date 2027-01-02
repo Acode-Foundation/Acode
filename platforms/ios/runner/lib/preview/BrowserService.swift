@@ -8,6 +8,7 @@ final class BrowserService: BaseService {
     }
 
     override func exec(action: String, args: [Any], callback: Callback) {
+        if action == "close" { close(callback); return }
         guard ["open", "in-app-browser"].contains(action), let value = args[safe: 0] as? String,
               let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
             callback.error("Preview requires an HTTP or HTTPS URL"); return
@@ -26,6 +27,16 @@ final class BrowserService: BaseService {
             }
             self.browser = browser
             presenter.present(browser, animated: true) { if action == "open" { callback.success() } }
+        }
+    }
+
+    /// Closes the page that covers Acode, whichever service opened it.
+    private func close(_ callback: Callback) {
+        DispatchQueue.main.async {
+            guard let page = self.viewController?.presentedViewController as? PreviewViewController else { callback.success(); return }
+            let onClose = page.onClose
+            page.onClose = { onClose?(); callback.success() }
+            page.close()
         }
     }
 }

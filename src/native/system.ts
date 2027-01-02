@@ -171,6 +171,16 @@ const api = {
 	) {
 		exec(onSuccess, onFail, "pin-file-shortcut", [shortcut]);
 	},
+	updateFileShortcut(
+		shortcut: FileShortcut,
+		onSuccess: () => void,
+		onFail: OnFail,
+	) {
+		exec(onSuccess, onFail, "update-file-shortcut", [shortcut]);
+	},
+	getShortcutIds(onSuccess: (ids: string[]) => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "get-shortcut-ids", []);
+	},
 	pinWidgetApp(app: WidgetApp, onSuccess: () => void, onFail: OnFail) {
 		exec(onSuccess, onFail, "pin-widget-app", [app]);
 	},

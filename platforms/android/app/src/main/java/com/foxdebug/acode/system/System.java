@@ -178,6 +178,8 @@ public class System extends Service {
       case "compare-texts":
       case "extractAsset":
       case "pin-file-shortcut":
+      case "update-file-shortcut":
+      case "get-shortcut-ids":
         break;
       case "get-configuration":
         getConfiguration(callbackContext);
@@ -584,6 +586,12 @@ public class System extends Service {
               break;
             case "pin-file-shortcut":
               pinFileShortcut(args.optJSONObject(0), callbackContext);
+              break;
+            case "update-file-shortcut":
+              updateFileShortcut(args.optJSONObject(0), callbackContext);
+              break;
+            case "get-shortcut-ids":
+              getShortcutIds(callbackContext);
               break;
             case "add-shortcut":
               addShortcut(arg1, arg2, arg3, arg4, arg5, arg6, callbackContext);
@@ -1257,78 +1265,13 @@ public class System extends Service {
     JSONObject shortcutJson,
     Callback callback
   ) {
-    if (shortcutJson == null) {
-      callback.error("Invalid shortcut data");
-      return;
-    }
-
-    String id = shortcutJson.optString("id", "");
-    String label = shortcutJson.optString("label", "");
-    String description = shortcutJson.optString("description", label);
-    String iconSrc = shortcutJson.optString("icon", "");
-    String uriString = shortcutJson.optString("uri", "");
-
-    if (id.isEmpty() || label.isEmpty() || uriString.isEmpty()) {
-      callback.error("Missing required shortcut fields");
-      return;
-    }
-
     if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
       callback.error("Pin shortcut not supported on this launcher");
       return;
     }
 
     try {
-      Uri dataUri = Uri.parse(uriString);
-      // Not the launcher component: that is an alias, which changing the app icon disables.
-      ComponentName componentName = new ComponentName(context, MainActivity.class);
-
-      Intent intent = new Intent(Intent.ACTION_VIEW);
-      intent.setComponent(componentName);
-      intent.setData(dataUri);
-      intent.putExtra("acodeFileUri", uriString);
-
-      IconCompat icon;
-
-      if (iconSrc != null && !iconSrc.isEmpty()) {
-        try {
-          Uri iconUri = Uri.parse(iconSrc);
-          Bitmap bitmap;
-
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            // API 28+
-            ImageDecoder.Source source = ImageDecoder.createSource(
-              context.getContentResolver(),
-              iconUri
-            );
-            bitmap = ImageDecoder.decodeBitmap(source);
-          } else {
-            // Below API 28
-            bitmap = MediaStore.Images.Media.getBitmap(
-              context.getContentResolver(),
-              iconUri
-            );
-          }
-
-          icon = shortcutJson.optBoolean("isIconAdaptive")
-            ? IconCompat.createWithAdaptiveBitmap(bitmap)
-            : IconCompat.createWithBitmap(bitmap);
-        } catch (Exception e) {
-          icon = getFileShortcutIcon(label);
-        }
-      } else {
-        icon = getFileShortcutIcon(label);
-      }
-
-      ShortcutInfoCompat shortcut = new ShortcutInfoCompat.Builder(context, id)
-        .setShortLabel(label)
-        .setLongLabel(
-          description != null && !description.isEmpty() ? description : label
-        )
-        .setIcon(icon)
-        .setIntent(intent)
-        .build();
-
+      ShortcutInfoCompat shortcut = createFileShortcut(shortcutJson);
       // It is disabled if it was removed while on the home screen
       ShortcutManagerCompat.enableShortcuts(
         context,
@@ -1350,6 +1293,96 @@ public class System extends Service {
       callback.success();
     } catch (Exception e) {
       callback.error(e.toString());
+    }
+  }
+
+  /** Changes a shortcut that exists, and enables it if it was removed while on the home screen. */
+  private void updateFileShortcut(JSONObject shortcutJson, Callback callback) {
+    try {
+      List<ShortcutInfoCompat> shortcuts = Collections.singletonList(
+        createFileShortcut(shortcutJson)
+      );
+      ShortcutManagerCompat.enableShortcuts(context, shortcuts);
+      ShortcutManagerCompat.updateShortcuts(context, shortcuts);
+      callback.success();
+    } catch (Exception e) {
+      callback.error(e.toString());
+    }
+  }
+
+  /** The shortcuts in the menu of the app icon and on the home screen, even disabled ones. */
+  private void getShortcutIds(Callback callback) {
+    try {
+      Set<String> ids = new LinkedHashSet<>();
+      for (ShortcutInfoCompat shortcut : ShortcutManagerCompat.getShortcuts(
+        context,
+        ShortcutManagerCompat.FLAG_MATCH_DYNAMIC |
+          ShortcutManagerCompat.FLAG_MATCH_PINNED
+      )) {
+        ids.add(shortcut.getId());
+      }
+      callback.success(new JSONArray(ids));
+    } catch (Exception e) {
+      callback.error(e.toString());
+    }
+  }
+
+  private ShortcutInfoCompat createFileShortcut(JSONObject shortcutJson) {
+    if (shortcutJson == null) {
+      throw new IllegalArgumentException("Invalid shortcut data");
+    }
+
+    String id = shortcutJson.optString("id", "");
+    String label = shortcutJson.optString("label", "");
+    String description = shortcutJson.optString("description", label);
+    String uriString = shortcutJson.optString("uri", "");
+
+    if (id.isEmpty() || label.isEmpty() || uriString.isEmpty()) {
+      throw new IllegalArgumentException("Missing required shortcut fields");
+    }
+
+    // Not the launcher component: that is an alias, which changing the app icon disables.
+    Intent intent = new Intent(Intent.ACTION_VIEW);
+    intent.setComponent(new ComponentName(context, MainActivity.class));
+    intent.setData(Uri.parse(uriString));
+    intent.putExtra("acodeFileUri", uriString);
+
+    return new ShortcutInfoCompat.Builder(context, id)
+      .setShortLabel(label)
+      .setLongLabel(description.isEmpty() ? label : description)
+      .setIcon(readShortcutIcon(shortcutJson, label))
+      .setIntent(intent)
+      .build();
+  }
+
+  private IconCompat readShortcutIcon(JSONObject shortcutJson, String label) {
+    String iconSrc = shortcutJson.optString("icon", "");
+    if (iconSrc.isEmpty()) return getFileShortcutIcon(label);
+
+    try {
+      Uri iconUri = Uri.parse(iconSrc);
+      Bitmap bitmap;
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        // API 28+
+        ImageDecoder.Source source = ImageDecoder.createSource(
+          context.getContentResolver(),
+          iconUri
+        );
+        bitmap = ImageDecoder.decodeBitmap(source);
+      } else {
+        // Below API 28
+        bitmap = MediaStore.Images.Media.getBitmap(
+          context.getContentResolver(),
+          iconUri
+        );
+      }
+
+      return shortcutJson.optBoolean("isIconAdaptive")
+        ? IconCompat.createWithAdaptiveBitmap(bitmap)
+        : IconCompat.createWithBitmap(bitmap);
+    } catch (Exception e) {
+      return getFileShortcutIcon(label);
     }
   }
 
@@ -3189,7 +3222,12 @@ public class System extends Service {
         PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
         PackageManager.DONT_KILL_APP
       );
-      ShortcutMover.move(context, launcher);
+      try {
+        ShortcutMover.move(context, launcher);
+      } catch (RuntimeException e) {
+        // The old icon must still be disabled, or the launcher shows both
+        Log.e(TAG, "Unable to move shortcuts to the new app icon", e);
+      }
 
       for (Map.Entry<String, String> entry : APP_ICON_ALIASES.entrySet()) {
         if (entry.getKey().equals(key)) {

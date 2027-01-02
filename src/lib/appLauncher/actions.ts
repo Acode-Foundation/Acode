@@ -1,5 +1,7 @@
 import openFile from "lib/openFile";
 import browser from "native/browser";
+import { escapeHtml } from "utils/codeHighlight";
+import helpers from "utils/helpers";
 import { isMarkdownApp, isSingleDocument, isWebApp } from "./appFile";
 import runScript from "./runScript";
 import type { AppActionType, UserApp } from "./types";
@@ -7,7 +9,7 @@ import openWebApp from "./webApp";
 import toWebsiteUrl from "./websiteUrl";
 
 const RUNNERS: Record<AppActionType, (app: UserApp) => unknown> = {
-	website: ({ action }) => browser.open(toWebsiteUrl(action.value)),
+	website: openWebsite,
 	file: showFile,
 	script: runScript,
 	phoneApp: openPhoneApp,
@@ -16,6 +18,12 @@ const RUNNERS: Record<AppActionType, (app: UserApp) => unknown> = {
 /** Does what the user set their app to do */
 export default async function runAction(app: UserApp): Promise<void> {
 	await RUNNERS[app.action.type](app);
+}
+
+function openWebsite({ action }: UserApp): void {
+	browser.open(toWebsiteUrl(action.value), false, {
+		onError: (error) => helpers.error(error),
+	});
 }
 
 async function showFile(app: UserApp): Promise<void> {
@@ -43,7 +51,9 @@ async function openPhoneApp({ action }: UserApp): Promise<void> {
 	} catch (error) {
 		console.error(error);
 		throw new Error(
-			strings["launcher:open-failed"].replace("{name}", action.value),
+			strings["launcher:open-failed"].replace("{name}", () =>
+				escapeHtml(action.value),
+			),
 		);
 	}
 }
