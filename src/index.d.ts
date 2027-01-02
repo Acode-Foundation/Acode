@@ -185,6 +185,13 @@ interface WebViewOptions extends WebViewSettings {
 	 */
 	visible?: boolean;
 	/**
+	 * Show only the page, like an installed app: the system bars stay and take
+	 * the page's color. There is no toolbar on iOS, where a swipe from the left
+	 * edge goes back or closes the page. Defaults to false. Only meaningful for
+	 * fullscreen mode.
+	 */
+	standalone?: boolean;
+	/**
 	 * Run in a private, ephemeral profile: separate cookies/localStorage (when
 	 * the WebView provider supports multi-profile), no cache, and all data is
 	 * cleared when the instance is destroyed. Defaults to false.
@@ -480,4 +487,9 @@ interface AcodeOrientationAPI {
 	lock(mode: "landscape" | "portrait"): Promise<void>;
 	/** Restores the previous orientation policy, if overridden. */
 	unlock(): Promise<void>;
+}
+
+declare module "mime-types" {
+	export function lookup(extension: string): string | false;
+	export function contentType(extension: string): string | false;
 }

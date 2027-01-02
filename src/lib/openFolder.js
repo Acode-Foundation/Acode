@@ -5,6 +5,7 @@ import collapsableList from "components/collapsableList";
 import FileTree from "components/fileTree";
 import Sidebar from "components/sidebar";
 import { loadTerminalManager } from "components/terminal/loader";
+import runInTerminal from "components/terminal/runInTerminal";
 import tile from "components/tile";
 import toast from "components/toast";
 import alert from "dialogs/alert";
@@ -22,6 +23,7 @@ import { animateEntrance } from "utils/motion";
 import Path from "utils/Path";
 import Uri from "utils/Uri";
 import Url from "utils/Url";
+import { getAppTitle, getFileAction } from "./appLauncher/appFile";
 import config from "./config";
 import * as FileList from "./fileList";
 import iosGuestPath from "./iosGuestPath";
@@ -476,6 +478,11 @@ async function handleContextmenu(type, url, name, $target) {
 		strings["install as plugin"] || "Install as Plugin",
 		"extension",
 	];
+	const ADD_TO_APPS = [
+		"add-to-apps",
+		strings["launcher:add-to-drawer"],
+		"apps",
+	];
 	const OPEN_SSH_TERMINAL = [
 		"open-ssh-terminal",
 		strings["open ssh terminal"] || "Open SSH Terminal",
@@ -494,6 +501,7 @@ async function handleContextmenu(type, url, name, $target) {
 		) {
 			options.push(INSTALL_PLUGIN);
 		}
+		if (getFileAction(url, name)) options.push(ADD_TO_APPS);
 	} else if (helpers.isDir(type)) {
 		options = [SELECT, COPY, CUT, COPY_RELATIVE_PATH, REMOVE, RENAME];
 
@@ -551,7 +559,7 @@ async function handleContextmenu(type, url, name, $target) {
 
 /**
  * @param {"dir"|"file"|"root"} type
- * @param {"select"|"copy"|"cut"|"delete"|"rename"|"paste"|"new file"|"new folder"|"cancel"|"open-folder"|"install-plugin"|"open-in-terminal"|"open-ssh-terminal"|"copy-relative-path"} action
+ * @param {"select"|"copy"|"cut"|"delete"|"rename"|"paste"|"new file"|"new folder"|"cancel"|"open-folder"|"install-plugin"|"open-in-terminal"|"open-ssh-terminal"|"copy-relative-path"|"add-to-apps"} action
  * @param {string} url target url
  * @param {HTMLElement} $target target element
  * @param {string} name Name of file or folder
@@ -609,6 +617,20 @@ function execOperation(type, action, url, $target, name) {
 
 		case "copy-relative-path":
 			return copyRelativePath();
+
+		case "add-to-apps":
+			return addToApps();
+	}
+
+	async function addToApps() {
+		const { default: editLauncherApp } = await import(
+			/* webpackChunkName: "launcherApp" */ "pages/launcherApp"
+		);
+		Sidebar.hide();
+		editLauncherApp({
+			title: getAppTitle(url, name),
+			action: getFileAction(url, name),
+		});
 	}
 
 	async function installPlugin() {
@@ -654,31 +676,12 @@ function execOperation(type, action, url, $target, name) {
 
 	async function openInTerminal() {
 		try {
-			const TerminalManager = await loadTerminalManager();
 			const prootPath = convertToProotPath(url);
-			const terminal = await TerminalManager.createTerminal({
+			await runInTerminal(`cd ${JSON.stringify(prootPath)}`, {
 				name: `Terminal - ${name}`,
 				render: true,
 			});
-			if (terminal?.component) {
-				const waitForConnection = (timeoutMs = 5000) =>
-					new Promise((resolve, reject) => {
-						const startTime = Date.now();
-						const check = () => {
-							if (terminal.component.isConnected) {
-								resolve();
-							} else if (Date.now() - startTime > timeoutMs) {
-								reject(new Error("Terminal connection timeout"));
-							} else {
-								setTimeout(check, 50);
-							}
-						};
-						check();
-					});
-				await waitForConnection();
-				terminal.component.write(`cd ${JSON.stringify(prootPath)}\n`);
-				Sidebar.hide();
-			}
+			Sidebar.hide();
 		} catch (error) {
 			console.error("Failed to open terminal:", error);
 			const errorMsg = error.message || "Unknown error occurred";

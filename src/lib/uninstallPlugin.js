@@ -1,6 +1,8 @@
 import fsOperation from "fileSystem";
 import confirm from "dialogs/confirm";
 import Url from "utils/Url";
+import appLauncher from "./appLauncher";
+import { removeShortcut } from "./appLauncher/shortcut";
 import InstallState from "./installState";
 import { lockPluginDirectory } from "./pluginDirectoryLock";
 import { isNeededByInstall } from "./pluginInstall";
@@ -22,6 +24,7 @@ export default async function uninstallPlugin(id) {
 			state.delete(state.storeUrl),
 		]);
 		document.getElementById(`${id}-mainScript`)?.remove();
+		for (const app of appLauncher.getByPlugin(id)) removeShortcut(app.id);
 		acode.unmountPlugin(id);
 	} finally {
 		unlockDirectory();

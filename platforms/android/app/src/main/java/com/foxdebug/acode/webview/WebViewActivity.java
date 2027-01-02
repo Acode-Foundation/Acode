@@ -18,6 +18,7 @@ public class WebViewActivity extends Activity {
   private String webviewId;
   private FrameLayout container;
   private View customView;
+  private StandalonePage standalonePage;
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
@@ -51,18 +52,28 @@ public class WebViewActivity extends Activity {
       ((ViewGroup) webView.getParent()).removeView(webView);
     }
     container = new FrameLayout(this);
-    // Edge-to-edge is enforced on newer Android versions, so pad the content
-    // out from under the status and navigation bars.
-    WebViewInstance.applySystemBarInsets(container);
     container.addView(webView, new FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.MATCH_PARENT
     ));
+    if (instance.isStandalone()) {
+      standalonePage = new StandalonePage(this, container);
+      setContentView(container);
+      return;
+    }
+
+    // Edge-to-edge is enforced on newer Android versions, so pad the content
+    // out from under the status and navigation bars.
+    WebViewInstance.applySystemBarInsets(container);
     setContentView(container);
 
     if (Build.VERSION.SDK_INT >= 30) {
       getWindow().setDecorFitsSystemWindows(false);
     }
+  }
+
+  void onPageShown() {
+    if (standalonePage != null && webView != null) standalonePage.followPage(webView);
   }
 
   /** Renders a fullscreen custom view (e.g. a <video>) over the WebView. */

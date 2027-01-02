@@ -1,6 +1,7 @@
 #!/bin/bash
 # Signs an unsigned archive for the App Store. Takes the certificate and profile from the
-# CERTIFICATE, CERTIFICATE_PASSWORD and PROVISIONING_PROFILE variables, base64-encoded.
+# CERTIFICATE, CERTIFICATE_PASSWORD, PROVISIONING_PROFILE and WIDGET_PROVISIONING_PROFILE
+# variables, base64-encoded.
 set -euo pipefail
 
 archive=$1
@@ -9,27 +10,32 @@ work=$(mktemp -d)
 keychain="$work/release.keychain-db"
 keychain_password=$(openssl rand -hex 20)
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+installed_profiles=()
 previous_keychains=$(security list-keychains -d user | tr -d '"')
 
 cleanup() {
 	# shellcheck disable=SC2086
 	security list-keychains -d user -s $previous_keychains
 	security delete-keychain "$keychain" 2>/dev/null || true
-	rm -rf "$work" ${installed_profile:+"$installed_profile"}
+	# Bash 3.2 of macOS takes an empty list for an unset variable
+	rm -rf "$work" ${installed_profiles[@]+"${installed_profiles[@]}"}
 }
 trap cleanup EXIT
 
 printf '%s' "$CERTIFICATE" | base64 -d > "$work/certificate.p12"
-printf '%s' "$PROVISIONING_PROFILE" | base64 -d > "$work/profile.mobileprovision"
-security cms -D -i "$work/profile.mobileprovision" > "$work/profile.plist"
-profile_field() { /usr/libexec/PlistBuddy -c "Print :$1" "$work/profile.plist"; }
-team=$(profile_field TeamIdentifier:0)
-profile_name=$(profile_field Name)
-bundle_id=$(profile_field Entitlements:application-identifier)
-bundle_id=${bundle_id#*.}
 mkdir -p "$profiles"
-installed_profile="$profiles/$(profile_field UUID).mobileprovision"
-cp "$work/profile.mobileprovision" "$installed_profile"
+profile_field() { /usr/libexec/PlistBuddy -c "Print :$2" "$work/$1.plist"; }
+install_profile() {
+	printf '%s' "$2" | base64 -d > "$work/$1.mobileprovision"
+	security cms -D -i "$work/$1.mobileprovision" > "$work/$1.plist"
+	installed_profiles+=("$profiles/$(profile_field "$1" UUID).mobileprovision")
+	cp "$work/$1.mobileprovision" "${installed_profiles[${#installed_profiles[@]} - 1]}"
+}
+install_profile app "$PROVISIONING_PROFILE"
+install_profile widget "$WIDGET_PROVISIONING_PROFILE"
+team=$(profile_field app TeamIdentifier:0)
+app_id=$(profile_field app Entitlements:application-identifier)
+widget_id=$(profile_field widget Entitlements:application-identifier)
 
 security create-keychain -p "$keychain_password" "$keychain"
 security set-keychain-settings -lut 3600 "$keychain"
@@ -39,13 +45,22 @@ security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password"
 # shellcheck disable=SC2086
 security list-keychains -d user -s "$keychain" $previous_keychains
 
-jq -n --arg team "$team" --arg bundle_id "$bundle_id" --arg profile "$profile_name" '{
+# The export takes the app group, which the widget reads its apps from, from the signature
+# that it replaces.
+archived_app=$(echo "$archive"/Products/Applications/*.app)
+for bundle in "$archived_app"/PlugIns/*.appex "$archived_app"; do
+	codesign --force --sign - --entitlements platforms/ios/AppsWidgetShared/AppGroup.entitlements "$bundle"
+done
+
+jq -n --arg team "$team" \
+	--arg app_id "${app_id#*.}" --arg app_profile "$(profile_field app Name)" \
+	--arg widget_id "${widget_id#*.}" --arg widget_profile "$(profile_field widget Name)" '{
 	method: "app-store-connect",
 	destination: "export",
 	signingStyle: "manual",
 	signingCertificate: "Apple Distribution",
 	teamID: $team,
-	provisioningProfiles: {($bundle_id): $profile},
+	provisioningProfiles: {($app_id): $app_profile, ($widget_id): $widget_profile},
 	manageAppVersionAndBuildNumber: false,
 	uploadSymbols: true
 }' > "$work/options.json"
@@ -56,5 +71,11 @@ xcodebuild -exportArchive -archivePath "$archive" -exportPath "$output" -exportO
 unzip -q "$output"/*.ipa -d "$work/ipa"
 app=$(echo "$work"/ipa/Payload/*.app)
 codesign --verify --deep --strict "$app"
-codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -extract application-identifier raw - |
-	grep -qx "$team.$bundle_id"
+check_entitlements() {
+	codesign -d --entitlements - --xml "$1" 2>/dev/null > "$work/entitlements.plist"
+	plutil -extract application-identifier raw "$work/entitlements.plist" | grep -qx "$2"
+	plutil -extract 'com\.apple\.security\.application-groups.0' raw "$work/entitlements.plist" |
+		grep -qx "group.app.acode"
+}
+check_entitlements "$app" "$app_id"
+check_entitlements "$app/PlugIns/AppsWidget.appex" "$widget_id"

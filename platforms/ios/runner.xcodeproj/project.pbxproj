@@ -13,6 +13,7 @@
 		AC0DE4000000000000000001 /* AcodeCurl in Frameworks */ = {isa = PBXBuildFile; productRef = AC0DE4000000000000000003 /* AcodeCurl */; };
 		AC0DE600000000000000000D /* runnerTests/Iap.storekit in Resources */ = {isa = PBXBuildFile; fileRef = AC0DE600000000000000000C /* runnerTests/Iap.storekit */; };
 		AC0DEAD00000000000000012 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = AC0DEAD00000000000000011 /* GoogleMobileAds */; };
+		AC0DE8000000000000000001 /* AppsWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AC0DE8000000000000000002 /* AppsWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -30,7 +31,28 @@
 			remoteGlobalIDString = 12D2F2F22F843F1F000D37BC;
 			remoteInfo = runner;
 		};
+		AC0DE8000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 12D2F2EB2F843F1F000D37BC /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AC0DE8000000000000000005;
+			remoteInfo = AppsWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		AC0DE8000000000000000004 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				AC0DE8000000000000000001 /* AppsWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		1249911F30644EB800C84B4D /* runnerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = runnerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -39,6 +61,7 @@
 		AC0DE2000000000000000001 /* runnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = runnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AC0DE600000000000000000C /* runnerTests/Iap.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = runnerTests/Iap.storekit; sourceTree = SOURCE_ROOT; };
 		DEADBEEF1234DEADBEEF1234 /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = SOURCE_ROOT; };
+		AC0DE8000000000000000002 /* AppsWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AppsWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -48,6 +71,13 @@
 				Info.plist,
 			);
 			target = 12D2F2F22F843F1F000D37BC /* runner */;
+		};
+		AC0DE8000000000000000007 /* Exceptions for "AppsWidget" folder in "AppsWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = AC0DE8000000000000000005 /* AppsWidget */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -78,6 +108,19 @@
 			path = ads;
 			sourceTree = "<group>";
 		};
+		AC0DE8000000000000000008 /* AppsWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AC0DE8000000000000000007 /* Exceptions for "AppsWidget" folder in "AppsWidget" target */,
+			);
+			path = AppsWidget;
+			sourceTree = "<group>";
+		};
+		AC0DE8000000000000000009 /* AppsWidgetShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AppsWidgetShared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -106,6 +149,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AC0DE8000000000000000010 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -119,6 +169,8 @@
 				12D6D3962FFEE6770006230E /* runner.icon */,
 				AC0DEAD0000000000000000E /* ads */,
 				AC0DE6000000000000000003 /* runnerUITests */,
+				AC0DE8000000000000000008 /* AppsWidget */,
+				AC0DE8000000000000000009 /* AppsWidgetShared */,
 				12D7C9A330654F8B007A5955 /* Recovered References */,
 			);
 			sourceTree = "<group>";
@@ -129,6 +181,7 @@
 				12D2F2F32F843F1F000D37BC /* runner.app */,
 				AC0DE2000000000000000001 /* runnerTests.xctest */,
 				1249911F30644EB800C84B4D /* runnerUITests.xctest */,
+				AC0DE8000000000000000002 /* AppsWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -152,14 +205,17 @@
 				12D2F2EF2F843F1F000D37BC /* Sources */,
 				12D2F2F02F843F1F000D37BC /* Frameworks */,
 				12D2F2F12F843F1F000D37BC /* Resources */,
+				AC0DE8000000000000000004 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				AC0DE8000000000000000013 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				12D2F2F52F843F1F000D37BC /* runner */,
 				AC0DEAD0000000000000000E /* ads */,
+				AC0DE8000000000000000009 /* AppsWidgetShared */,
 			);
 			name = runner;
 			packageProductDependencies = (
@@ -214,6 +270,27 @@
 			productReference = 1249911F30644EB800C84B4D /* runnerUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		AC0DE8000000000000000005 /* AppsWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AC0DE8000000000000000014 /* Build configuration list for PBXNativeTarget "AppsWidget" */;
+			buildPhases = (
+				AC0DE8000000000000000012 /* Sources */,
+				AC0DE8000000000000000010 /* Frameworks */,
+				AC0DE8000000000000000011 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				AC0DE8000000000000000008 /* AppsWidget */,
+				AC0DE8000000000000000009 /* AppsWidgetShared */,
+			);
+			name = AppsWidget;
+			productName = AppsWidget;
+			productReference = AC0DE8000000000000000002 /* AppsWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -252,6 +329,7 @@
 				12D2F2F22F843F1F000D37BC /* runner */,
 				AC0DE2000000000000000007 /* runnerTests */,
 				AC0DE6000000000000000001 /* runnerUITests */,
+				AC0DE8000000000000000005 /* AppsWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -277,6 +355,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				AC0DE600000000000000000D /* runnerTests/Iap.storekit in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AC0DE8000000000000000011 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -323,6 +408,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AC0DE8000000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -335,6 +427,11 @@
 			isa = PBXTargetDependency;
 			target = 12D2F2F22F843F1F000D37BC /* runner */;
 			targetProxy = AC0DE600000000000000000B /* PBXContainerItemProxy */;
+		};
+		AC0DE8000000000000000013 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AC0DE8000000000000000005 /* AppsWidget */;
+			targetProxy = AC0DE8000000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -477,6 +574,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = runner;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = AppsWidgetShared/AppGroup.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -523,6 +621,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = runner;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CODE_SIGN_ENTITLEMENTS = AppsWidgetShared/AppGroup.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
@@ -622,6 +721,68 @@
 			};
 			name = Release;
 		};
+		AC0DE8000000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DEADBEEF1234DEADBEEF1234 /* Config.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = AppsWidgetShared/AppGroup.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AppsWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Acode;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.acode.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AC0DE8000000000000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DEADBEEF1234DEADBEEF1234 /* Config.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = AppsWidgetShared/AppGroup.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AppsWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Acode;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.acode.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -657,6 +818,15 @@
 			buildConfigurations = (
 				AC0DE6000000000000000008 /* Debug */,
 				AC0DE6000000000000000009 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AC0DE8000000000000000014 /* Build configuration list for PBXNativeTarget "AppsWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AC0DE8000000000000000015 /* Debug */,
+				AC0DE8000000000000000016 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -152,8 +152,14 @@ const api = {
 			data,
 		]);
 	},
-	removeShortcut(id: string, onSuccess: OnSuccessBool, onFail: OnFail) {
-		exec(onSuccess, onFail, "remove-shortcut", [id]);
+	removeShortcut(
+		id: string,
+		onSuccess: OnSuccessBool,
+		onFail: OnFail,
+		disabledMessage?: string,
+	) {
+		const args = disabledMessage ? [id, disabledMessage] : [id];
+		exec(onSuccess, onFail, "remove-shortcut", args);
 	},
 	pinShortcut(id: string, onSuccess: OnSuccessBool, onFail: OnFail) {
 		exec(onSuccess, onFail, "pin-shortcut", [id]);
@@ -164,6 +170,28 @@ const api = {
 		onFail: OnFail,
 	) {
 		exec(onSuccess, onFail, "pin-file-shortcut", [shortcut]);
+	},
+	updateFileShortcut(
+		shortcut: FileShortcut,
+		onSuccess: () => void,
+		onFail: OnFail,
+	) {
+		exec(onSuccess, onFail, "update-file-shortcut", [shortcut]);
+	},
+	getShortcutIds(onSuccess: (ids: string[]) => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "get-shortcut-ids", []);
+	},
+	pinWidgetApp(app: WidgetApp, onSuccess: () => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "pin-widget-app", [app]);
+	},
+	unpinWidgetApp(id: string, onSuccess: () => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "unpin-widget-app", [id]);
+	},
+	getWidgetApps(onSuccess: (apps: WidgetAppSource[]) => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "get-widget-apps", []);
+	},
+	getWidgetRoom(onSuccess: (room: number) => void, onFail: OnFail) {
+		exec(onSuccess, onFail, "get-widget-room", []);
 	},
 	manageAllFiles(onSuccess: OnSuccessBool, onFail: OnFail) {
 		exec(onSuccess, onFail, "manage-all-files", []);
@@ -191,8 +219,8 @@ const api = {
 	hasPermission(permission: string, onSuccess: OnSuccessBool, onFail: OnFail) {
 		exec(onSuccess, onFail, "has-permission", [permission]);
 	},
-	openInBrowser(src: string) {
-		exec(null, null, "open-in-browser", [src]);
+	openInBrowser(src: string, onSuccess?: OnSuccessBool, onFail?: OnFail) {
+		exec(onSuccess ?? null, onFail ?? null, "open-in-browser", [src]);
 	},
 	/**
 	 * Launch an Android application activity.

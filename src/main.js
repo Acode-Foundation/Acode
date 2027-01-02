@@ -81,6 +81,7 @@ import startPurchaseNotices from "lib/purchaseNotices";
 import { registerPrettierFormatter } from "lib/registerPrettierFormatter";
 import { enablePro } from "lib/removeAds";
 import requestStoragePermissions from "lib/requestStoragePermissions";
+import { markTabsRestored } from "lib/restoredTabs";
 import restoreFiles from "lib/restoreFiles";
 import reviewPrompt from "lib/reviewPrompt";
 import settings from "lib/settings";
@@ -494,6 +495,7 @@ async function onAppRendered(proPurchaseCheck) {
 		// Ensure at least one sidebar app is active after all plugins are loaded
 		// This handles cases where the stored section was from an uninstalled plugin
 		sidebarApps.ensureActiveApp();
+		if (platform.isIOS) cleanWidget().catch(console.error);
 
 		// Re-emit events for active file after plugins are loaded
 		const { activeFile } = editorManager;
@@ -891,16 +893,19 @@ async function loadApp() {
 	initFileList();
 
 	if (hasPersistedSessions()) {
-		loadTerminalManager().then(
-			(TerminalManager) => {
-				TerminalManager.restorePersistedSessions().catch((error) => {
-					console.error("Terminal restoration failed:", error);
-				});
-			},
-			(error) => {
-				console.error("Failed to load terminal module:", error);
-			},
-		);
+		loadTerminalManager()
+			.then(
+				(TerminalManager) =>
+					TerminalManager.restorePersistedSessions().catch((error) => {
+						console.error("Terminal restoration failed:", error);
+					}),
+				(error) => {
+					console.error("Failed to load terminal module:", error);
+				},
+			)
+			.finally(markTabsRestored);
+	} else {
+		markTabsRestored();
 	}
 
 	/**
@@ -1144,4 +1149,9 @@ function ensureAceCompatApi() {
 	};
 
 	window.ace = ace;
+}
+
+async function cleanWidget() {
+	const { removeMissingFromWidget } = await import("lib/appLauncher/widget");
+	await removeMissingFromWidget();
 }

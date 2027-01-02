@@ -8,7 +8,7 @@ interface BrowserOptions {
 	onError?: NativeCallback;
 }
 
-export default { open };
+export default { open, close };
 
 function open(
 	url: string,
@@ -25,4 +25,11 @@ function open(
 		isConsole,
 		options.ephemeral === true,
 	]);
+}
+
+/** Closes the browser, or another page that covers Acode, on iOS only. */
+function close(): Promise<void> {
+	return new Promise((resolve, reject) =>
+		Bridge.exec(resolve, reject, SERVICE, "close", []),
+	);
 }

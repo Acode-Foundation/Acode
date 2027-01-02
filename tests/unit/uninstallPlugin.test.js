@@ -4,6 +4,12 @@ import InstallPercent from "../../src/lib/installPercent.js";
 import { joinUrl } from "../helpers/loadPluginInstaller";
 import { loadSourceModule } from "../helpers/loadSourceModule";
 
+it("removes the phone shortcuts of its apps", async () => {
+	const { uninstallPlugin, removeShortcut } = setup();
+	await uninstallPlugin("a.plugin");
+	expect(removeShortcut).toHaveBeenCalledWith("a.app");
+});
+
 it("deletes the files and the install state, then unloads the plugin", async () => {
 	const { uninstallPlugin, deleted, unmountPlugin } = setup();
 	document.head.innerHTML = '<script id="a.plugin-mainScript"></script>';
@@ -81,6 +87,7 @@ function setup({ deleteFiles } = {}) {
 		{ "./downloadProgress": () => "", "./installPercent": InstallPercent },
 		{ strings, AbortController },
 	);
+	const removeShortcut = vi.fn();
 	const module = loadSourceModule(
 		"src/lib/uninstallPlugin.js",
 		{
@@ -89,6 +96,10 @@ function setup({ deleteFiles } = {}) {
 			}),
 			"dialogs/confirm": confirm,
 			"utils/Url": { join: joinUrl },
+			"./appLauncher": {
+				getByPlugin: (id) => (id === "a.plugin" ? [{ id: "a.app" }] : []),
+			},
+			"./appLauncher/shortcut": { removeShortcut },
 			"./installState": {
 				new: async () => ({
 					storeUrl: "state",
@@ -106,6 +117,7 @@ function setup({ deleteFiles } = {}) {
 		},
 	);
 	return {
+		removeShortcut,
 		uninstallPlugin: module.default,
 		confirmUninstall: module.confirmUninstall,
 		confirm,

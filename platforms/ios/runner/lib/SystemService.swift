@@ -82,6 +82,42 @@ final class SystemService: BaseService {
                     IncomingLinks.shared.confirm(id)
                     callback.success()
                 }
+            case "pin-file-shortcut", "update-file-shortcut":
+                guard let shortcut = args[safe: 0] as? [String: Any],
+                      let id = shortcut["id"] as? String,
+                      let label = shortcut["label"] as? String,
+                      let uri = shortcut["uri"] as? String else { throw FileFailure(5) }
+                DispatchQueue.main.async {
+                    if action == "pin-file-shortcut" { HomeScreenShortcuts.add(id: id, label: label, uri: uri) }
+                    else { HomeScreenShortcuts.update(id: id, label: label, uri: uri) }
+                    callback.success()
+                }
+            case "get-shortcut-ids": DispatchQueue.main.async { callback.success(HomeScreenShortcuts.ids) }
+            case "remove-shortcut":
+                guard let id = args[safe: 0] as? String else { throw FileFailure(5) }
+                DispatchQueue.main.async {
+                    HomeScreenShortcuts.remove(id: id)
+                    callback.success()
+                }
+            case "pin-widget-app":
+                guard let app = args[safe: 0] as? [String: Any] else { throw FileFailure(5) }
+                DispatchQueue.main.async {
+                    do {
+                        try HomeScreenWidget.pin(app)
+                        callback.success()
+                    } catch { callback.error(error.localizedDescription) }
+                }
+            case "unpin-widget-app":
+                guard let id = args[safe: 0] as? String else { throw FileFailure(5) }
+                DispatchQueue.main.async {
+                    do {
+                        try HomeScreenWidget.unpin(id: id)
+                        callback.success()
+                    } catch { callback.error(error.localizedDescription) }
+                }
+            case "get-widget-apps":
+                callback.success(try PinnedApps().load().map { ["id": $0.id, "pluginId": $0.pluginId ?? ""] })
+            case "get-widget-room": DispatchQueue.main.async { HomeScreenWidget.room(callback) }
             case "set-fullscreen":
                 DispatchQueue.main.async { [weak self] in
                     guard let fullscreen = self?.viewController?.fullscreen,

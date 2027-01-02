@@ -22,6 +22,17 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        if let shortcut = options.shortcutItem { HomeScreenShortcuts.open(shortcut) }
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = ShortcutSceneDelegate.self
+        return configuration
+    }
+
     @available(iOS, deprecated: 26.0, message: "Migrate to UIScene lifecycle when targeting iOS 26+")
     func application(
         _ app: UIApplication,

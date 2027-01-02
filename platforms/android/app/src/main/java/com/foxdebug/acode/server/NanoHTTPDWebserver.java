@@ -64,7 +64,7 @@ public class NanoHTTPDWebserver extends NanoHTTPD {
     JSONObject jsonRequest = new JSONObject();
     jsonRequest.put("requestId", requestId);
     jsonRequest.put("body", this.getBodyText(session));
-    jsonRequest.put("headers", session.getHeaders());
+    jsonRequest.put("headers", new JSONObject(session.getHeaders()));
     jsonRequest.put("method", session.getMethod());
     jsonRequest.put("path", session.getUri());
     jsonRequest.put("query", session.getQueryParameterString());
@@ -256,7 +256,7 @@ public class NanoHTTPDWebserver extends NanoHTTPD {
     pluginResult.setKeepCallback(true);
     this.onRequestCallbackContext.sendPayload(pluginResult);
 
-    while (!this.responses.containsKey(requestUUID)) {
+    while (!this.responses.containsKey(requestUUID) && isAlive()) {
       try {
         Thread.sleep(1);
       } catch (InterruptedException e) {
@@ -265,6 +265,13 @@ public class NanoHTTPDWebserver extends NanoHTTPD {
     }
 
     JSONObject responseObject = (JSONObject) this.responses.get(requestUUID);
+    if (responseObject == null) {
+      return newFixedLengthResponse(
+        Response.Status.SERVICE_UNAVAILABLE,
+        NanoHTTPD.MIME_PLAINTEXT,
+        "Server stopped"
+      );
+    }
     Response response = null;
 
     if (responseObject.has("path")) {

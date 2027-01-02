@@ -4,10 +4,15 @@ import toast from "components/toast";
 import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
 import loader from "dialogs/loader";
+import appLauncher, { isUserApp } from "lib/appLauncher";
+import { isLocalScript } from "lib/appLauncher/appFile";
+import isValidUserApp from "lib/appLauncher/isValidUserApp";
+import readFileName from "lib/appLauncher/readFileName";
 import config from "lib/config";
 import platform from "lib/platform";
 import appSettings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
+import { escapeHtml } from "utils/codeHighlight";
 import helpers from "utils/helpers";
 import Uri from "utils/Uri";
 import Url from "utils/Url";
@@ -202,6 +207,16 @@ function backupRestore() {
 				console.warn("Could not read keybindings:", error);
 			}
 
+			let launcherApps = [];
+			try {
+				await appLauncher.load();
+				launcherApps = appLauncher.apps
+					.filter(isUserApp)
+					.filter(isSafeToBackUp);
+			} catch (error) {
+				console.warn("Could not read launcher apps:", error);
+			}
+
 			// Collect plugin information
 			loaderDialog.setMessage(strings["collecting plugins"]);
 			const installedPlugins = [];
@@ -304,6 +319,8 @@ function backupRestore() {
 				keyBindings,
 				installedPlugins,
 				pluginDetails, // Extra detail for better restoration info
+				// Not in the checksum, which older versions of Acode also verify
+				launcherApps,
 			};
 
 			const backupString = JSON.stringify(backupObject, null, 2);
@@ -317,6 +334,7 @@ function backupRestore() {
 				`<strong>${strings.settings || "Settings"}:</strong> ✓`,
 				`<strong>${strings["key bindings"] || "Key Bindings"}:</strong> ${keyBindings ? "✓" : "-"}`,
 				`<strong>${strings.plugins || "Plugins"}:</strong> ${installedPlugins.length}`,
+				`<strong>${strings["launcher:title"]}:</strong> ${launcherApps.length}`,
 			].join("<br>");
 
 			alert(strings.success, message);
@@ -355,6 +373,7 @@ backupRestore.restore = async function (url) {
 		settings: { attempted: false, success: false, error: null },
 		keyBindings: { attempted: false, success: false, error: null },
 		plugins: { attempted: false, success: [], failed: [], skipped: [] },
+		launcherApps: { attempted: false, success: false },
 	};
 
 	try {
@@ -395,6 +414,8 @@ backupRestore.restore = async function (url) {
 			return;
 		}
 
+		const launcherApps = await getSafeApps(backup.launcherApps);
+		const scripts = await describeScripts(launcherApps);
 		loaderDialog.hide();
 
 		// Show backup info and ask for confirmation
@@ -404,6 +425,8 @@ backupRestore.restore = async function (url) {
 			`${strings.settings}: ${backup.settings ? strings.yes : strings.no}<br>`,
 			`${strings["key bindings"]}: ${backup.keyBindings ? strings.yes : strings.no}<br>`,
 			`${strings.plugins}: ${backup.installedPlugins?.length || 0}<br>`,
+			`${strings["launcher:title"]}: ${launcherApps.length}<br>`,
+			scripts,
 		];
 
 		if (backupInfo.createdAt) {
@@ -461,6 +484,17 @@ backupRestore.restore = async function (url) {
 			} catch (error) {
 				console.error("Error restoring key bindings:", error);
 				restoreResults.keyBindings.error = error.message;
+			}
+		}
+
+		// A backup without apps is from a user who deleted even the examples
+		if (launcherApps.length || backup.launcherApps?.length === 0) {
+			restoreResults.launcherApps.attempted = true;
+			try {
+				await appLauncher.restoreUserApps(...launcherApps);
+				restoreResults.launcherApps.success = true;
+			} catch (error) {
+				console.error("Error restoring launcher apps:", error);
 			}
 		}
 
@@ -649,6 +683,13 @@ backupRestore.restore = async function (url) {
 			summaryParts.push(`${strings["key bindings"]}: ${status}<br>`);
 		}
 
+		if (restoreResults.launcherApps.attempted) {
+			const status = restoreResults.launcherApps.success
+				? `✓ ${strings.restored}`
+				: `✗ ${strings.failed}`;
+			summaryParts.push(`${strings["launcher:title"]}: ${status}<br>`);
+		}
+
 		if (restoreResults.plugins.attempted) {
 			summaryParts.push(`<br><strong>${strings.plugins}</strong><br>`);
 
@@ -705,5 +746,52 @@ backupRestore.restore = async function (url) {
 		alert(strings.error, `${strings["error details"]}: ${err.message || err}`);
 	}
 };
+
+/**
+ * The URL of an FTP location contains its password, and backups leave out
+ * FTP/SFTP connections.
+ * @param {import("lib/appLauncher/types").UserApp} app
+ */
+function isSafeToBackUp({ action }) {
+	return !/^s?ftp:/i.test(action.value);
+}
+
+/**
+ * The name that a backup gives a script's file may hide what the file is. A
+ * document that can't be read yet is checked when its script runs.
+ * @param {unknown} apps
+ * @returns {Promise<import("lib/appLauncher/types").UserApp[]>}
+ */
+async function getSafeApps(apps) {
+	const safeApps = [];
+	for (const app of Array.isArray(apps) ? apps.filter(isValidUserApp) : []) {
+		const { type, value } = app.action;
+		const fileName = type === "script" && (await readFileName(value));
+		if (!fileName || isLocalScript(value, fileName)) safeApps.push(app);
+	}
+	return safeApps;
+}
+
+/**
+ * Scripts can do what plugins can, and a backup may come from someone else, so
+ * the user sees their files before restoring.
+ * @param {import("lib/appLauncher/types").UserApp[]} apps
+ */
+async function describeScripts(apps) {
+	const scripts = [];
+	for (const { title, action } of apps) {
+		if (action.type !== "script") continue;
+		const address = Uri.getVirtualAddress(action.value);
+		const fileName = (await readFileName(action.value)) ?? "";
+		const file = address.endsWith(fileName)
+			? address
+			: `${fileName} (${address})`;
+		scripts.push(
+			`- ${escapeHtml(title)}: <code>${escapeHtml(file)}</code><br>`,
+		);
+	}
+	if (!scripts.length) return "";
+	return `<br><strong>${strings["launcher:run-script"]}:</strong><br>${scripts.join("")}`;
+}
 
 export default backupRestore;

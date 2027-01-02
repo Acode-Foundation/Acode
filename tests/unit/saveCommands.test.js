@@ -34,6 +34,7 @@ function setup(files, capabilities = platform) {
 			"./lazyImports",
 			"./openFile",
 			"./openFolder",
+			"./pinShortcut",
 			"./runLazily",
 			"./settings",
 			"./showFileInfo",

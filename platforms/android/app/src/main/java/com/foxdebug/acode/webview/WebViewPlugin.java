@@ -128,6 +128,9 @@ public class WebViewPlugin extends Service {
         case "destroy":
           destroy(args.getString(0), callbackContext);
           return true;
+        case "clearProfile":
+          clearProfile(args.getString(0), callbackContext);
+          return true;
         default:
           callbackContext.error("Unknown action: " + action);
           return true;
@@ -398,6 +401,17 @@ public class WebViewPlugin extends Service {
     host.getActivity().runOnUiThread(() -> {
       instance.destroy();
       callbackContext.success();
+    });
+  }
+
+  private void clearProfile(String profileName, Callback callbackContext) {
+    ProfileManager.requireValidUserName(profileName);
+    host.getActivity().runOnUiThread(() -> {
+      try {
+        ProfileManager.clear(profileName, callbackContext::success);
+      } catch (Exception e) {
+        callbackContext.error(e.getMessage());
+      }
     });
   }
 

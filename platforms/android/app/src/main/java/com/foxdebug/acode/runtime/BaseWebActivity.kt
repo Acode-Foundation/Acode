@@ -41,12 +41,17 @@ open class BaseWebActivity : AppCompatActivity() {
     private var acodeChromeClient: AcodeChromeClient? = null
     private var content: FrameLayout? = null
     private var hasPaused = false
+
+    /** Whether an earlier instance of this activity already received its intent. */
+    var isIntentRepeated = false
+        private set
     private val overriddenButtons: MutableSet<String?> = ConcurrentHashMap.newKeySet<String?>()
 
     @SuppressLint("SetJavaScriptEnabled")
     public override fun onCreate(state: Bundle?) {
         installSplashScreen()
         super.onCreate(state)
+        isIntentRepeated = state != null
         AppPreferences.initialize(this)
         context = WeakReference<Context?>(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -191,6 +196,7 @@ open class BaseWebActivity : AppCompatActivity() {
     public override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
+        isIntentRepeated = false
         for (service in bridge!!.activeServices) service.onNewIntent(intent)
     }
 

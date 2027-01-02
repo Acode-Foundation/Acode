@@ -109,6 +109,7 @@ function setup({
 	);
 	const handler = loadSourceModule("src/handlers/intent.js", {
 		fileSystem,
+		"lib/appLauncher/link": {},
 		"lib/auth": {},
 		"lib/removeAds": {},
 		"utils/helpers": helpers,

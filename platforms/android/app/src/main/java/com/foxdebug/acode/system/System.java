@@ -63,6 +63,8 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.util.*;
 import com.foxdebug.acode.customtabs.BrowserIntent;
+import com.foxdebug.acode.MainActivity;
+import com.foxdebug.acode.runtime.BaseWebActivity;
 import com.foxdebug.acode.runtime.BridgeContext;
 import com.foxdebug.acode.runtime.Callback;
 import com.foxdebug.acode.runtime.Service;
@@ -176,6 +178,8 @@ public class System extends Service {
       case "compare-texts":
       case "extractAsset":
       case "pin-file-shortcut":
+      case "update-file-shortcut":
+      case "get-shortcut-ids":
         break;
       case "get-configuration":
         getConfiguration(callbackContext);
@@ -583,11 +587,17 @@ public class System extends Service {
             case "pin-file-shortcut":
               pinFileShortcut(args.optJSONObject(0), callbackContext);
               break;
+            case "update-file-shortcut":
+              updateFileShortcut(args.optJSONObject(0), callbackContext);
+              break;
+            case "get-shortcut-ids":
+              getShortcutIds(callbackContext);
+              break;
             case "add-shortcut":
               addShortcut(arg1, arg2, arg3, arg4, arg5, arg6, callbackContext);
               break;
             case "remove-shortcut":
-              removeShortcut(arg1, callbackContext);
+              removeShortcut(arg1, arg2, callbackContext);
               break;
             case "pin-shortcut":
               pinShortcut(arg1, callbackContext);
@@ -1255,88 +1265,18 @@ public class System extends Service {
     JSONObject shortcutJson,
     Callback callback
   ) {
-    if (shortcutJson == null) {
-      callback.error("Invalid shortcut data");
-      return;
-    }
-
-    String id = shortcutJson.optString("id", "");
-    String label = shortcutJson.optString("label", "");
-    String description = shortcutJson.optString("description", label);
-    String iconSrc = shortcutJson.optString("icon", "");
-    String uriString = shortcutJson.optString("uri", "");
-
-    if (id.isEmpty() || label.isEmpty() || uriString.isEmpty()) {
-      callback.error("Missing required shortcut fields");
-      return;
-    }
-
     if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
       callback.error("Pin shortcut not supported on this launcher");
       return;
     }
 
     try {
-      Uri dataUri = Uri.parse(uriString);
-      String packageName = context.getPackageName();
-      PackageManager pm = context.getPackageManager();
-
-      Intent launchIntent = pm.getLaunchIntentForPackage(packageName);
-      if (launchIntent == null) {
-        callback.error("Launch intent not found for package: " + packageName);
-        return;
-      }
-
-      ComponentName componentName = launchIntent.getComponent();
-      if (componentName == null) {
-        callback.error("ComponentName is null");
-        return;
-      }
-
-      Intent intent = new Intent(Intent.ACTION_VIEW);
-      intent.setComponent(componentName);
-      intent.setData(dataUri);
-      intent.putExtra("acodeFileUri", uriString);
-
-      IconCompat icon;
-
-      if (iconSrc != null && !iconSrc.isEmpty()) {
-        try {
-          Uri iconUri = Uri.parse(iconSrc);
-          Bitmap bitmap;
-
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            // API 28+
-            ImageDecoder.Source source = ImageDecoder.createSource(
-              context.getContentResolver(),
-              iconUri
-            );
-            bitmap = ImageDecoder.decodeBitmap(source);
-          } else {
-            // Below API 28
-            bitmap = MediaStore.Images.Media.getBitmap(
-              context.getContentResolver(),
-              iconUri
-            );
-          }
-
-          icon = IconCompat.createWithBitmap(bitmap);
-        } catch (Exception e) {
-          icon = getFileShortcutIcon(label);
-        }
-      } else {
-        icon = getFileShortcutIcon(label);
-      }
-
-      ShortcutInfoCompat shortcut = new ShortcutInfoCompat.Builder(context, id)
-        .setShortLabel(label)
-        .setLongLabel(
-          description != null && !description.isEmpty() ? description : label
-        )
-        .setIcon(icon)
-        .setIntent(intent)
-        .build();
-
+      ShortcutInfoCompat shortcut = createFileShortcut(shortcutJson);
+      // It is disabled if it was removed while on the home screen
+      ShortcutManagerCompat.enableShortcuts(
+        context,
+        Collections.singletonList(shortcut)
+      );
       ShortcutManagerCompat.pushDynamicShortcut(context, shortcut);
 
       boolean requested = ShortcutManagerCompat.requestPinShortcut(
@@ -1353,6 +1293,96 @@ public class System extends Service {
       callback.success();
     } catch (Exception e) {
       callback.error(e.toString());
+    }
+  }
+
+  /** Changes a shortcut that exists, and enables it if it was removed while on the home screen. */
+  private void updateFileShortcut(JSONObject shortcutJson, Callback callback) {
+    try {
+      List<ShortcutInfoCompat> shortcuts = Collections.singletonList(
+        createFileShortcut(shortcutJson)
+      );
+      ShortcutManagerCompat.enableShortcuts(context, shortcuts);
+      ShortcutManagerCompat.updateShortcuts(context, shortcuts);
+      callback.success();
+    } catch (Exception e) {
+      callback.error(e.toString());
+    }
+  }
+
+  /** The shortcuts in the menu of the app icon and on the home screen, even disabled ones. */
+  private void getShortcutIds(Callback callback) {
+    try {
+      Set<String> ids = new LinkedHashSet<>();
+      for (ShortcutInfoCompat shortcut : ShortcutManagerCompat.getShortcuts(
+        context,
+        ShortcutManagerCompat.FLAG_MATCH_DYNAMIC |
+          ShortcutManagerCompat.FLAG_MATCH_PINNED
+      )) {
+        ids.add(shortcut.getId());
+      }
+      callback.success(new JSONArray(ids));
+    } catch (Exception e) {
+      callback.error(e.toString());
+    }
+  }
+
+  private ShortcutInfoCompat createFileShortcut(JSONObject shortcutJson) {
+    if (shortcutJson == null) {
+      throw new IllegalArgumentException("Invalid shortcut data");
+    }
+
+    String id = shortcutJson.optString("id", "");
+    String label = shortcutJson.optString("label", "");
+    String description = shortcutJson.optString("description", label);
+    String uriString = shortcutJson.optString("uri", "");
+
+    if (id.isEmpty() || label.isEmpty() || uriString.isEmpty()) {
+      throw new IllegalArgumentException("Missing required shortcut fields");
+    }
+
+    // Not the launcher component: that is an alias, which changing the app icon disables.
+    Intent intent = new Intent(Intent.ACTION_VIEW);
+    intent.setComponent(new ComponentName(context, MainActivity.class));
+    intent.setData(Uri.parse(uriString));
+    intent.putExtra("acodeFileUri", uriString);
+
+    return new ShortcutInfoCompat.Builder(context, id)
+      .setShortLabel(label)
+      .setLongLabel(description.isEmpty() ? label : description)
+      .setIcon(readShortcutIcon(shortcutJson, label))
+      .setIntent(intent)
+      .build();
+  }
+
+  private IconCompat readShortcutIcon(JSONObject shortcutJson, String label) {
+    String iconSrc = shortcutJson.optString("icon", "");
+    if (iconSrc.isEmpty()) return getFileShortcutIcon(label);
+
+    try {
+      Uri iconUri = Uri.parse(iconSrc);
+      Bitmap bitmap;
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        // API 28+
+        ImageDecoder.Source source = ImageDecoder.createSource(
+          context.getContentResolver(),
+          iconUri
+        );
+        bitmap = ImageDecoder.decodeBitmap(source);
+      } else {
+        // Below API 28
+        bitmap = MediaStore.Images.Media.getBitmap(
+          context.getContentResolver(),
+          iconUri
+        );
+      }
+
+      return shortcutJson.optBoolean("isIconAdaptive")
+        ? IconCompat.createWithAdaptiveBitmap(bitmap)
+        : IconCompat.createWithBitmap(bitmap);
+    } catch (Exception e) {
+      return getFileShortcutIcon(label);
     }
   }
 
@@ -2472,11 +2502,19 @@ public class System extends Service {
     callback.error("Not supported");
   }
 
-  private void removeShortcut(String id, Callback callback) {
+  /** An app can't take a shortcut off the home screen, only disable it with a message. */
+  private void removeShortcut(
+    String id,
+    String disabledMessage,
+    Callback callback
+  ) {
     try {
       List<String> list = new ArrayList<String>();
       list.add(id);
       ShortcutManagerCompat.removeDynamicShortcuts(context, list);
+      if (!disabledMessage.isEmpty()) {
+        ShortcutManagerCompat.disableShortcuts(context, list, disabledMessage);
+      }
       callback.success();
     } catch (Exception e) {
       callback.error(e.toString());
@@ -2703,6 +2741,11 @@ public class System extends Service {
       json.put("data", intent.getDataString());
       json.put("type", intent.getType());
       json.put("package", intent.getPackage());
+      json.put(
+        "isFromHistory",
+        (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ||
+          ((BaseWebActivity) activity).isIntentRepeated()
+      );
       json.put("uris", getIntentUris(intent));
       json.put("extras", getExtrasJson(intent.getExtras()));
     } catch (JSONException | RuntimeException e) {
@@ -3170,11 +3213,21 @@ public class System extends Service {
         return;
       }
 
+      ComponentName launcher = new ComponentName(
+        packageName,
+        componentPackage + "." + targetAlias
+      );
       pm.setComponentEnabledSetting(
-        new ComponentName(packageName, componentPackage + "." + targetAlias),
+        launcher,
         PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
         PackageManager.DONT_KILL_APP
       );
+      try {
+        ShortcutMover.move(context, launcher);
+      } catch (RuntimeException e) {
+        // The old icon must still be disabled, or the launcher shows both
+        Log.e(TAG, "Unable to move shortcuts to the new app icon", e);
+      }
 
       for (Map.Entry<String, String> entry : APP_ICON_ALIASES.entrySet()) {
         if (entry.getKey().equals(key)) {

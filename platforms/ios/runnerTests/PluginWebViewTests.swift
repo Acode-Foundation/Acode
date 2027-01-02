@@ -57,6 +57,66 @@ final class PluginWebViewTests: BridgeTestCase {
         XCTAssertEqual(result, true)
     }
 
+    func testProfilesKeepTheirOwnDataUntilItIsCleared() async throws {
+        let app = try await editorWebView()
+        let fixture = try HTTPFixture()
+        try await fixture.start()
+        defer { fixture.stop() }
+        let result = try await app.callAsyncJavaScript("""
+            const webview=acode.require('webview');
+            const visit=async(profileName,code)=>{
+                const view=await webview.create({mode:'hidden',profileName});
+                try {
+                    if(!view.isIsolated||view.profileName!==profileName) throw Error('Profile not reported');
+                    await new Promise((resolve,reject)=>{
+                        const timer=setTimeout(()=>reject(Error('WebView load timed out')),loadTimeout);
+                        view.on('pageFinished',()=>{clearTimeout(timer);resolve()});
+                        view.loadURL(origin+'/page').catch(reject);
+                    });
+                    return await view.evaluate(code);
+                } finally { await view.destroy(); }
+            };
+            const clear=name=>new Promise((resolve,reject)=>Bridge.exec(resolve,reject,'AcodeWebView','clearProfile',[name]));
+            const read="localStorage.getItem('total')||'none'";
+            await clear('test-a'); await clear('test-b');
+            await visit('test-a',"localStorage.setItem('total','42')");
+            const values=[await visit('test-a',read),await visit('test-b',read)];
+            await clear('test-a');
+            return [...values,await visit('test-a',read)].join();
+            """, arguments: ["origin": fixture.origin, "loadTimeout": pageLoadTimeoutSeconds * 1000], in: nil, contentWorld: .page) as? String
+        XCTAssertEqual(result, "42,none,none")
+    }
+
+    func testIncognitoViewsShareTheirDataOnlyWhileOneIsOpen() {
+        let options: [String: Any] = ["incognito": true, "profileName": "login"]
+        let store = { (view: PluginWebView) in view.controller.webView.configuration.websiteDataStore }
+        let first = PluginWebView(options: options)
+        let second = PluginWebView(options: options, peer: first)
+        let later = PluginWebView(options: options)
+        XCTAssertFalse(store(first).isPersistent)
+        XCTAssertTrue(store(first) === store(second))
+        XCTAssertFalse(store(first) === store(later))
+        XCTAssertTrue(store(PluginWebView(options: ["profileName": "login"])).isPersistent)
+    }
+
+    func testStandaloneWebViewShowsOnlyThePageBelowTheStatusBar() throws {
+        let plugin = PluginWebView(options: ["mode": "fullscreen", "standalone": true])
+        let controller = plugin.controller
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        XCTAssertTrue(controller.toolbar.isHidden)
+        XCTAssertFalse(controller.prefersStatusBarHidden)
+        XCTAssertEqual(controller.content.frame.minY, controller.view.safeAreaInsets.top)
+        controller.view.backgroundColor = .black
+        XCTAssertEqual(controller.preferredStatusBarStyle, .lightContent)
+        controller.view.backgroundColor = .white
+        XCTAssertEqual(controller.preferredStatusBarStyle, .darkContent)
+    }
+
     func testFullscreenWebViewPreservesStateOnHideAndEmitsClosed() async throws {
         let app = try await editorWebView()
         let prepared = try await app.callAsyncJavaScript("""

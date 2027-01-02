@@ -74,6 +74,7 @@ function setup(active) {
 			"./lazyImports",
 			"./openFile",
 			"./openFolder",
+			"./pinShortcut",
 			"./platform",
 			"./runLazily",
 			"./saveState",

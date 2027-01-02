@@ -1,8 +1,8 @@
 import fsOperation from "fileSystem";
-import Page from "components/page";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
-import actionStack from "./actionStack";
+import appLauncher from "./appLauncher";
+import createPluginPage from "./createPluginPage";
 import fileIcons from "./fileIcons";
 import generatePluginContext, { connect } from "./pluginContext";
 
@@ -72,19 +72,7 @@ export default async function loadPlugin(pluginId, justInstalled = false) {
 			};
 
 			$script.onload = async () => {
-				const $page = Page("Plugin");
-				$page.show = () => {
-					actionStack.push({
-						id: pluginId,
-						action: $page.hide,
-					});
-
-					app.append($page);
-				};
-
-				$page.onhide = function () {
-					actionStack.remove(pluginId);
-				};
+				const $page = createPluginPage("Plugin", pluginId);
 
 				try {
 					const [cacheFileUrl, ctx] = await initInputs;
@@ -99,6 +87,7 @@ export default async function loadPlugin(pluginId, justInstalled = false) {
 					resolve();
 				} catch (error) {
 					fileIcons.unregisterByPlugin(pluginId);
+					appLauncher.removeByPlugin(pluginId);
 					reject(error);
 				}
 			};

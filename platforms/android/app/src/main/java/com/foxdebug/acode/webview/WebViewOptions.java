@@ -62,6 +62,7 @@ final class WebViewOptions {
   final String mode;
   final String title;
   final boolean visible;
+  final boolean standalone;
   final boolean incognito;
   final String profileName;
   final boolean allowNavigation;
@@ -74,6 +75,7 @@ final class WebViewOptions {
     String mode,
     String title,
     boolean visible,
+    boolean standalone,
     boolean incognito,
     String profileName,
     boolean allowNavigation,
@@ -83,6 +85,7 @@ final class WebViewOptions {
     this.mode = mode;
     this.title = title;
     this.visible = visible;
+    this.standalone = standalone;
     this.incognito = incognito;
     this.profileName = profileName;
     this.allowNavigation = allowNavigation;
@@ -128,6 +131,7 @@ final class WebViewOptions {
       mode,
       source.optString("title", ""),
       source.optBoolean("visible", true),
+      source.optBoolean("standalone", false),
       incognito,
       profileName,
       source.optBoolean("allowNavigation", true),
@@ -142,6 +146,7 @@ final class WebViewOptions {
     putQuietly(out, "mode", mode);
     putQuietly(out, "title", title);
     putQuietly(out, "visible", visible);
+    putQuietly(out, "standalone", standalone);
     putQuietly(out, "incognito", incognito);
     if (profileName != null) {
       putQuietly(out, "profileName", profileName);

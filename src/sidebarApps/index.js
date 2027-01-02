@@ -93,6 +93,7 @@ async function loadApps() {
 		import("./searchInFiles"),
 		import("./extensions"),
 		import("./notification"),
+		import("./appLauncher"),
 	];
 	for (const appModule of appModules) {
 		add(...(await appModule).default);
@@ -199,5 +200,6 @@ export default {
 	get,
 	remove,
 	loadApps,
+	setActiveApp,
 	ensureActiveApp,
 };

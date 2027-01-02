@@ -46,8 +46,8 @@ export function onProviderRegistered(listener) {
  * @property {() => Promise<void>} delete Delete file or directory
  * @property {() => Promise<boolean>} exists Check if file or directory exists
  * @property {() => Promise<Stat>} stat Get file or directory stat
- * @property {(encoding:string) => Promise<FileContent>} readFile Read file
- * @property {(data:FileContent, encoding: string) => Promise<void>} writeFile Write file content
+ * @property {(encoding?:string) => Promise<FileContent>} readFile Read file
+ * @property {(data:FileContent, encoding?: string) => Promise<void>} writeFile Write file content
  * @property {(name:string, data:FileContent) => Promise<string>} createFile Create file and return url of the created file
  * @property {(name:string) => Promise<string>} createDirectory Create directory and return url of the created directory
  * @property {(dest:string) => Promise<string>} copyTo Copy file or directory to destination

@@ -1,11 +1,15 @@
 import "./style.scss";
 
+import fsOperation from "fileSystem";
 import { getDocText } from "cm/editorUtils";
 import Page from "components/page";
 import DOMPurify from "dompurify";
 import actionStack from "lib/actionStack";
 import openFile from "lib/openFile";
 import { highlightCodeBlock, initHighlighting } from "utils/codeHighlight";
+import { decode, detectEncoding } from "utils/encodings";
+import helpers from "utils/helpers";
+import Url from "utils/Url";
 import loadLocalImages from "./localImages";
 import {
 	getMarkdownBaseUri,
@@ -104,8 +108,9 @@ function revokeObjectUrls(urls) {
 	});
 }
 
-function createMarkdownPreview(file) {
+function createMarkdownPreview(file, standalone) {
 	const $page = Page(file.filename);
+	$page.classList.toggle("standalone", standalone);
 	const $content = <div className="main markdown-preview md"></div>;
 	$page.body = $content;
 	app.append($page);
@@ -191,6 +196,15 @@ function createMarkdownPreview(file) {
 
 		if (!targetPath && targetHash) {
 			scrollToHash(targetHash);
+			return;
+		}
+
+		if (isMarkdownPath(originalHref) && standalone) {
+			try {
+				await bind(await readMarkdownFile(targetPath), targetHash);
+			} catch (error) {
+				helpers.error(error);
+			}
 			return;
 		}
 
@@ -379,6 +393,7 @@ function createMarkdownPreview(file) {
 	}
 
 	async function bind(nextFile, hash = "") {
+		if (standalone && previewState.file !== nextFile) $content.scrollTop = 0;
 		previewState.file = nextFile;
 		previewState.pendingHash = hash;
 		if (!previewState.page.isConnected) {
@@ -413,9 +428,25 @@ export default async function openMarkdownPreview(file, hash = "") {
 	if (!file) return null;
 
 	if (!previewController || previewController.page?.isConnected === false) {
-		previewController = createMarkdownPreview(file);
+		previewController = createMarkdownPreview(file, false);
 	}
 
 	await previewController.bind(file, hash);
 	return previewController.page;
+}
+
+/**
+ * Shows only a rendered Markdown file, without Acode's header or an editor tab.
+ * @param {string} uri
+ */
+export async function openMarkdownApp(uri) {
+	const file = await readMarkdownFile(uri);
+	await createMarkdownPreview(file, true).bind(file);
+}
+
+/** Reads what the preview needs of an editor file. */
+async function readMarkdownFile(uri) {
+	const data = await fsOperation(uri).readFile();
+	const doc = await decode(data, await detectEncoding(data));
+	return { uri, filename: Url.entryName(uri), session: { doc } };
 }
