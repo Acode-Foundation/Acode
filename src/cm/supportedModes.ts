@@ -313,6 +313,12 @@ addMode("Luau", "luau", "Luau", async () => {
 	return luau();
 });
 
+// BA LANGUAGE is a native Acode mode so .bal files work without a plugin.
+addMode("bal", "bal", "BA LANGUAGE", async () => {
+	const { baLanguage } = await import("./modes/bal");
+	return baLanguage();
+}, { aliases: ["bal", "ba language"] });
+
 // Astro isn't bundled in @codemirror/language-data. Register it with HTML as
 // the structural parser plus Astro frontmatter and expression highlighting.
 addMode("Astro", "astro", "Astro", async () => {

@@ -68,6 +68,11 @@ describe("legacy modes replaced by the Additional Language Modes plugin", () => 
 		expect(getModeForPath("a.luau").name).toBe("luau");
 	});
 
+	it("registers BA LANGUAGE as the native mode for .bal files", () => {
+		expect(getModeForPath("hello.bal").name).toBe("bal");
+		expect(getMode("bal").caption).toBe("BA LANGUAGE");
+	});
+
 	it("opens .text files as plain text instead of LaTeX", () => {
 		expect(getModeForPath("notes.text").name).toBe("text");
 	});
