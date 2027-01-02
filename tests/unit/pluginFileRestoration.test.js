@@ -207,6 +207,7 @@ function setup() {
 			"handlers/quickTools": vi.fn(),
 			"lib/quickToolsAdapter": { visible: () => false },
 			"utils/haptic": vi.fn(),
+			"utils/motion": { animateChildrenLayout() {} },
 			fileSystem: filesystem,
 			"@codemirror/state": { EditorState, EditorSelection },
 			"cm/editorUtils": { getDocText: (doc) => doc.toString() },

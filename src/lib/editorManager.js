@@ -118,6 +118,7 @@ import SideButton, { sideButtonContainer } from "components/sideButton";
 import keyboardHandler, { keydownState } from "handlers/keyboard";
 import scrollTabListOnWheel from "handlers/tabListWheel";
 import { animate } from "motion";
+import { animateChildrenLayout } from "utils/motion";
 import checkFiles from "./checkFiles";
 import config from "./config";
 import EditorFile, { AUTO_SAVE } from "./editorFile";
@@ -4153,6 +4154,9 @@ async function EditorManager($header, $body) {
 		insertFileIntoPane(file, pane);
 		if (!pane.activeFile) pane.activeFile = file;
 		rebuildFileListFromPanes();
+		animateChildrenLayout(
+			isPaneTabLayout() ? pane.tabList : $openFileList?.$ul,
+		);
 		syncOpenFileList();
 		if (!manager.activeFile) {
 			$header.text = file.name;

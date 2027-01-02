@@ -9,10 +9,12 @@ afterEach(() => {
 });
 
 it("skips a text toast that is already showing or queued", async () => {
-	const animate = vi.fn(() => Promise.resolve());
 	const { default: toast } = loadSourceModule(
 		"src/components/toast/index.js",
-		{ "./style.scss": {}, motion: { animate } },
+		{
+			"./style.scss": {},
+			"utils/motion": { animateEntrance() {}, animateExit: async () => {} },
+		},
 		{ tag, app: document.body, document },
 	);
 

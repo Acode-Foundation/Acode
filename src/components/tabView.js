@@ -1,5 +1,8 @@
 import Ref from "html-tag-js/ref";
 import { animate } from "motion";
+import { animateEntrance } from "utils/motion";
+
+const PANEL_SLIDE = 16;
 
 /**
  *
@@ -25,6 +28,22 @@ export default function TabView({ id, disableSwipe = false }, children) {
 			$indicator = <div className="tab-indicator"></div>;
 			$options.append($indicator);
 		}
+
+		const getActiveIndex = () =>
+			[...$options.children].findIndex(($tab) => $tab.matches(".active"));
+		let activeIndex = getActiveIndex();
+
+		const animatePanels = () => {
+			const index = getActiveIndex();
+			if (index === activeIndex) return;
+			const x = index > activeIndex ? PANEL_SLIDE : -PANEL_SLIDE;
+			activeIndex = index;
+			let $panel = $options.nextElementSibling;
+			while ($panel) {
+				animateEntrance($panel, { x });
+				$panel = $panel.nextElementSibling;
+			}
+		};
 
 		const update = () => {
 			if (!$options.isConnected) return;
@@ -67,6 +86,7 @@ export default function TabView({ id, disableSwipe = false }, children) {
 					mutation.target.classList.contains("active")
 				) {
 					update();
+					animatePanels();
 					break;
 				}
 			}

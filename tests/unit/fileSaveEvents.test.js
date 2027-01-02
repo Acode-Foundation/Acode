@@ -51,6 +51,7 @@ function setup() {
 		{
 			...defaults,
 			"utils/haptic": vi.fn(),
+			"utils/motion": { animateChildrenLayout() {} },
 			"./recommendModePlugin": vi.fn(),
 			"components/sidebar": { hide: vi.fn() },
 			"@codemirror/state": { EditorState, EditorSelection },

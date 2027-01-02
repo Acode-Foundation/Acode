@@ -1,3 +1,4 @@
+import { animateEntrance } from "utils/motion";
 import iconNormalizer from "./iconNormalizer";
 
 /**@type {HTMLElement} */
@@ -123,6 +124,7 @@ export default class SidebarApp {
 				}
 				$sidebar.appendChild($container);
 			}
+			animateEntrance(this.#container);
 			this.#onselect(this.#container);
 		}
 	}

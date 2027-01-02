@@ -1,6 +1,7 @@
 import "./style.scss";
 import DOMPurify from "dompurify";
 import rankMatches from "utils/fuzzyMatch";
+import { getTranslation } from "utils/motion";
 import highlightMatches from "./highlightMatches";
 
 /**
@@ -282,9 +283,12 @@ export default function inputhints($input, hints, onSelect, options = {}) {
 		const activeHint = $ul.get(".active") || $ul.firstElementChild;
 		if (activeHint) setActiveHint(activeHint);
 		const gap = options.$anchor ? 0 : 5;
-		const client = (options.$anchor || $input).getBoundingClientRect();
-		const top = client.bottom + gap;
-		const bottom = window.innerHeight - client.top + gap;
+		const $target = options.$anchor || $input;
+		const client = $target.getBoundingClientRect();
+		// The list may load while the palette is still sliding in.
+		const { y: slide } = getTranslation($target);
+		const top = client.bottom - slide + gap;
+		const bottom = window.innerHeight - client.top + slide + gap;
 
 		if (window.innerHeight - top >= window.innerHeight / 2) {
 			$ul.classList.remove("bottom");

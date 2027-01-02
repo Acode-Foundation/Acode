@@ -23,6 +23,7 @@ import { detectEol, normalizeEol } from "utils/eol";
 import haptic from "utils/haptic";
 import helpers from "utils/helpers";
 import loadMimeTypes from "utils/mimeTypes";
+import { animateChildrenLayout } from "utils/motion";
 import { readRemoteFilePreview } from "utils/remoteFilePreview";
 import Url from "utils/Url";
 import config from "./config";
@@ -2229,6 +2230,7 @@ export default class EditorFile {
 			this.content.remove();
 		}
 
+		animateChildrenLayout(this.#tab.parentElement);
 		this.#tab.remove();
 		this.#tab = null;
 	}

@@ -24,7 +24,7 @@ body.no-animation {
   border-radius: var(--popup-border-radius);
 
   transform-origin: top center;
-  animation: menu-grow 100ms ease 1;
+  animation: menu-grow 160ms cubic-bezier(0.2, 1.2, 0.4, 1) 1;
 
   list-style: none;
   padding: 0;
@@ -100,7 +100,10 @@ body.no-animation {
   }
 
   &.hide {
-    transition: all 100ms ease;
+    transition:
+      opacity 100ms ease,
+      transform 100ms ease;
     opacity: 0;
+    transform: scale(0.95);
   }
 }

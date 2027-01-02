@@ -34,6 +34,7 @@ import searchHistory from "lib/searchHistory";
 import appSettings from "lib/settings";
 import searchSettings from "settings/searchSettings";
 import KeyboardEvent from "utils/keyboardEvent";
+import { animateEntrance } from "utils/motion";
 import { finishChord, startChord } from "./quickToolsChord";
 import {
 	clearModifierState,
@@ -45,6 +46,8 @@ import {
 	captureReadOnlyQuickToolsKey,
 	createReadOnlyQuickToolsCaptureSession,
 } from "./readOnlyQuickToolsCapture";
+
+const ROW_SLIDE = { y: 16 };
 
 export let quickToolUsed = false;
 
@@ -793,6 +796,8 @@ function toggleSearch() {
 		$toggler.className = "floating icon clearclose";
 		startSearchCloseVisibilitySync();
 		$footer.content = [$searchRow1, $searchRow2];
+		animateEntrance($searchRow1, ROW_SLIDE);
+		animateEntrance($searchRow2, ROW_SLIDE);
 		clearSearchQuickToolsState($content);
 		setRefValue($searchInput, selectedText || "");
 
@@ -901,7 +906,7 @@ function toggle() {
 }
 
 function setHeight(height = 1, save = true) {
-	const { $footer, $row1, $row2 } = quickTools;
+	const { $row1, $row2 } = quickTools;
 	const { editor, activeFile } = editorManager;
 
 	// If active file has hideQuickTools, force height to 0 and don't save
@@ -938,7 +943,7 @@ function setHeight(height = 1, save = true) {
 
 	if (height >= 1) {
 		$row1.style.scrollBehavior = "unset";
-		$footer.append($row1);
+		appendRow($row1);
 		$row1.scrollLeft = Number.parseInt(
 			localStorage.quickToolRow1ScrollLeft,
 			10,
@@ -950,7 +955,7 @@ function setHeight(height = 1, save = true) {
 
 	if (height >= 1) {
 		$row2.style.scrollBehavior = "unset";
-		$footer.append($row2);
+		appendRow($row2);
 		$row2.scrollLeft = Number.parseInt(
 			localStorage.quickToolRow2ScrollLeft,
 			10,
@@ -959,6 +964,14 @@ function setHeight(height = 1, save = true) {
 	} else {
 		$row2.remove();
 	}
+}
+
+/** Switching files shows the same rows again, so only new ones animate. */
+function appendRow($row) {
+	const { $footer } = quickTools;
+	const isNew = !$footer.contains($row);
+	$footer.append($row);
+	if (isNew) animateEntrance($row, ROW_SLIDE);
 }
 
 function getQuickToolsRows(height) {
