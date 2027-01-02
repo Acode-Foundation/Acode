@@ -8,6 +8,8 @@ final class ServerService: BaseService {
         var pending: [String: (LocalHTTPRequest, LocalHTTPConnection)] = [:]
         var starters: [Callback] = []
         var ready = false
+        /// Starts again once it has stopped, with the same request handler.
+        var restarts = false
         init(_ transport: LocalHTTPServer) { self.transport = transport }
     }
 
@@ -20,15 +22,23 @@ final class ServerService: BaseService {
         self.init(bridge: bridge, queue: DispatchQueue(label: "app.acode.preview"), makeListener: LocalHTTPServer.makeListener)
     }
 
-    init(bridge: Bridge, queue: DispatchQueue, makeListener: @escaping LocalHTTPServer.ListenerFactory) {
+    init(bridge: Bridge, queue: DispatchQueue, notifications: NotificationCenter = .default, makeListener: @escaping LocalHTTPServer.ListenerFactory) {
         self.queue = queue
         self.makeListener = makeListener
         super.init(bridge: bridge)
+        // iOS reclaims listening sockets of suspended apps, while the page that uses them stays open.
+        notifications.addObserver(forName: BackgroundSession.didResume, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { [weak self] in
+                guard let self else { return }
+                for (port, server) in self.servers where server.ready { self.restart(port) }
+            }
+        }
     }
 
     override func reset() {
         queue.async {
             for server in self.stopping.values {
+                server.restarts = false
                 server.replacementHandler?.release(); server.replacementHandler = nil
                 for callback in server.starters { callback.error("Server stopped") }
                 server.starters.removeAll()
@@ -47,7 +57,7 @@ final class ServerService: BaseService {
                 case "setOnRequestHandler":
                     if let server = self.servers[port] {
                         server.handler?.release(); server.handler = callback
-                    } else if let server = self.stopping[port], !server.starters.isEmpty {
+                    } else if let server = self.stopping[port], server.restarts || !server.starters.isEmpty {
                         server.replacementHandler?.release(); server.replacementHandler = callback
                     } else { callback.error("Server not started on port \(port)") }
                 case "send":
@@ -65,7 +75,21 @@ final class ServerService: BaseService {
         }
     }
 
+    private func restart(_ port: Int) {
+        guard let server = servers[port] else { return }
+        server.restarts = true
+        server.replacementHandler = server.handler
+        server.handler = nil
+        stop(port)
+    }
+
     private func stop(_ port: Int, callback: Callback? = nil) {
+        if let server = stopping[port], server.restarts {
+            server.restarts = false
+            server.replacementHandler?.release(); server.replacementHandler = nil
+            server.transport.stop { callback?.success() }
+            return
+        }
         guard let server = servers.removeValue(forKey: port) else { callback?.error("Server not started on port \(port)"); return }
         server.handler?.release()
         stopping[port] = server
@@ -73,6 +97,7 @@ final class ServerService: BaseService {
             guard let self, let server = self.stopping.removeValue(forKey: port) else { return }
             callback?.success()
             let starters = server.starters; server.starters.removeAll()
+            if server.restarts { try? self.start(port) }
             for starter in starters {
                 do { try self.start(port, callback: starter) }
                 catch { starter.error(error.localizedDescription) }
@@ -83,19 +108,20 @@ final class ServerService: BaseService {
         }
     }
 
-    private func start(_ port: Int, callback: Callback) throws {
-        if let server = stopping[port] { server.starters.append(callback); return }
+    private func start(_ port: Int, callback: Callback? = nil) throws {
+        let starters = callback.map { [$0] } ?? []
+        if let server = stopping[port] { server.starters += starters; return }
         if let server = servers[port] {
-            if server.ready { callback.success("Server started on port \(port)") }
-            else { server.starters.append(callback) }
+            if server.ready { callback?.success("Server started on port \(port)") }
+            else { server.starters += starters }
             return
         }
         let server = Server(try LocalHTTPServer(port: port, queue: queue, makeListener: makeListener))
         servers[port] = server
-        server.starters.append(callback)
+        server.starters = starters
         server.transport.onFailure = { [weak self, weak server] in
             guard let self, let server, self.servers[port] === server else { return }
-            self.stop(port)
+            self.restart(port)
         }
         server.transport.onRequest = { [weak server] request, client in
             guard let server, let handler = server.handler else { client.respond(status: 503); return }
