@@ -155,6 +155,28 @@ it("ends visible rows in place below a tall folder scrolled past", () => {
 	expect(getSlides()).toEqual({ staying: [-200, 0] });
 });
 
+it("pulls rows up from where they are when a tall folder closes again", () => {
+	const { $folder } = createExpandedFolder(1000);
+	const $row = document.getElementById("staying") as HTMLElement;
+	$folder.dataset.top = "1000";
+	// 100px into the slide that the expand started.
+	$row.dataset.top = "130";
+	$row.style.transform = "translate3d(0px, -900px, 0px)";
+	vi.stubGlobal(
+		"DOMMatrixReadOnly",
+		class {
+			m41 = 0;
+			m42 = -900;
+		},
+	);
+	animateCollapse($folder, () => {
+		$folder.dataset.top = "0";
+		$row.dataset.top = "-870";
+	});
+
+	expect(getSlides()).toEqual({ staying: [100, 0] });
+});
+
 /** Where each animated element starts. */
 function getAnimations() {
 	return Object.fromEntries(

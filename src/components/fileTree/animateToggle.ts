@@ -1,4 +1,9 @@
-import { canAnimate, revealDown, slideFrom } from "utils/motion";
+import {
+	canAnimate,
+	getTranslation,
+	revealDown,
+	slideFrom,
+} from "utils/motion";
 
 const FOLDER = ".file-tree > .list.collapsible";
 
@@ -32,7 +37,16 @@ export function animateCollapse($folder: HTMLElement, collapse: () => void) {
 	const height = bottom - $folder.getBoundingClientRect().bottom;
 	if (!height) return;
 	const { innerHeight } = window;
-	slideRows(getRowsBelow($folder, innerHeight), Math.min(height, innerHeight));
+	const $rows = getRowsBelow($folder, innerHeight);
+	slideFrom(
+		new Map(
+			$rows.map(($row) => {
+				// Still sliding when the folder closes again while it opens.
+				const { y } = getTranslation($row);
+				return [$row, { x: 0, y: Math.min(height, innerHeight - y) }];
+			}),
+		),
+	);
 }
 
 function slideRows($rows: HTMLElement[], startY: number, endY = 0) {
