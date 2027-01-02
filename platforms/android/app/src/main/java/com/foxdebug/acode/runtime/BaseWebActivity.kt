@@ -24,10 +24,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.foxdebug.acode.BuildConfig
+import com.foxdebug.acode.pageapis.PageApis
+import com.foxdebug.acode.pageapis.Reminders
 import com.foxdebug.acode.runtime.webview.AppWebView
 import com.foxdebug.acode.runtime.webview.AcodeChromeClient
 import com.foxdebug.acode.runtime.webview.AcodeWebViewClient
 import com.foxdebug.acode.runtime.webview.ExternalPages
+import com.foxdebug.acode.runtime.webview.PagePermissions
 import com.foxdebug.acode.settings.AppPreferences
 import org.json.JSONException
 import java.lang.ref.WeakReference
@@ -45,6 +48,8 @@ open class BaseWebActivity : AppCompatActivity() {
     /** Whether an earlier instance of this activity already received its intent. */
     var isIntentRepeated = false
         private set
+    val pagePermissions = PagePermissions(this, isTrusted = ExternalPages::isAppPage)
+    private var pageApis: PageApis? = null
     private val overriddenButtons: MutableSet<String?> = ConcurrentHashMap.newKeySet<String?>()
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -67,6 +72,9 @@ open class BaseWebActivity : AppCompatActivity() {
         appWebView!!.webChromeClient = acodeChromeClient!!
         appWebView!!.setFullscreenController(acodeChromeClient!!)
         appWebView!!.addJavascriptInterface(bridge!!, "Android")
+        pageApis = PageApis.attach(appWebView!!, pagePermissions)
+        // Android drops alarms when the user force-stops Acode or forbids exact ones
+        Reminders(this).restore()
         appWebView!!.isVerticalScrollBarEnabled = false
         appWebView!!.settings.javaScriptEnabled = true
         appWebView!!.settings.javaScriptCanOpenWindowsAutomatically = true
@@ -232,6 +240,7 @@ open class BaseWebActivity : AppCompatActivity() {
         grants: IntArray
     ) {
         super.onRequestPermissionsResult(code, permissions, grants)
+        if (pagePermissions.prompt.onResult(code)) return
         try {
             if (!host!!.onPermissionsResult(code, permissions, grants)) {
                 for (service in bridge!!.activeServices) service.onRequestPermissionResult(
@@ -246,6 +255,8 @@ open class BaseWebActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pageApis?.close()
+        pagePermissions.close()
         if (bridge != null) bridge!!.destroy()
         if (acodeChromeClient != null) acodeChromeClient!!.reset()
         if (appWebView != null) {

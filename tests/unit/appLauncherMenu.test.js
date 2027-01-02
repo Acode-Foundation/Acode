@@ -73,6 +73,19 @@ it("deletes what an app's page saved, even if it now opens a website", async () 
 	await vi.waitFor(() => expect(deleteWebAppData).toHaveBeenCalledWith("page"));
 });
 
+it.each([
+	[20001, 1],
+	[undefined, 0],
+])("deletes what an app with port %s saved, whatever it opens now", async (port, times) => {
+	choose = "delete";
+	apps = [{ ...userApp, action: { ...userApp.action, port } }];
+	setup();
+	await openMenu("blog");
+	await vi.waitFor(() => expect(deleteUserApp).toHaveBeenCalledWith("blog"));
+	await new Promise((resolve) => setTimeout(resolve));
+	expect(deleteWebAppData).toHaveBeenCalledTimes(times);
+});
+
 it("adds an app to the widget on iOS, or takes it out again", async () => {
 	setup({ isIOS: true });
 	choose = "add-to-widget";

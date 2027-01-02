@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
 	toast: vi.fn(),
 	closePages: vi.fn(),
 	closeWebApp: vi.fn(),
+	isWebAppOpen: vi.fn(),
 	closeBrowser: vi.fn(),
 	platform: { isIOS: true },
 	finishPlugins: () => {},
@@ -31,6 +32,7 @@ vi.mock("lib/restoredTabs", () => ({
 vi.mock("utils/closePages", () => ({ default: mocks.closePages }));
 vi.mock("lib/appLauncher/webApp", () => ({
 	closeWebApp: mocks.closeWebApp,
+	isWebAppOpen: mocks.isWebAppOpen,
 }));
 vi.mock("native/browser", () => ({ default: { close: mocks.closeBrowser } }));
 vi.mock("lib/platform", () => ({ default: mocks.platform }));
@@ -57,7 +59,7 @@ const { default: openLauncherLink } = await import("handlers/launcherLink");
 const app = { id: "github" };
 
 beforeEach(() => {
-	vi.clearAllMocks();
+	vi.resetAllMocks();
 	sessionStorage.clear();
 	mocks.tabsRestored = undefined;
 	mocks.platform.isIOS = true;
@@ -129,6 +131,19 @@ it("leaves it to Android to close the browser", async () => {
 	mocks.launcher.get.mockReturnValue({ id: "mine", action });
 	await openLauncherLink("mine", false);
 	expect(mocks.closeBrowser).not.toHaveBeenCalled();
+});
+
+it.each([
+	[true, 0],
+	[false, 1],
+])("leaves the app open that the link is for, on iOS: %s", async (isIOS, launches) => {
+	mocks.platform.isIOS = isIOS;
+	mocks.isWebAppOpen.mockResolvedValueOnce(true);
+	const action = { type: "website", value: "example.com" };
+	mocks.launcher.get.mockReturnValue({ id: "mine", action });
+	await openLauncherLink("mine", false);
+	expect(mocks.closeWebApp).toHaveBeenCalledTimes(launches);
+	expect(mocks.launcher.launch).toHaveBeenCalledTimes(launches);
 });
 
 it("runs a script after plugins loaded, which it may use", async () => {

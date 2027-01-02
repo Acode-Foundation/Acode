@@ -12,11 +12,13 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import com.foxdebug.acode.runtime.webview.FileChooserResult;
+import com.foxdebug.acode.runtime.webview.PagePermissions;
 import com.foxdebug.acode.system.Ui;
 import org.json.JSONObject;
 
 public class BrowserActivity extends Activity {
 
+  final PagePermissions pagePermissions = new PagePermissions(this);
   private Browser browser;
   private Ui.Theme theme;
 
@@ -85,7 +87,19 @@ public class BrowserActivity extends Activity {
   @Override
   protected void onDestroy() {
     browser.downloads.cancelAll();
+    pagePermissions.close();
+    browser.destroy();
     super.onDestroy();
+  }
+
+  @Override
+  public void onRequestPermissionsResult(
+    int requestCode,
+    String[] permissions,
+    int[] grantResults
+  ) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    pagePermissions.getPrompt().onResult(requestCode);
   }
 
   private void setSystemTheme(int systemBarColor) {

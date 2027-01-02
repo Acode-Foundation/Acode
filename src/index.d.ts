@@ -162,6 +162,10 @@ interface WebViewSettings {
 	supportZoom?: boolean;
 	builtInZoomControls?: boolean;
 	displayZoomControls?: boolean;
+	/**
+	 * Android: let the page ask for the location. The user still has to allow it
+	 * when it does, like for the camera and the microphone. Defaults to false.
+	 */
 	geolocation?: boolean;
 	safeBrowsing?: boolean;
 	algorithmicDarkening?: WebViewAlgorithmicDarkening;
@@ -207,6 +211,17 @@ interface WebViewOptions extends WebViewSettings {
 	 * different requests can never select the same profile.
 	 */
 	profileName?: string;
+	/**
+	 * Link that opens the app that the page belongs to, which the page's
+	 * notifications open. It needs `profileName` and `launchOrigin` too.
+	 */
+	launchLink?: string;
+	/**
+	 * Where the app is served, such as `http://127.0.0.1:20001`. Only pages from
+	 * there can use the app's reminders, and send notifications without asking
+	 * for their site too.
+	 */
+	launchOrigin?: string;
 	/**
 	 * Allow in-WebView navigation. Defaults to true. Only http(s) targets ever
 	 * load; other schemes are always blocked for isolation.

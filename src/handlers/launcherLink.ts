@@ -33,10 +33,15 @@ export default async function openLauncherLink(
 			toast(strings["launcher:not-found"]);
 			return;
 		}
+		const { closeWebApp, isWebAppOpen } = await import(
+			"lib/appLauncher/webApp"
+		);
+		// Opening it again would lose what the user typed in it. On Android, the
+		// link has closed it already, and reminders don't use the link then.
+		if (platform.isIOS && (await isWebAppOpen(id))) return;
 		if (!coversTabs(app)) await waitForRestoredTabs();
 		await closePages();
 		// On iOS, they would stay in front of what the app opens
-		const { closeWebApp } = await import("lib/appLauncher/webApp");
 		await closeWebApp();
 		if (platform.isIOS) await browser.close();
 		await appLauncher.launch(app);

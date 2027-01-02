@@ -19,6 +19,7 @@ final class PluginWebViewService: BaseService {
             }
             if action == "clearProfile" {
                 guard let name = args[safe: 0] as? String, !name.isEmpty else { callback.error("Invalid profile name"); return }
+                Task { await Reminders.cancelAll(name) }
                 PluginWebView.dataStore(profileName: name).removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { callback.success() }
                 return
             }

@@ -33,6 +33,7 @@ final class WebViewController: UIViewController {
     private var scrollObservation: NSKeyValueObservation?
     private var contextMenu: WebContextMenu?
     private var touchEnd: WebTouchEnd?
+    private var pageAPIs: PageAPIs?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -58,6 +59,7 @@ final class WebViewController: UIViewController {
         webView = AppWebView(frame: .zero, configuration: config)
         contextMenu = WebContextMenu(webView: webView)
         touchEnd = WebTouchEnd(webView: webView)
+        pageAPIs = PageAPIs(webView: webView, questions: PageQuestions { [weak self] in self })
         webView.navigationDelegate = self
         #if DEBUG
         webView.isInspectable = true

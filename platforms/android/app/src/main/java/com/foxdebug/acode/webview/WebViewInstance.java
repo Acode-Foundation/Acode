@@ -45,6 +45,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.foxdebug.acode.pageapis.PageApis;
+import com.foxdebug.acode.pageapis.PageOwner;
 import com.foxdebug.acode.runtime.Callback;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -146,6 +148,7 @@ public class WebViewInstance {
   private View customView = null;
   private WebChromeClient.CustomViewCallback customViewCallback = null;
   private ScriptHandler documentStartScript = null;
+  private PageApis pageApis = null;
   private long lastScrollEventAt = 0L;
 
   WebViewInstance(String id, WebViewOptions options, WebViewPlugin plugin) {
@@ -163,6 +166,12 @@ public class WebViewInstance {
 
   String getTitle() {
     return options.title;
+  }
+
+  /** The app that the page belongs to, or null if it belongs to none. */
+  PageOwner getOwner() {
+    if (options.profileName == null || options.launchLink == null || options.launchOrigin == null) return null;
+    return new PageOwner(options.profileName, options.launchLink, options.launchOrigin);
   }
 
   boolean isFullscreen() {
@@ -190,6 +199,15 @@ public class WebViewInstance {
     return hostingActivity;
   }
 
+  /** Whether the user can go back to this page, which was opened for a profile. */
+  boolean isOpenFor(String wantedProfile) {
+    return hostingActivity != null
+      && !hostingActivity.isFinishing()
+      && !hostingActivity.isDestroyed()
+      && options.profileName != null
+      && options.profileName.equals(wantedProfile);
+  }
+
   void setHostingActivity(WebViewActivity activity) {
     hostingActivity = activity;
   }
@@ -212,6 +230,9 @@ public class WebViewInstance {
     options.applyTo(webView, activity);
     configureClients(activity);
     installBridge();
+    if (activity instanceof WebViewActivity) {
+      pageApis = PageApis.attach(webView, ((WebViewActivity) activity).pagePermissions, getOwner());
+    }
     applyPendingContent();
     Payload ready = data()
       .put("mode", options.mode)
@@ -705,6 +726,7 @@ public class WebViewInstance {
 
     runOnUiThread(() -> {
       exitCustomView();
+      if (pageApis != null) pageApis.close();
 
       if (documentStartScript != null) {
         try {
@@ -1193,8 +1215,14 @@ public class WebViewInstance {
         new org.json.JSONArray(java.util.Arrays.asList(request.getResources()))
       );
       emit(EVENT_PERMISSION_REQUEST, payload);
-      // Deny by default: hosted content never gets camera/mic/etc. implicitly.
-      request.deny();
+      // Nobody could answer for a hidden page.
+      if (hostingActivity == null) request.deny();
+      else hostingActivity.pagePermissions.askForCapture(request);
+    }
+
+    @Override
+    public void onPermissionRequestCanceled(PermissionRequest request) {
+      if (hostingActivity != null) hostingActivity.pagePermissions.cancel(request);
     }
 
     @Override
@@ -1204,7 +1232,11 @@ public class WebViewInstance {
     ) {
       emit(EVENT_GEOLOCATION_PERMISSION, data().put("origin", origin != null ? origin : ""));
       boolean allow = options.settings().optBoolean("geolocation", false);
-      callback.invoke(origin, allow, false);
+      if (allow && hostingActivity != null) {
+        hostingActivity.pagePermissions.askForLocation(origin, callback);
+      } else {
+        callback.invoke(origin, allow, false);
+      }
     }
 
     @Override

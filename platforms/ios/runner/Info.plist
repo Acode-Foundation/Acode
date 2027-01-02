@@ -62,8 +62,10 @@
 		<string>googlechromes</string>
 		<string>firefox</string>
 	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Used by the apps that you make to connect to Bluetooth devices that you choose.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Used for QR code scanning and capturing photos.</string>
+	<string>Used to scan QR codes and take photos, and by the apps that you make if they need the camera.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Used for connecting to local network services and the development server.</string>
 	<key>NSAppTransportSecurity</key>
@@ -71,12 +73,16 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Used by the apps that you make if they need to know where you are.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Used for recording audio.</string>
+	<string>Used to record audio, for example in the apps that you make.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Used for saving files to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Used for accessing photos when capturing from camera.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Used by the apps that you make to turn your speech into text.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

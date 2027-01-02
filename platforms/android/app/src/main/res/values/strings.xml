@@ -1,4 +1,16 @@
 <resources>
     <string name="app_name">Acode</string>
     <string name="open_in_browser">Open %1$s in your browser?</string>
+    <string name="allow">Allow</string>
+    <string name="dont_allow">Don\'t allow</string>
+    <string name="use_camera">Allow %1$s to use your camera?</string>
+    <string name="use_microphone">Allow %1$s to use your microphone?</string>
+    <string name="use_camera_and_microphone">Allow %1$s to use your camera and microphone?</string>
+    <string name="use_location">Allow %1$s to use your location?</string>
+    <string name="use_notifications">Allow %1$s to send you notifications?</string>
+    <string name="reminders">Reminders and app notifications</string>
+    <string name="exact_reminders">Android may show reminders some minutes late. To get them on time, allow Acode to set alarms and reminders.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="choose_bluetooth_device">%1$s wants to connect to a Bluetooth device</string>
+    <string name="searching_bluetooth_devices">Searching…</string>
 </resources>

@@ -2,11 +2,13 @@ import webview from "lib/webview";
 import nativeWebview from "native/webview";
 import { escapeHtml } from "utils/codeHighlight";
 import checkFileExists from "./checkFileExists";
+import { createLauncherLink } from "./link";
 import servePage from "./servePage";
 import type { UserApp } from "./types";
 
 let opening: Promise<void> = Promise.resolve();
 let closeOpenApp = async () => {};
+let openAppId: string | undefined;
 
 /** Opens an HTML file like an app of its own, in place of the one that is open. */
 export default function openWebApp(app: UserApp): Promise<void> {
@@ -19,6 +21,12 @@ export default function openWebApp(app: UserApp): Promise<void> {
 			throw error;
 		}
 	});
+}
+
+/** Tells whether an app is open, once those that are opening or closing are done. */
+export async function isWebAppOpen(id: string): Promise<boolean> {
+	await opening;
+	return openAppId === id;
 }
 
 /** Closes the web app that is open, if there is one. */
@@ -49,15 +57,23 @@ async function showWebApp({ id, title, action }: UserApp): Promise<void> {
 		standalone: true,
 		title,
 		profileName: getProfileName(id),
+		launchLink: createLauncherLink(id),
+		launchOrigin: new URL(server.url).origin,
 		allowDownloads: true,
+		geolocation: true,
 	});
+	const end = () => {
+		if (openAppId === id) openAppId = undefined;
+		return server.stop();
+	};
 	closeOpenApp = async () => {
 		// The user may be closing it at the same time
 		if (!view.isDestroyed) await view.destroy().catch(console.error);
-		await server.stop();
+		await end();
 	};
-	view.on(webview.events.CLOSED, server.stop);
-	view.on(webview.events.RENDER_PROCESS_GONE, server.stop);
+	view.on(webview.events.CLOSED, end);
+	view.on(webview.events.RENDER_PROCESS_GONE, end);
+	openAppId = id;
 	await view.loadURL(server.url);
 }
 

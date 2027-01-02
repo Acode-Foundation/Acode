@@ -15,6 +15,8 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -29,6 +31,8 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.foxdebug.acode.customtabs.BrowserIntent;
+import com.foxdebug.acode.pageapis.PageApis;
+import com.foxdebug.acode.runtime.webview.PagePermissions;
 import com.foxdebug.acode.system.Ui;
 import java.io.BufferedReader;
 import java.io.File;
@@ -46,6 +50,7 @@ public class Browser extends LinearLayout {
   public Menu menu;
   public WebView webView;
   BrowserDownloads downloads;
+  private PageApis pageApis;
   private Ui.Theme theme;
   public Context context;
   private TextView urlText;
@@ -157,6 +162,7 @@ public class Browser extends LinearLayout {
     settings.setAllowContentAccess(true);
     settings.setDisplayZoomControls(false);
     settings.setDomStorageEnabled(true);
+    pageApis = PageApis.attach(webView, getPagePermissions());
 
     webViewContainer = new LinearLayout(context);
     webViewContainer.setGravity(Gravity.CENTER);
@@ -640,6 +646,16 @@ public class Browser extends LinearLayout {
     webView.destroy();
     ((Activity) context).finish();
   }
+
+  PagePermissions getPagePermissions() {
+    return ((BrowserActivity) context).pagePermissions;
+  }
+
+  /** Android can end the activity without `exit`, which would leave the page running. */
+  void destroy() {
+    if (pageApis != null) pageApis.close();
+    webView.destroy();
+  }
 }
 
 class BrowserChromeClient extends WebChromeClient {
@@ -661,6 +677,24 @@ class BrowserChromeClient extends WebChromeClient {
   public void onReceivedIcon(WebView view, Bitmap icon) {
     super.onReceivedIcon(view, icon);
     browser.setFavicon(icon);
+  }
+
+  @Override
+  public void onPermissionRequest(PermissionRequest request) {
+    browser.getPagePermissions().askForCapture(request);
+  }
+
+  @Override
+  public void onPermissionRequestCanceled(PermissionRequest request) {
+    browser.getPagePermissions().cancel(request);
+  }
+
+  @Override
+  public void onGeolocationPermissionsShowPrompt(
+    String origin,
+    GeolocationPermissions.Callback callback
+  ) {
+    browser.getPagePermissions().askForLocation(origin, callback);
   }
 
   public boolean onShowFileChooser(
