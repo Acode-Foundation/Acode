@@ -33,6 +33,24 @@ final class BrowserBridgeTests: BridgeTestCase {
         }
     }
 
+    func testClosingTheBrowserLetsAnotherOneOpen() async throws {
+        let webView = try await appWebView()
+        let controller = try webViewController(for: webView)
+        let result = try await webView.callAsyncJavaScript("""
+            const call=(action,args)=>new Promise((resolve,reject)=>Bridge.exec(resolve,reject,'Browser',action,args));
+            await call('close',[]);
+            await call('open',['http://127.0.0.1:1/',{},false,true]);
+            let refused=false;try{await call('open',['http://127.0.0.1:2/',{},false,true])}catch{refused=true}
+            await call('close',[]);
+            await call('open',['http://127.0.0.1:2/',{},false,true]);
+            return refused;
+            """, arguments: [:], in: nil, contentWorld: .page) as? Bool
+        XCTAssertEqual(result, true)
+        let browser = try XCTUnwrap(controller.presentedViewController as? PreviewViewController)
+        XCTAssertEqual(browser.initialURL.port, 2)
+        await withCheckedContinuation { continuation in browser.dismiss(animated: false) { continuation.resume() } }
+    }
+
     func testResetSettlesOpenCallbacksDuringPresentation() async throws {
         let webView = try await appWebView()
         var responder: UIResponder? = webView

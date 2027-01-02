@@ -105,7 +105,7 @@ async function createResponse(
 		if (isSingleDocument(pageUrl)) return NOT_FOUND;
 
 		const folder = Url.dirname(pageUrl);
-		if (!path.endsWith("/") && (await isFolder(Url.join(folder, path))))
+		if (!path.endsWith("/") && (await isFolder(Url.joinName(folder, path))))
 			return createRedirect(path, request.query);
 
 		const url = await findFile(folder, path);
@@ -173,10 +173,10 @@ async function findFile(
 	path: string,
 ): Promise<string | undefined> {
 	const isPage = path.endsWith("/");
-	const url = Url.join(folder, isPage ? `${path}index.html` : path);
+	const url = Url.joinName(folder, isPage ? `${path}index.html` : path);
 	if (await fsOperation(url).exists()) return url;
 	if (isPage || Url.extname(path)) return undefined;
-	const pageUrl = Url.join(folder, `${path}.html`);
+	const pageUrl = Url.joinName(folder, `${path}.html`);
 	return (await fsOperation(pageUrl).exists()) ? pageUrl : undefined;
 }
 

@@ -26,7 +26,7 @@ final class PluginWebViewService: BaseService {
             if action == "create" {
                 let options = args[safe: 0] as? [String: Any] ?? [:]
                 guard ["hidden", "fullscreen"].contains(options["mode"] as? String ?? "hidden") else { callback.error("Unsupported WebView mode"); return }
-                let instance = PluginWebView(options: options)
+                let instance = PluginWebView(options: options, peer: self.incognitoInstance(profileName: options["profileName"] as? String))
                 instance.controller.auxiliaryPresenter = self.viewController
                 self.instances[instance.id] = instance
                 instance.emit = { [weak self] payload in self?.messageCallback?.success(payload, keep: true) }
@@ -42,7 +42,7 @@ final class PluginWebViewService: BaseService {
                     }
                     instance.show(from: presenter)
                 }
-                var result: [String: Any] = ["id": instance.id, "isolated": instance.profileName != nil]
+                var result: [String: Any] = ["id": instance.id, "isolated": instance.incognito || instance.profileName != nil]
                 result["profileName"] = instance.profileName
                 callback.success(result)
                 return
@@ -64,6 +64,11 @@ final class PluginWebViewService: BaseService {
             default: callback.error("Unknown WebView action: \(action)")
             }
         }
+    }
+
+    private func incognitoInstance(profileName: String?) -> PluginWebView? {
+        guard let profileName else { return nil }
+        return instances.values.first { $0.incognito && $0.profileName == profileName }
     }
 
     private func sanitizedURL(_ value: String) -> URL? {

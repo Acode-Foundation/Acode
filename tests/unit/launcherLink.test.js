@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
 	closePages: vi.fn(),
 	closeWebApp: vi.fn(),
 	isWebAppOpen: vi.fn(),
+	closeBrowser: vi.fn(),
 	platform: { isIOS: true },
 	finishPlugins: () => {},
 	finishSlowPlugins: () => {},
@@ -28,12 +29,13 @@ vi.mock("components/toast", () => ({ default: mocks.toast }));
 vi.mock("lib/restoredTabs", () => ({
 	waitForRestoredTabs: () => mocks.tabsRestored,
 }));
-vi.mock("lib/platform", () => ({ default: mocks.platform }));
 vi.mock("utils/closePages", () => ({ default: mocks.closePages }));
 vi.mock("lib/appLauncher/webApp", () => ({
 	closeWebApp: mocks.closeWebApp,
 	isWebAppOpen: mocks.isWebAppOpen,
 }));
+vi.mock("native/browser", () => ({ default: { close: mocks.closeBrowser } }));
+vi.mock("lib/platform", () => ({ default: mocks.platform }));
 vi.mock("utils/helpers", () => ({ default: { error: mocks.showError } }));
 vi.mock("lib/appLauncher", () => ({
 	default: mocks.launcher,
@@ -58,9 +60,10 @@ const app = { id: "github" };
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	mocks.platform.isIOS = true;
 	sessionStorage.clear();
 	mocks.tabsRestored = undefined;
+	mocks.platform.isIOS = true;
+	mocks.mayNeedPluginHandler.mockResolvedValue(false);
 	vi.stubGlobal("strings", {
 		"launcher:not-found": "gone",
 		"loading plugins": "loading",
@@ -111,13 +114,23 @@ it("doesn't open a tapped link again after the page reloads", async () => {
 	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
 });
 
-it("closes the open web app before the app opens, which it would cover", async () => {
+it("closes what would cover the app before it opens", async () => {
 	const action = { type: "website", value: "example.com" };
 	mocks.launcher.get.mockReturnValue({ id: "mine", action });
 	await openLauncherLink("mine", false);
 	const [closed] = mocks.closeWebApp.mock.invocationCallOrder;
 	const [launched] = mocks.launcher.launch.mock.invocationCallOrder;
+	const [browserClosed] = mocks.closeBrowser.mock.invocationCallOrder;
 	expect(closed).toBeLessThan(launched);
+	expect(browserClosed).toBeLessThan(launched);
+});
+
+it("leaves it to Android to close the browser", async () => {
+	mocks.platform.isIOS = false;
+	const action = { type: "website", value: "example.com" };
+	mocks.launcher.get.mockReturnValue({ id: "mine", action });
+	await openLauncherLink("mine", false);
+	expect(mocks.closeBrowser).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -191,13 +204,24 @@ it("waits for the tabs of the last session, which would cover the app's", async 
 	mocks.tabsRestored = new Promise((resolve) => {
 		finishRestoring = resolve;
 	});
-	const action = { type: "website", value: "example.com" };
+	const action = { type: "file", value: "file:///notes.txt" };
 	mocks.launcher.get.mockReturnValue({ id: "mine", action });
 	const opening = openLauncherLink("mine", false);
 	await settle();
 	expect(mocks.launcher.launch).not.toHaveBeenCalled();
 	finishRestoring();
 	await opening;
+	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
+});
+
+it.each([
+	["website", "example.com"],
+	["phoneApp", "com.example.app"],
+	["file", "file:///calculator/index.html"],
+])("opens a %s at once if it covers the tabs: %s", async (type, value) => {
+	mocks.tabsRestored = new Promise(() => {});
+	mocks.launcher.get.mockReturnValue({ id: "mine", action: { type, value } });
+	await openLauncherLink("mine", false);
 	expect(mocks.launcher.launch).toHaveBeenCalledOnce();
 });
 

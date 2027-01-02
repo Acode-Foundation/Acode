@@ -487,10 +487,11 @@ backupRestore.restore = async function (url) {
 			}
 		}
 
-		if (launcherApps.length) {
+		// A backup without apps is from a user who deleted even the examples
+		if (launcherApps.length || backup.launcherApps?.length === 0) {
 			restoreResults.launcherApps.attempted = true;
 			try {
-				await appLauncher.saveUserApps(...launcherApps);
+				await appLauncher.restoreUserApps(...launcherApps);
 				restoreResults.launcherApps.success = true;
 			} catch (error) {
 				console.error("Error restoring launcher apps:", error);

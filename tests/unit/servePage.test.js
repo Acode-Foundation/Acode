@@ -118,6 +118,14 @@ it("answers only the page that was opened with its URL", async () => {
 	expect(response.path).toBe(`${FOLDER}/a%20b.js`);
 });
 
+it("escapes the names of files on an SFTP server", async () => {
+	const folder = "sftp://profile-1/calculator";
+	files.set(`${folder}/index.html`, "file");
+	files.set(`${folder}/50%25 off.png`, "file");
+	const response = await request("/50% off.png", "", `${folder}/index.html`);
+	expect(response.path).toBe(`${folder}/50%25 off.png`);
+});
+
 it("serves only the page if Android gives no access to its folder", async () => {
 	const url = "content://media.documents/document/12";
 	expect(await request("/", "", url)).toMatchObject({

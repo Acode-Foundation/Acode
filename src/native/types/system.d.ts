@@ -292,6 +292,17 @@ interface System {
 		onSuccess: OnSuccessBool,
 		onFail: OnFail,
 	): void;
+	/** Changes a shortcut that `getShortcutIds` lists, and enables it again */
+	updateFileShortcut(
+		shortcut: FileShortcut,
+		onSuccess: () => void,
+		onFail: OnFail,
+	): void;
+	/**
+	 * Gets the shortcuts on the home screen and in the menu of the Acode icon,
+	 * even those that were disabled
+	 */
+	getShortcutIds(onSuccess: (ids: string[]) => void, onFail: OnFail): void;
 	/** Shows an app in Acode's home screen widget, iOS only */
 	pinWidgetApp(app: WidgetApp, onSuccess: () => void, onFail: OnFail): void;
 	/** Takes an app out of the widget, iOS only */

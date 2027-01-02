@@ -61,6 +61,16 @@ it("deletes the user's own app", async () => {
 	await openMenu("blog");
 	await vi.waitFor(() => expect(deleteUserApp).toHaveBeenCalledWith("blog"));
 	expect(uninstall).not.toHaveBeenCalled();
+	expect(deleteWebAppData).not.toHaveBeenCalled();
+});
+
+it("deletes what an app's page saved, even if it now opens a website", async () => {
+	const action = { type: "website", value: "example.com", port: 20001 };
+	apps = [{ id: "page", title: "Page", action }];
+	setup();
+	choose = "delete";
+	await openMenu("page");
+	await vi.waitFor(() => expect(deleteWebAppData).toHaveBeenCalledWith("page"));
 });
 
 it.each([

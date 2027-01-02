@@ -8,7 +8,11 @@ vi.mock("lib/openFile", () => ({ default: openFile }));
 vi.mock("lib/appLauncher/webApp", () => ({ default: openWebApp }));
 vi.mock("lib/appLauncher/runScript", () => ({ default: runScript }));
 vi.mock("pages/markdownPreview", () => ({ openMarkdownApp }));
-vi.mock("native/browser", () => ({ default: {} }));
+const open = vi.hoisted(() => vi.fn());
+const showError = vi.hoisted(() => vi.fn());
+vi.mock("utils/codeHighlight", () => ({ escapeHtml: (text) => text }));
+vi.mock("native/browser", () => ({ default: { open } }));
+vi.mock("utils/helpers", () => ({ default: { error: showError } }));
 
 const { default: toWebsiteUrl } = await import("lib/appLauncher/websiteUrl");
 const { default: runAction } = await import("lib/appLauncher/actions");
@@ -28,6 +32,15 @@ it.each([
 	["localhost.example.com", "https://localhost.example.com"],
 ])("reads %s as %s", (value, url) => {
 	expect(toWebsiteUrl(value)).toBe(url);
+});
+
+it("says so if the browser can't open a website", async () => {
+	const action = { type: "website", value: "example.com" };
+	await runAction({ id: "a", title: "A", action });
+	const [url, , { onError }] = open.mock.lastCall;
+	expect(url).toBe("https://example.com");
+	onError("busy");
+	expect(showError).toHaveBeenCalledWith("busy");
 });
 
 it.each([

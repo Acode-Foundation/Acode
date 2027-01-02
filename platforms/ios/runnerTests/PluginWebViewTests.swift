@@ -87,6 +87,18 @@ final class PluginWebViewTests: BridgeTestCase {
         XCTAssertEqual(result, "42,none,none")
     }
 
+    func testIncognitoViewsShareTheirDataOnlyWhileOneIsOpen() {
+        let options: [String: Any] = ["incognito": true, "profileName": "login"]
+        let store = { (view: PluginWebView) in view.controller.webView.configuration.websiteDataStore }
+        let first = PluginWebView(options: options)
+        let second = PluginWebView(options: options, peer: first)
+        let later = PluginWebView(options: options)
+        XCTAssertFalse(store(first).isPersistent)
+        XCTAssertTrue(store(first) === store(second))
+        XCTAssertFalse(store(first) === store(later))
+        XCTAssertTrue(store(PluginWebView(options: ["profileName": "login"])).isPersistent)
+    }
+
     func testStandaloneWebViewShowsOnlyThePageBelowTheStatusBar() throws {
         let plugin = PluginWebView(options: ["mode": "fullscreen", "standalone": true])
         let controller = plugin.controller

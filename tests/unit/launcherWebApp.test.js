@@ -13,6 +13,9 @@ vi.mock("lib/appLauncher/servePage", () => ({ default: servePage }));
 vi.mock("lib/appLauncher/link", () => ({
 	createLauncherLink: (id) => `acode://launcher/open/${id}`,
 }));
+vi.mock("utils/codeHighlight", () => ({
+	escapeHtml: (text) => text.replace(/</g, "&lt;").replace(/>/g, "&gt;"),
+}));
 vi.mock("native/webview", () => ({ default: { clearProfile } }));
 vi.mock("lib/webview", () => ({
 	default: {
@@ -120,6 +123,13 @@ it("says what is missing or in the way", async () => {
 	expect(create).not.toHaveBeenCalled();
 	await openWebApp(notes);
 	expect(views).toHaveLength(1);
+});
+
+it("shows a name that looks like HTML", async () => {
+	servePage.mockRejectedValueOnce("Address already in use");
+	await expect(openWebApp({ ...calculator, title: "<A$$B>" })).rejects.toThrow(
+		"&lt;A$$B&gt; needs 20001",
+	);
 });
 
 it("leaves no server behind if the page can't be shown", async () => {

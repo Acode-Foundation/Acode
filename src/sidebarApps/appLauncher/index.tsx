@@ -145,12 +145,12 @@ async function editApp(app?: UserApp): Promise<void> {
 }
 
 async function deleteApp({ id, title, action }: UserApp): Promise<void> {
-	const message = strings["delete entry"].replace("{name}", title);
+	const message = strings["delete entry"].replace("{name}", () => title);
 	if (!(await confirm(strings.warning, message, false, { danger: true })))
 		return;
 	await appLauncher.deleteUserApp(id);
 	removeShortcut(id);
-	// Kept by an app that no longer opens an HTML file, as its data is too
+	// It stays if the app no longer opens an HTML file, as does what the page saved
 	if (!action.port) return;
 	const { deleteWebAppData } = await import("lib/appLauncher/webApp");
 	await deleteWebAppData(id);
