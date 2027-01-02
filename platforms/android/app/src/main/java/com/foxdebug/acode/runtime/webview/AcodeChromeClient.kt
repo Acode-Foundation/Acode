@@ -1,6 +1,5 @@
 package com.foxdebug.acode.runtime.webview
 
-import android.Manifest
 import android.graphics.Color
 import android.net.Uri
 import android.os.Message
@@ -15,8 +14,6 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import com.foxdebug.acode.runtime.BaseWebActivity
 
@@ -27,24 +24,9 @@ class AcodeChromeClient(
 ) : WebChromeClient() {
     private val dialogs = Dialogs(activity)
     private val fileChooser = FileChooser(activity.getHost())
-    private var pendingPermission: PermissionRequest? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var fullscreenView: FrameLayout? = null
     private var backHandler = false
-
-    private val permissionLauncher: ActivityResultLauncher<Array<String>> =
-        activity.registerForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions()
-        ) { grants ->
-            val request = pendingPermission
-            pendingPermission = null
-            if (request == null) return@registerForActivityResult
-            if (grants.isNotEmpty() && !grants.containsValue(false)) {
-                request.grant(request.resources)
-            } else {
-                request.deny()
-            }
-        }
 
     private val immersive = ImmersiveFullscreen(activity, true) { backHandler = false }
 
@@ -169,36 +151,22 @@ class AcodeChromeClient(
     }
 
     override fun onGeolocationPermissionsShowPrompt(
-        origin: String?,
+        origin: String,
         callback: GeolocationPermissions.Callback,
     ) {
-        callback.invoke(origin, true, false)
+        activity.pagePermissions.askForLocation(origin, callback)
     }
 
     override fun onPermissionRequest(request: PermissionRequest) {
-        val permissions = mutableListOf<String>()
-        for (resource in request.resources) {
-            when (resource) {
-                PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
-                    permissions.add(Manifest.permission.CAMERA)
-
-                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> {
-                    permissions.add(Manifest.permission.MODIFY_AUDIO_SETTINGS)
-                    permissions.add(Manifest.permission.RECORD_AUDIO)
-                }
-            }
-        }
-        if (permissions.isEmpty()) {
-            request.grant(request.resources)
+        if (request.resources.any(PagePermissions::isCapture)) {
+            activity.pagePermissions.askForCapture(request)
         } else {
-            pendingPermission?.deny()
-            pendingPermission = request
-            permissionLauncher.launch(permissions.toTypedArray())
+            request.grant(request.resources)
         }
     }
 
     override fun onPermissionRequestCanceled(request: PermissionRequest?) {
-        if (pendingPermission === request) pendingPermission = null
+        activity.pagePermissions.cancel(request)
     }
 
     override fun onConsoleMessage(message: ConsoleMessage): Boolean {

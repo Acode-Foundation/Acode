@@ -18,6 +18,7 @@
 */
 package com.foxdebug.acode.runtime.webview
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -41,6 +42,25 @@ internal class FileChooser(private val host: Host) {
         filePathsCallback: ValueCallback<Array<Uri?>?>,
         fileChooserParams: FileChooserParams
     ): Boolean {
+        if (!fileChooserParams.isCaptureEnabled()) {
+            return open(webView, filePathsCallback, fileChooserParams, canCapture = false)
+        }
+        // Android refuses to open the camera app for an app that declares this
+        // permission without having it
+        val prompt = host.activity.pagePermissions.prompt
+        prompt.request(listOf(Manifest.permission.CAMERA)) {
+            val canCapture = prompt.isGranted(Manifest.permission.CAMERA)
+            open(webView, filePathsCallback, fileChooserParams, canCapture)
+        }
+        return true
+    }
+
+    private fun open(
+        webView: WebView,
+        filePathsCallback: ValueCallback<Array<Uri?>?>,
+        fileChooserParams: FileChooserParams,
+        canCapture: Boolean
+    ): Boolean {
         val fileIntent = fileChooserParams.createIntent()
 
         // Check if multiple-select is specified
@@ -62,7 +82,7 @@ internal class FileChooser(private val host: Host) {
         // Image from camera intent
         var tempUri: Uri? = null
         var captureIntent: Intent? = null
-        if (fileChooserParams.isCaptureEnabled()) {
+        if (canCapture) {
             captureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
             val context = webView.getContext()
             if (context

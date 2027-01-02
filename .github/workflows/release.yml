@@ -276,6 +276,7 @@ jobs:
             fastlane
             dev/ios
             platforms/ios/AppsWidgetShared
+            platforms/ios/runner
       - uses: actions/download-artifact@v8
         with:
           name: unsigned-ios

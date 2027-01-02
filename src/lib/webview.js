@@ -115,6 +115,7 @@ const BEHAVIOUR_KEYS = [
 	"standalone",
 	"incognito",
 	"profileName",
+	"launchLink",
 	"allowNavigation",
 	"allowDownloads",
 ];

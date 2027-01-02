@@ -17,7 +17,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         AppDelegate.shared = self
-        UNUserNotificationCenter.current().delegate = NotificationService.shared
+        UNUserNotificationCenter.current().delegate = self
         BackgroundSession.shared.observe(.default)
         return true
     }

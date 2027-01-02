@@ -110,9 +110,11 @@ final class NotificationService: BaseService {
 
 // MARK: - UNUserNotificationCenterDelegate
 
-extension NotificationService: UNUserNotificationCenterDelegate {
+/// A tap can start Acode, before there is a page or a service.
+extension AppDelegate: UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        handleNotificationTap(response: response)
+        if let link = Reminders.link(of: response.notification.request.content) { IncomingLinks.shared.receive(link) }
+        else { NotificationService.shared?.handleNotificationTap(response: response) }
         completionHandler()
     }
 

@@ -5,7 +5,6 @@ import Sidebar from "components/sidebar";
 import confirm from "dialogs/confirm";
 import select from "dialogs/select";
 import appLauncher, { isUserApp } from "lib/appLauncher";
-import { isWebApp } from "lib/appLauncher/appFile";
 import addShortcut, { removeShortcut } from "lib/appLauncher/shortcut";
 import type { LauncherApp, UserApp } from "lib/appLauncher/types";
 import addToWidget, {
@@ -151,7 +150,8 @@ async function deleteApp({ id, title, action }: UserApp): Promise<void> {
 		return;
 	await appLauncher.deleteUserApp(id);
 	removeShortcut(id);
-	if (!isWebApp(action)) return;
+	// Kept by an app that no longer opens an HTML file, as its data is too
+	if (!action.port) return;
 	const { deleteWebAppData } = await import("lib/appLauncher/webApp");
 	await deleteWebAppData(id);
 }

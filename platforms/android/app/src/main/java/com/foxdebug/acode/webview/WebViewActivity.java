@@ -1,12 +1,14 @@
 package com.foxdebug.acode.webview;
 
 import android.app.Activity;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+import com.foxdebug.acode.runtime.webview.PagePermissions;
 
 /**
  * Hosts a "fullscreen" {@link WebViewInstance}: it shows the instance's WebView
@@ -19,6 +21,7 @@ public class WebViewActivity extends Activity {
   private FrameLayout container;
   private View customView;
   private StandalonePage standalonePage;
+  final PagePermissions pagePermissions = new PagePermissions(this, this::getSiteName);
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
@@ -70,6 +73,21 @@ public class WebViewActivity extends Activity {
     if (Build.VERSION.SDK_INT >= 30) {
       getWindow().setDecorFitsSystemWindows(false);
     }
+  }
+
+  /** The user knows an app that they made by its title, not by the address it is served on. */
+  private String getSiteName(Uri origin) {
+    WebViewPlugin plugin = WebViewPlugin.getInstance();
+    WebViewInstance instance = plugin != null ? plugin.getInstance(webviewId) : null;
+    String host = origin.getHost() != null ? origin.getHost() : "";
+    boolean isOwnApp = instance != null && instance.isStandalone() && host.equals("127.0.0.1");
+    return isOwnApp && instance.getTitle() != null ? instance.getTitle() : host;
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+    super.onRequestPermissionsResult(code, permissions, grants);
+    pagePermissions.getPrompt().onResult(code);
   }
 
   void onPageShown() {
@@ -129,6 +147,7 @@ public class WebViewActivity extends Activity {
   protected void onDestroy() {
     super.onDestroy();
 
+    pagePermissions.close();
     hideCustomView();
 
     WebViewPlugin plugin = WebViewPlugin.getInstance();

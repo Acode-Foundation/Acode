@@ -2,6 +2,7 @@ import toast from "components/toast";
 import appLauncher, { isUserApp } from "lib/appLauncher";
 import type { LauncherApp } from "lib/appLauncher/types";
 import { waitForInitialPluginLoad, waitForSlowPlugins } from "lib/loadPlugins";
+import platform from "lib/platform";
 import { waitForRestoredTabs } from "lib/restoredTabs";
 import closePages from "utils/closePages";
 import helpers from "utils/helpers";
@@ -30,10 +31,15 @@ export default async function openLauncherLink(
 			toast(strings["launcher:not-found"]);
 			return;
 		}
+		const { closeWebApp, isWebAppOpen } = await import(
+			"lib/appLauncher/webApp"
+		);
+		// Opening it again would lose what the user typed in it. On Android, the
+		// link has closed it already, and reminders don't use the link then.
+		if (platform.isIOS && (await isWebAppOpen(id))) return;
 		await waitForRestoredTabs();
 		await closePages();
 		// On iOS, it would stay in front of what the app opens
-		const { closeWebApp } = await import("lib/appLauncher/webApp");
 		await closeWebApp();
 		await appLauncher.launch(app);
 	} catch (error) {

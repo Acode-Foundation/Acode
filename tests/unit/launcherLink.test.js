@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
 	toast: vi.fn(),
 	closePages: vi.fn(),
 	closeWebApp: vi.fn(),
+	isWebAppOpen: vi.fn(),
+	platform: { isIOS: true },
 	finishPlugins: () => {},
 	finishSlowPlugins: () => {},
 	listeners: new Set(),
@@ -26,9 +28,11 @@ vi.mock("components/toast", () => ({ default: mocks.toast }));
 vi.mock("lib/restoredTabs", () => ({
 	waitForRestoredTabs: () => mocks.tabsRestored,
 }));
+vi.mock("lib/platform", () => ({ default: mocks.platform }));
 vi.mock("utils/closePages", () => ({ default: mocks.closePages }));
 vi.mock("lib/appLauncher/webApp", () => ({
 	closeWebApp: mocks.closeWebApp,
+	isWebAppOpen: mocks.isWebAppOpen,
 }));
 vi.mock("utils/helpers", () => ({ default: { error: mocks.showError } }));
 vi.mock("lib/appLauncher", () => ({
@@ -53,7 +57,8 @@ const { default: openLauncherLink } = await import("handlers/launcherLink");
 const app = { id: "github" };
 
 beforeEach(() => {
-	vi.clearAllMocks();
+	vi.resetAllMocks();
+	mocks.platform.isIOS = true;
 	sessionStorage.clear();
 	mocks.tabsRestored = undefined;
 	vi.stubGlobal("strings", {
@@ -113,6 +118,19 @@ it("closes the open web app before the app opens, which it would cover", async (
 	const [closed] = mocks.closeWebApp.mock.invocationCallOrder;
 	const [launched] = mocks.launcher.launch.mock.invocationCallOrder;
 	expect(closed).toBeLessThan(launched);
+});
+
+it.each([
+	[true, 0],
+	[false, 1],
+])("leaves the app open that the link is for, on iOS: %s", async (isIOS, launches) => {
+	mocks.platform.isIOS = isIOS;
+	mocks.isWebAppOpen.mockResolvedValueOnce(true);
+	const action = { type: "website", value: "example.com" };
+	mocks.launcher.get.mockReturnValue({ id: "mine", action });
+	await openLauncherLink("mine", false);
+	expect(mocks.closeWebApp).toHaveBeenCalledTimes(launches);
+	expect(mocks.launcher.launch).toHaveBeenCalledTimes(launches);
 });
 
 it("runs a script after plugins loaded, which it may use", async () => {

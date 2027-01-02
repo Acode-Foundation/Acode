@@ -81,7 +81,10 @@ Add variables as **repository** variables and secrets as **`production` environm
 3. Register the app group `group.app.acode` and the app ID `app.acode.widget`, then turn on **App
    Groups** with that group for both `app.acode` and `app.acode.widget`. The home screen widget reads
    its apps from there.
-4. Create an **App Store Connect** provisioning profile for `app.acode` and one for
+4. Turn on **Time Sensitive Notifications** and **Hotspot** for `app.acode`, which the
+   [apps that users make](in-app-permissions.md) need. A profile made before that lacks them, and the
+   release fails until it is replaced.
+5. Create an **App Store Connect** provisioning profile for `app.acode` and one for
    `app.acode.widget` with that certificate. All three expire after a year and must be replaced
    together.
 

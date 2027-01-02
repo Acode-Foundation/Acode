@@ -12,6 +12,7 @@ import androidx.webkit.WebViewFeature;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.UUID;
+import com.foxdebug.acode.pageapis.Reminders;
 import com.foxdebug.acode.runtime.Callback;
 import com.foxdebug.acode.runtime.Service;
 import com.foxdebug.acode.runtime.Payload;
@@ -235,6 +236,16 @@ public class WebViewPlugin extends Service {
     host.getActivity().startActivity(intent);
   }
 
+  /** Shows the open page of a profile again. Returns false if there is none. */
+  public boolean bringToFront(String profileName) {
+    for (WebViewInstance target : instances.values()) {
+      if (!target.isOpenFor(profileName)) continue;
+      showFullscreenActivity(target.id);
+      return true;
+    }
+    return false;
+  }
+
   public WebViewInstance getInstance(String id) {
     return instances.get(id);
   }
@@ -408,6 +419,7 @@ public class WebViewPlugin extends Service {
     ProfileManager.requireValidUserName(profileName);
     host.getActivity().runOnUiThread(() -> {
       try {
+        Reminders.cancelAll(host.getActivity(), profileName);
         ProfileManager.clear(profileName, callbackContext::success);
       } catch (Exception e) {
         callbackContext.error(e.getMessage());

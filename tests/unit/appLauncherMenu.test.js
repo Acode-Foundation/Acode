@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import tag from "html-tag-js";
-import * as appFile from "lib/appLauncher/appFile";
 import { beforeEach, expect, it, vi } from "vitest";
 import strings from "../../src/lang/en-us.json";
 import { loadSourceModule } from "../helpers/loadSourceModule";
@@ -23,6 +22,7 @@ let apps;
 let select;
 let uninstall;
 let deleteUserApp;
+let deleteWebAppData;
 let widget;
 let $container;
 
@@ -32,6 +32,7 @@ beforeEach(() => {
 	select = vi.fn(async () => choose);
 	uninstall = vi.fn();
 	deleteUserApp = vi.fn();
+	deleteWebAppData = vi.fn();
 	widget = {
 		add: vi.fn(),
 		isInWidget: vi.fn(async () => false),
@@ -60,6 +61,19 @@ it("deletes the user's own app", async () => {
 	await openMenu("blog");
 	await vi.waitFor(() => expect(deleteUserApp).toHaveBeenCalledWith("blog"));
 	expect(uninstall).not.toHaveBeenCalled();
+});
+
+it.each([
+	[20001, 1],
+	[undefined, 0],
+])("deletes what an app with port %s saved, whatever it opens now", async (port, times) => {
+	choose = "delete";
+	apps = [{ ...userApp, action: { ...userApp.action, port } }];
+	setup();
+	await openMenu("blog");
+	await vi.waitFor(() => expect(deleteUserApp).toHaveBeenCalledWith("blog"));
+	await new Promise((resolve) => setTimeout(resolve));
+	expect(deleteWebAppData).toHaveBeenCalledTimes(times);
 });
 
 it("adds an app to the widget on iOS, or takes it out again", async () => {
@@ -135,7 +149,7 @@ function setup(platform = {}) {
 				...asDefault(vi.fn()),
 				removeShortcut: vi.fn(),
 			},
-			"lib/appLauncher/appFile": appFile,
+			"lib/appLauncher/webApp": { deleteWebAppData },
 			"lib/appLauncher/widget": { ...asDefault(widget.add), ...widget },
 			"lib/platform": asDefault(platform),
 			"utils/helpers": asDefault({ error: vi.fn() }),

@@ -10,6 +10,9 @@ vi.mock("fileSystem", () => ({
 	default: (url) => ({ exists: async () => !url.includes("deleted") }),
 }));
 vi.mock("lib/appLauncher/servePage", () => ({ default: servePage }));
+vi.mock("lib/appLauncher/link", () => ({
+	createLauncherLink: (id) => `acode://launcher/open/${id}`,
+}));
 vi.mock("native/webview", () => ({ default: { clearProfile } }));
 vi.mock("lib/webview", () => ({
 	default: {
@@ -24,6 +27,7 @@ const notes = createApp("notes", 20002);
 let openWebApp;
 let closeWebApp;
 let deleteWebAppData;
+let isWebAppOpen;
 
 beforeEach(async () => {
 	vi.resetModules();
@@ -44,6 +48,7 @@ beforeEach(async () => {
 		default: openWebApp,
 		closeWebApp,
 		deleteWebAppData,
+		isWebAppOpen,
 	} = await import("lib/appLauncher/webApp"));
 });
 
@@ -55,6 +60,7 @@ it("opens the page with storage and a port of its own", async () => {
 		standalone: true,
 		title: "calculator",
 		profileName: "launcher-calculator",
+		launchLink: "acode://launcher/open/calculator",
 	});
 	expect(views[0].loadURL).toHaveBeenCalledWith("http://127.0.0.1:20001/");
 });
@@ -73,6 +79,17 @@ it("closes the open app before the next one, even if both open at once", async (
 	expect(views[0].destroy).toHaveBeenCalledOnce();
 	expect(views[1].destroy).not.toHaveBeenCalled();
 	expect(steps).toEqual(["start 20001", "stop 20001", "start 20002"]);
+});
+
+it("knows which app is open", async () => {
+	openWebApp(calculator);
+	expect(await isWebAppOpen("calculator")).toBe(true);
+	await openWebApp(notes);
+	views[0].listeners.closed();
+	expect(await isWebAppOpen("calculator")).toBe(false);
+	expect(await isWebAppOpen("notes")).toBe(true);
+	views[1].listeners.closed();
+	expect(await isWebAppOpen("notes")).toBe(false);
 });
 
 it("closes an app that is still opening", async () => {

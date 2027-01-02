@@ -45,12 +45,12 @@ security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password"
 # shellcheck disable=SC2086
 security list-keychains -d user -s "$keychain" $previous_keychains
 
-# The export takes the app group, which the widget reads its apps from, from the signature
-# that it replaces.
+# The export takes the entitlements, such as the app group that the widget reads its apps
+# from, from the signature that it replaces.
 archived_app=$(echo "$archive"/Products/Applications/*.app)
-for bundle in "$archived_app"/PlugIns/*.appex "$archived_app"; do
-	codesign --force --sign - --entitlements platforms/ios/AppsWidgetShared/AppGroup.entitlements "$bundle"
-done
+codesign --force --sign - --entitlements platforms/ios/AppsWidgetShared/AppGroup.entitlements \
+	"$archived_app"/PlugIns/*.appex
+codesign --force --sign - --entitlements platforms/ios/runner/runner.entitlements "$archived_app"
 
 jq -n --arg team "$team" \
 	--arg app_id "${app_id#*.}" --arg app_profile "$(profile_field app Name)" \
@@ -78,4 +78,7 @@ check_entitlements() {
 		grep -qx "group.app.acode"
 }
 check_entitlements "$app" "$app_id"
+for entitlement in networking.HotspotConfiguration usernotifications.time-sensitive; do
+	plutil -extract "com\.apple\.developer\.${entitlement//./\\.}" raw "$work/entitlements.plist" | grep -qx true
+done
 check_entitlements "$app/PlugIns/AppsWidget.appex" "$widget_id"

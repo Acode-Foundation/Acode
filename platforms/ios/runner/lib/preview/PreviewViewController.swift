@@ -36,6 +36,12 @@ final class PreviewViewController: UIViewController {
     private var observations: [NSKeyValueObservation] = []
     private var contextMenu: WebContextMenu?
     private var touchEnd: WebTouchEnd?
+    /// Off for pages that the user never sees, as nobody could answer for them
+    var hasPageAPIs = true
+    /// The app that the page belongs to, if the user made it
+    var pageOwner: PageOwner?
+    private var pageAPIs: PageAPIs?
+    private(set) lazy var questions = PageQuestions { [weak self] in self?.dialogPresenter }
     private var contentBottom: NSLayoutConstraint?
     private var contentFollowsKeyboard = true
 
@@ -103,6 +109,9 @@ final class PreviewViewController: UIViewController {
         updateMenu()
         installSwipeBack()
         if standalone { followPageColor() }
+        if hasPageAPIs {
+            pageAPIs = PageAPIs(webView: webView, owner: pageOwner, ownerName: standalone ? title : nil, questions: questions)
+        }
         load(initialURL)
     }
 
@@ -178,6 +187,8 @@ final class PreviewViewController: UIViewController {
 
     func dismissPreview(animated: Bool) {
         isClosed = true
+        pageAPIs?.close()
+        questions.cancel()
         pendingDialog?(); pendingDialog = nil
         let dialog = activeDialog; activeDialog = nil
         webView.stopLoading()

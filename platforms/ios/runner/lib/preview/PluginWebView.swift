@@ -25,6 +25,8 @@ final class PluginWebView: NSObject, WKScriptMessageHandler {
         controller.consoleEnabled = false
         controller.standalone = options["standalone"] as? Bool ?? false
         controller.title = options["title"] as? String
+        controller.hasPageAPIs = fullscreen
+        if let profileName, let link = options["launchLink"] as? String { controller.pageOwner = PageOwner(id: profileName, link: link) }
         controller.allowsDownloads = options["allowDownloads"] as? Bool ?? false
         controller.externalSchemesAllowed = false
         controller.navigationPolicy = { [weak self] action in self?.allow(action) ?? false }
