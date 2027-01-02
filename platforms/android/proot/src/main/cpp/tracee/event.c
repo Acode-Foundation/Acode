@@ -541,6 +541,8 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 				PTRACE_O_TRACEEXEC	|
 				PTRACE_O_TRACECLONE	|
 				PTRACE_O_TRACEEXIT);
+			unsigned long ptrace_options =
+				default_ptrace_options | PTRACE_O_TRACESECCOMP;
 
 			/* Distinguish some events from others and
 			 * automatically trace each new process with
@@ -557,11 +559,12 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 
 			/* Try to enable seccomp mode 2...  */
 			status = ptrace(PTRACE_SETOPTIONS, tracee->pid, NULL,
-					default_ptrace_options | PTRACE_O_TRACESECCOMP);
+					ptrace_options);
 			if (status < 0) {
 				/* ... otherwise use default options only.  */
+				ptrace_options = default_ptrace_options;
 				status = ptrace(PTRACE_SETOPTIONS, tracee->pid, NULL,
-						default_ptrace_options);
+						ptrace_options);
 				if (status < 0) {
 					note(tracee, ERROR, SYSTEM, "ptrace(PTRACE_SETOPTIONS)");
 					exit(EXIT_FAILURE);
@@ -584,6 +587,15 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
 				seccomp_ptrace_event_supported =
 					kernel_supports_ptrace_event_seccomp();
 			}
+
+			/* --kill-on-exit can't run when PRoot itself gets
+			 * SIGKILL'ed (e.g. by Android's phantom process
+			 * killer).  Orphaned tracees would survive with every
+			 * filtered syscall failing with -ENOSYS, so let the
+			 * kernel kill them.  Best effort: requires Linux >= 3.8,
+			 * and a failure leaves the options above in effect.  */
+			(void) ptrace(PTRACE_SETOPTIONS, tracee->pid, NULL,
+					ptrace_options | PTRACE_O_EXITKILL);
 		}
 			/* Fall through. */
 		case SIGTRAP | 0x80:
