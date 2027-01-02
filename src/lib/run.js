@@ -17,7 +17,7 @@ import $_console from "views/console.hbs";
 import $_markdown from "views/markdown.hbs";
 import config from "./config";
 import EditorFile from "./editorFile";
-import openFolder from "./openFolder";
+import openFolder, { getRelativePath } from "./openFolder";
 import previewBackground from "./previewBackground";
 import appSettings from "./settings";
 
@@ -75,6 +75,8 @@ async function run(
 
 	let isLoading = false;
 	let filename, pathName, extension;
+	// Path of the page's directory inside the served folder, e.g. "dist/".
+	let pageDirectory = "";
 	let port = appSettings.value.serverPort;
 	let shouldExecuteScript = false;
 	const MIMETYPE_HTML = mimeType.lookup("html");
@@ -112,7 +114,7 @@ async function run(
 		return;
 	}
 
-	if (!runFile && filename !== "index.html" && pathName) {
+	if (!runFile && pathName) {
 		const folder = openFolder.find(activeFile.uri);
 
 		if (folder) {
@@ -120,12 +122,22 @@ async function run(
 			const fs = fsOperation(Url.join(url, "index.html"));
 
 			try {
-				if (await fs.exists()) {
+				if (filename !== "index.html" && (await fs.exists())) {
 					filename = "index.html";
 					extension = "html";
 					pathName = url;
 					start();
 					return;
+				}
+
+				const relativePath = getRelativePath(activeFile.uri, url);
+				if (Url.join(url, relativePath) === activeFile.uri) {
+					pageDirectory = relativePath.slice(
+						0,
+						relativePath.lastIndexOf("/") + 1,
+					);
+					filename = relativePath;
+					pathName = url;
 				}
 
 				next();
@@ -194,8 +206,13 @@ async function run(
 	 * @param {string} req.path
 	 */
 	function handleRequest(req) {
-		previewBackground.recordRequest();
 		const reqId = req.requestId;
+		if (!isFromPreview(req.headers, port)) {
+			webServer?.send(reqId, { status: 403, body: "Forbidden" });
+			return;
+		}
+
+		previewBackground.recordRequest();
 		let reqPath = req.path.substring(1);
 
 		if (hasTraversalSegment(reqPath)) {
@@ -207,7 +224,6 @@ async function run(
 			reqPath += "index.html";
 		}
 
-		const ext = Url.extname(reqPath);
 		let url = null;
 
 		switch (reqPath) {
@@ -298,6 +314,13 @@ async function run(
 			let file = activeFile.SAFMode === "single" ? activeFile : null;
 
 			if (pathName) {
+				const locatedPath = await locateRequest(reqPath);
+				if (!locatedPath && !Url.extname(reqPath)) {
+					error(reqId);
+					return;
+				}
+
+				reqPath = locatedPath ?? reqPath;
 				url = Url.join(pathName, reqPath);
 				file = editorManager.getFile(url, "uri");
 			} else if (!activeFile.uri && filename === reqPath) {
@@ -309,42 +332,7 @@ async function run(
 				return;
 			}
 
-			// Handle extensionless URLs (e.g., "about" -> "about.html" or "about/index.html")
-			if (!ext && pathName) {
-				// Try exact match first for extensionless files (LICENSE, README, etc.)
-				const exactUrl = Url.join(pathName, reqPath);
-				const exactFs = fsOperation(exactUrl);
-				if (await exactFs.exists()) {
-					sendFile(exactUrl, reqId);
-					return;
-				}
-
-				// Try path.html
-				const htmlUrl = Url.join(pathName, reqPath + ".html");
-				const htmlFile = editorManager.getFile(htmlUrl, "uri");
-				if (htmlFile?.loaded && htmlFile.isUnsaved) {
-					sendHTML(getDocText(htmlFile.session?.doc), reqId);
-					return;
-				}
-				const htmlFs = fsOperation(htmlUrl);
-				if (await htmlFs.exists()) {
-					sendFileContent(htmlUrl, reqId, MIMETYPE_HTML);
-					return;
-				}
-
-				// Try path/index.html
-				const indexUrl = Url.join(pathName, reqPath, "index.html");
-				const indexFs = fsOperation(indexUrl);
-				if (await indexFs.exists()) {
-					sendFileContent(indexUrl, reqId, MIMETYPE_HTML);
-					return;
-				}
-
-				error(reqId);
-				return;
-			}
-
-			switch (ext) {
+			switch (Url.extname(reqPath)) {
 				case ".htm":
 				case ".html":
 					if (!url || (file && file.loaded && file.isUnsaved)) {
@@ -394,6 +382,68 @@ async function run(
 					break;
 			}
 		}
+	}
+
+	/**
+	 * Finds the file a request points to. Built sites link to their files from
+	 * the root ("/assets/app.js"), so a file missing from the served folder is
+	 * looked up next to the page.
+	 * @param {string} reqPath
+	 * @returns {Promise<string|null>} null when there is no such file
+	 */
+	async function locateRequest(reqPath) {
+		const isBesidePage = reqPath.startsWith(pageDirectory);
+		const exactPaths = isBesidePage
+			? [reqPath]
+			: [reqPath, pageDirectory + reqPath];
+
+		if (Url.extname(reqPath)) {
+			return isBesidePage ? reqPath : findExisting(exactPaths);
+		}
+
+		for (const path of exactPaths) {
+			if (await isFile(path)) return path;
+			const pagePath = await findExisting([
+				`${path}.html`,
+				`${path}/index.html`,
+			]);
+			if (pagePath) return pagePath;
+		}
+		// Some files, such as symlinks over FTP, are not reported as files.
+		return findExisting(exactPaths);
+	}
+
+	/**
+	 * @param {string} path
+	 * @returns {Promise<boolean>}
+	 */
+	async function isFile(path) {
+		const url = Url.join(pathName, path);
+		try {
+			const fs = fsOperation(url);
+			if (!(await fs.exists())) return false;
+			const stat = await fs.stat();
+			// FTP describes the first entry of a folder instead of the folder.
+			return stat.isFile && stat.name === Url.entryName(url);
+		} catch (err) {
+			console.error(err);
+			return false;
+		}
+	}
+
+	/**
+	 * @param {string[]} paths
+	 * @returns {Promise<string|null>}
+	 */
+	async function findExisting(paths) {
+		for (const path of paths) {
+			try {
+				if (await fsOperation(Url.join(pathName, path)).exists()) return path;
+			} catch (err) {
+				console.error(err);
+			}
+		}
+		return null;
 	}
 
 	function getConsoleThemeSnapshot() {
@@ -581,7 +631,8 @@ async function run(
 	 */
 	async function openBrowser() {
 		console.count("openBrowser");
-		const src = `http://127.0.0.1:${port}/${filename}`;
+		const path = filename.split("/").map(encodeURIComponent).join("/");
+		const src = `http://127.0.0.1:${port}/${path}`;
 		if (target === "browser") {
 			await previewBackground.start(port, filename);
 			system.openInBrowser(src);
@@ -591,6 +642,24 @@ async function run(
 		previewBackground.stop();
 		browser.open(src, isConsole);
 	}
+}
+
+/**
+ * Whether a request comes from a page of this preview and not from another
+ * site, such as one that points its own domain at 127.0.0.1.
+ * @param {Record<string, string> | null} [headers]
+ * @param {number} port
+ */
+function isFromPreview(headers, port) {
+	const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+	const header = (name) =>
+		Object.entries(headers ?? {}).find(
+			([key]) => key.toLowerCase() === name,
+		)?.[1];
+	const host = String(header("host") || "").toLowerCase();
+	const origin = String(header("origin") || "").toLowerCase();
+	if (!hosts.includes(host)) return false;
+	return !origin || hosts.some((allowed) => origin === `http://${allowed}`);
 }
 
 export default run;
