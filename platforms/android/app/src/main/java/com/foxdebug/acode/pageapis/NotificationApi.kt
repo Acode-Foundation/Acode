@@ -18,6 +18,7 @@ internal class NotificationApi(
 ) : PageApi {
     private val activity = permissions.activity
     private val reminders = Reminders(activity.applicationContext)
+    private val limit = NotificationLimit()
 
     override fun handle(action: String, request: PageRequest) {
         // The app's page can lead to websites, which are on their own again
@@ -34,9 +35,15 @@ internal class NotificationApi(
             "requestPermission" -> permissions.askForNotifications(request.origin, app != null) { allowed ->
                 request.reply(if (allowed) "granted" else "denied")
             }
-            "show" -> ifAllowed(request, app) { reminders.show(createReminder(ownerId, app, request)) }
+            "show" -> ifAllowed(request, app) {
+                limit.count()
+                reminders.show(createReminder(ownerId, app, request))
+            }
             "schedule" -> ifAllowed(request, app) {
-                reminders.schedule(createReminder(ownerId, app, request))
+                val reminder = createReminder(ownerId, app, request)
+                // Otherwise, pages could use reminders to show as many as they like
+                if (reminder.at - System.currentTimeMillis() < NotificationLimit.PERIOD) limit.count()
+                reminders.schedule(reminder)
                 if (!reminders.canBeExact) offerExactTime()
             }
             "cancel" -> {

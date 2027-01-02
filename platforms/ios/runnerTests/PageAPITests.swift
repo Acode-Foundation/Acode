@@ -48,6 +48,14 @@ final class PageAPITests: XCTestCase {
         XCTAssertNotEqual(Reminders.identifier("notes", "1"), Reminders.identifier("timer", "1"))
     }
 
+    func testAPageCanShowMoreNotificationsOnlyAfterAWhile() {
+        var limit = NotificationLimit()
+        let start = Date.now
+        for _ in 0 ..< NotificationLimit.maxCount { XCTAssertTrue(limit.count(at: start)) }
+        XCTAssertFalse(limit.count(at: start))
+        XCTAssertTrue(limit.count(at: start + NotificationLimit.period))
+    }
+
     func testStandardBluetoothIDsAreComplete() {
         XCTAssertEqual(CBUUID(string: "180D").fullString, "0000180d-0000-1000-8000-00805f9b34fb")
         XCTAssertEqual(CBUUID(string: "12345678").fullString, "12345678-0000-1000-8000-00805f9b34fb")

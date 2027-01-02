@@ -48,7 +48,8 @@ await navigator.wifi.disconnect();
 ```
 
 This is for talking to a nearby device, for example to set it up. The phone leaves the network when
-the page closes. iOS also leaves it when Acode is in the background, and may report success for a
+the page closes. On Android, everything in Acode uses the network, such as the terminal, but only while
+the page is on screen. iOS also leaves it when Acode is in the background, and may report success for a
 network that is out of reach. Pages can't read the name of the current network or list those nearby,
 because both need the precise location.
 
@@ -70,6 +71,9 @@ again replaces it. Tapping it opens its app, and deleting the app cancels its re
 
 `Notification.permission` is `"default"` until shortly after the page has loaded. To know it right
 away, await `Notification.requestPermission()`, which asks only what isn't answered yet.
+
+A page can show 10 notifications a minute, which includes reminders that are due within a minute. After
+that, a notification fires its `error` event and `schedule` fails with a `QuotaExceededError`.
 
 - **Android:** they make a sound and pop up. They can be some minutes late until the user allows
   "Alarms & reminders", which Acode offers once. All apps together can have 400 waiting; after that,

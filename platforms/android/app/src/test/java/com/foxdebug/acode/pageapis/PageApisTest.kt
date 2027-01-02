@@ -4,12 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.net.Uri
 import android.webkit.WebView
-import androidx.webkit.JavaScriptExecutionException
-import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
-import androidx.webkit.WebViewOutcomeReceiver
 import com.foxdebug.acode.runtime.webview.PagePermissions
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -65,14 +61,4 @@ class PageApisTest {
 
     private fun send(message: String, origin: String = "https://example.com") = apis.onPostMessage(
         WebView(activity), WebMessageCompat(message), Uri.parse(origin), true, page)
-
-    private class FakePage : JavaScriptReplyProxy() {
-        val answers = mutableListOf<JSONObject>()
-        override fun postMessage(message: String) { answers.add(JSONObject(message)) }
-        override fun postMessage(message: ByteArray) = Unit
-        override fun executeJavaScript(
-            script: String,
-            receiver: WebViewOutcomeReceiver<String, JavaScriptExecutionException>?,
-        ) = Unit
-    }
 }

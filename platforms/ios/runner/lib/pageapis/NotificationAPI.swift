@@ -5,6 +5,7 @@ import UserNotifications
 @MainActor
 final class NotificationAPI: PageAPI {
     private let questions: PageQuestions
+    private var limit = NotificationLimit()
 
     init(questions: PageQuestions) { self.questions = questions }
 
@@ -30,6 +31,12 @@ final class NotificationAPI: PageAPI {
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         guard isAllowed(request.page) == true, status == .authorized else {
             request.reject(.notAllowed("The user hasn't allowed notifications."))
+            return
+        }
+        // Otherwise, pages could use reminders to show as many as they like
+        let isSoon = (date?.timeIntervalSinceNow ?? 0) < NotificationLimit.period
+        guard !isSoon || limit.count() else {
+            request.reject(.init(name: "QuotaExceededError", message: "The page shows too many notifications."))
             return
         }
         do {

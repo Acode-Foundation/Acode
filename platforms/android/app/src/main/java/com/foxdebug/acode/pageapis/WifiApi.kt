@@ -1,6 +1,6 @@
 package com.foxdebug.acode.pageapis
 
-import android.content.Context
+import android.app.Activity
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -12,11 +12,12 @@ import androidx.annotation.RequiresApi
 
 /**
  * Joins the Wi-Fi network of a nearby device while a page uses it. Android asks the
- * user, and the phone's other apps stay on their network.
+ * user, and the phone's other apps stay on their network. So does Acode while the page isn't
+ * on screen, as the user doesn't expect a server that they open then to be reached through it.
  */
 @RequiresApi(29)
-internal class WifiApi(context: Context) : PageApi {
-    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+internal class WifiApi(private val activity: Activity) : PageApi {
+    private val connectivity = activity.getSystemService(ConnectivityManager::class.java)
     private var connection: Connection? = null
 
     override fun handle(action: String, request: PageRequest) {
@@ -49,11 +50,13 @@ internal class WifiApi(context: Context) : PageApi {
 
     private inner class Connection(request: PageRequest) : ConnectivityManager.NetworkCallback() {
         private var unanswered: PageRequest? = request
+        private var joined: Network? = null
+        private val screen = ScreenWatcher(activity, ::useNetwork)
 
         override fun onAvailable(network: Network) {
             if (connection !== this) return
-            // Sends what the page requests through this network
-            connectivity.bindProcessToNetwork(network)
+            joined = network
+            useNetwork()
             unanswered?.reply()
             unanswered = null
         }
@@ -66,10 +69,16 @@ internal class WifiApi(context: Context) : PageApi {
         fun end(reason: PageApiError) {
             if (connection !== this) return
             connection = null
+            screen.stop()
             connectivity.bindProcessToNetwork(null)
             connectivity.unregisterNetworkCallback(this)
             unanswered?.reject(reason)
             unanswered = null
+        }
+
+        /** Android can't do this for one page, only for all that Acode sends. */
+        private fun useNetwork() {
+            connectivity.bindProcessToNetwork(joined.takeIf { screen.isVisible })
         }
     }
 }
