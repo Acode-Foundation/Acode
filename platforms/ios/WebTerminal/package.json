@@ -3,6 +3,6 @@
   "private": true,
   "dependencies": {
     "@vivari/core": "1.14.0",
-    "npm": "10.9.1"
+    "npm": "12.2.3"
   }
 }
