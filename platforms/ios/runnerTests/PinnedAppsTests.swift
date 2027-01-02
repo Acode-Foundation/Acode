@@ -21,6 +21,8 @@ final class PinnedAppsTests: XCTestCase {
         try apps.save(app("calc", title: "Calculator"))
         try apps.save(app("blog", title: "My blog"))
         XCTAssertEqual(try apps.load().map(\.title), ["My blog", "Calculator"])
+        XCTAssertFalse(try apps.save(app("blog", title: "My blog")))
+        XCTAssertTrue(try apps.save(app("blog", title: "Blog")))
         try apps.remove(id: "blog")
         XCTAssertEqual(try PinnedApps(folder: folder).load(), [app("calc", title: "Calculator")])
     }

@@ -41,7 +41,10 @@ beforeEach(async () => {
 	views.length = 0;
 	servePage.mockImplementation(async (pageUrl, port) => {
 		steps.push(`start ${port}`);
-		return async () => void steps.push(`stop ${port}`);
+		return {
+			url: `http://127.0.0.1:${port}/?key`,
+			stop: async () => void steps.push(`stop ${port}`),
+		};
 	});
 	create.mockImplementation(async () => createView());
 	({
@@ -62,7 +65,7 @@ it("opens the page with storage and a port of its own", async () => {
 		profileName: "launcher-calculator",
 		launchLink: "acode://launcher/open/calculator",
 	});
-	expect(views[0].loadURL).toHaveBeenCalledWith("http://127.0.0.1:20001/");
+	expect(views[0].loadURL).toHaveBeenCalledWith("http://127.0.0.1:20001/?key");
 });
 
 it.each([

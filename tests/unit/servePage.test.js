@@ -7,6 +7,7 @@ const server = vi.hoisted(() => ({
 	stop: vi.fn((onSuccess) => onSuccess()),
 }));
 const createServer = vi.hoisted(() => vi.fn());
+const hasServer = vi.hoisted(() => vi.fn());
 
 vi.mock("fileSystem", () => ({
 	default: (url) => ({
@@ -16,7 +17,7 @@ vi.mock("fileSystem", () => ({
 	}),
 }));
 vi.mock("lib/getServedPath", () => ({ default: async (url) => url }));
-vi.mock("native/server", () => ({ default: createServer }));
+vi.mock("native/server", () => ({ default: createServer, hasServer }));
 
 const { default: servePage } = await import("lib/appLauncher/servePage");
 const FOLDER = "file:///projects/calculator";
@@ -84,7 +85,7 @@ it.each([
 });
 
 it("stops once, however often it is asked to", async () => {
-	const stop = await servePage(PAGE, 20001);
+	const { stop } = await servePage(PAGE, 20001);
 	await Promise.all([stop(), stop()]);
 	expect(server.stop).toHaveBeenCalledOnce();
 });
@@ -97,6 +98,26 @@ it("fails if the port can't be used", async () => {
 	await expect(servePage(PAGE, 20001)).rejects.toBe("Address already in use");
 });
 
+it("leaves the server of a preview on its port alone", async () => {
+	hasServer.mockReturnValueOnce(true);
+	await expect(servePage(PAGE, 20001)).rejects.toThrow("20001");
+	expect(createServer).not.toHaveBeenCalled();
+});
+
+it("answers only the page that was opened with its URL", async () => {
+	const { url } = await servePage(PAGE, 20001);
+	const { origin, pathname, search } = new URL(url);
+	expect(origin + pathname).toBe("http://127.0.0.1:20001/");
+	expect((await send("/", "")).status).toBe(403);
+	expect((await send("/a b.js", "", "acode-20001=guess")).status).toBe(403);
+
+	const entry = await send("/", search.slice(1));
+	expect(entry).toMatchObject({ status: 302, headers: { Location: "/" } });
+	const [cookie] = entry.headers["Set-Cookie"].split("; ");
+	const response = await send("/a b.js", "", `theme=dark; ${cookie}`);
+	expect(response.path).toBe(`${FOLDER}/a%20b.js`);
+});
+
 it("serves only the page if Android gives no access to its folder", async () => {
 	const url = "content://media.documents/document/12";
 	expect(await request("/", "", url)).toMatchObject({
@@ -107,8 +128,13 @@ it("serves only the page if Android gives no access to its folder", async () => 
 });
 
 async function request(path, query = "", pageUrl = PAGE) {
-	await servePage(pageUrl, 20001);
+	const { url } = await servePage(pageUrl, 20001);
+	const entry = await send("/", new URL(url).search.slice(1));
+	return send(path, query, entry.headers["Set-Cookie"].split(";")[0]);
+}
+
+async function send(path, query, cookie) {
 	const [handle] = server.setOnRequestHandler.mock.lastCall;
-	await handle({ requestId: "1", path, query });
+	await handle({ requestId: "1", path, query, headers: { cookie } });
 	return server.send.mock.lastCall[1];
 }

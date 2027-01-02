@@ -1,7 +1,8 @@
 import fsOperation from "fileSystem";
 import getServedPath from "lib/getServedPath";
 import { contentType, lookup } from "mime-types";
-import createServer from "native/server";
+import createServer, { hasServer } from "native/server";
+import createRandomKey from "utils/createRandomKey";
 import hasTraversalSegment from "utils/hasTraversalSegment";
 import Url from "utils/Url";
 import { isSingleDocument } from "./appFile";
@@ -10,6 +11,7 @@ interface ServerRequest {
 	requestId: string;
 	path: string;
 	query?: string;
+	headers: Record<string, string>;
 }
 
 interface ServerResponse {
@@ -19,28 +21,43 @@ interface ServerResponse {
 	headers: Record<string, string>;
 }
 
+interface PageServer {
+	/** Opens the page. Only who knows this URL can read the files. */
+	url: string;
+	stop: () => Promise<void>;
+}
+
 const NOT_FOUND: ServerResponse = {
 	status: 404,
 	body: "File not found!",
 	headers: { "Content-Type": "text/plain" },
 };
 
+const FORBIDDEN: ServerResponse = { ...NOT_FOUND, status: 403, body: "" };
+
 /**
  * Serves an HTML file, and the saved files of its folder that it links to, on a
- * port of this device.
- * @returns a function that stops the server
+ * port of this device. Other apps can reach the port too, so its URL has a key
+ * that the page then sends as a cookie.
  */
 export default async function servePage(
 	pageUrl: string,
 	port: number,
-): Promise<() => Promise<void>> {
+): Promise<PageServer> {
+	const key = createRandomKey();
+	// Cookies are shared between the ports of a host
+	const cookie = `acode-${port}=${key}`;
 	const server = await startServer(port);
 	server.setOnRequestHandler(async (request: ServerRequest) => {
-		const response = await createResponse(pageUrl, request);
+		const response = hasCookie(request, cookie)
+			? await createResponse(pageUrl, request)
+			: request.query === key
+				? createEntry(cookie)
+				: FORBIDDEN;
 		server.send(request.requestId, response);
 	});
 	let stopping: Promise<void> | undefined;
-	return () => {
+	const stop = () => {
 		stopping ??= new Promise((resolve) => {
 			server.stop(resolve, (error: unknown) => {
 				console.error(error);
@@ -49,12 +66,32 @@ export default async function servePage(
 		});
 		return stopping;
 	};
+	return { url: `http://127.0.0.1:${port}/?${key}`, stop };
 }
 
 function startServer(port: number): Promise<ReturnType<typeof createServer>> {
 	return new Promise((resolve, reject) => {
+		if (hasServer(port)) throw new Error(`Port ${port} has a server`);
 		const server = createServer(port, () => resolve(server), reject);
 	});
+}
+
+function hasCookie({ headers }: ServerRequest, cookie: string): boolean {
+	return headers.cookie?.split("; ").includes(cookie) ?? false;
+}
+
+/** Sends the page to a URL without the key, which its links don't have either. */
+function createEntry(cookie: string): ServerResponse {
+	return {
+		status: 302,
+		body: "",
+		headers: {
+			"Content-Type": "text/plain",
+			"Cache-Control": "no-store",
+			"Set-Cookie": `${cookie}; Path=/; HttpOnly; SameSite=Lax`,
+			Location: "/",
+		},
+	};
 }
 
 async function createResponse(

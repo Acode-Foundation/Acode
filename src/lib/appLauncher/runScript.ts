@@ -4,7 +4,9 @@ import { connect } from "lib/pluginContext";
 import { escapeHtml } from "utils/codeHighlight";
 import helpers from "utils/helpers";
 import Url from "utils/Url";
+import { isLocalScript } from "./appFile";
 import checkFileExists from "./checkFileExists";
+import readFileName from "./readFileName";
 import type { UserApp } from "./types";
 
 /**
@@ -15,12 +17,16 @@ import type { UserApp } from "./types";
 export default async function runScript(app: UserApp): Promise<void> {
 	const { id, title, action } = app;
 	await checkFileExists(action);
+	// A restored backup may call another kind of file a script
+	const fileName = (await readFileName(action.value)) ?? "";
+	if (!isLocalScript(action.value, fileName))
+		throw new Error(strings["launcher:choose-script"]);
 	// As for plugins, before any code that isn't Acode's could claim the session
 	await connect();
 	const source = (await fsOperation(action.value).readFile("utf-8")) as string;
 	const baseUrl = await getBaseUrl(action.value);
 	try {
-		await compile(source, action.label || Url.entryName(action.value))(
+		await compile(source, fileName)(
 			baseUrl,
 			createPluginPage(title, `launcher-${id}`),
 			action.value,

@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const toast = vi.hoisted(() => vi.fn());
 const alert = vi.hoisted(() => vi.fn());
 
+const renderShortcutIcon = vi.hoisted(() => vi.fn());
 const launcher = vi.hoisted(() => ({
 	apps: [],
 	load: async () => {},
@@ -20,7 +21,7 @@ vi.mock("lib/appLauncher", () => ({
 vi.mock("components/toast", () => ({ default: toast }));
 vi.mock("dialogs/alert", () => ({ default: alert }));
 vi.mock("lib/appLauncher/shortcutIcon", () => ({
-	default: async () => new Blob(["icon"]),
+	default: renderShortcutIcon,
 }));
 vi.mock("lib/appLauncher/link", () => ({
 	createLauncherLink: (id) => `link:${id}`,
@@ -41,6 +42,8 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	apps = new Map();
 	room = 8;
+	launcher.apps = [app];
+	renderShortcutIcon.mockImplementation(async () => new Blob(["icon"]));
 	vi.stubGlobal("PLUGIN_DIR", "plugins");
 	vi.stubGlobal("strings", {
 		"launcher:added-to-widget": "added",
@@ -94,13 +97,35 @@ it("says so if the widget on the home screen has no room for the app", async () 
 });
 
 it("updates an edited app only while it is in the widget", async () => {
-	await updateInWidget(app);
+	await updateInWidget("blog");
 	expect(apps.size).toBe(0);
 	await addToWidget(app);
-	await updateInWidget({ ...app, title: "My blog" });
+	launcher.apps = [{ ...app, title: "My blog" }];
+	await updateInWidget("blog");
 	expect(apps.get("blog").label).toBe("My blog");
 	await removeFromWidget("blog");
 	expect(apps.size).toBe(0);
+});
+
+it("doesn't bring back an app that is removed while its icon is drawn", async () => {
+	await addToWidget(app);
+	const finishIcon = delayIcon();
+	const updating = updateInWidget("blog");
+	const removing = removeFromWidget("blog");
+	finishIcon();
+	await Promise.all([updating, removing]);
+	expect(apps.size).toBe(0);
+});
+
+it("ends with the last of two edits, even if the first takes longer", async () => {
+	await addToWidget(app);
+	const finishIcon = delayIcon();
+	const first = updateInWidget("blog");
+	launcher.apps = [{ ...app, title: "My blog" }];
+	const second = updateInWidget("blog");
+	finishIcon();
+	await Promise.all([first, second]);
+	expect(apps.get("blog").label).toBe("My blog");
 });
 
 it("removes apps that are gone, but not those of an installed plugin", async () => {
@@ -119,3 +144,12 @@ it("removes apps that are gone, but not those of an installed plugin", async () 
 	await removeMissingFromWidget();
 	expect([...apps.keys()]).toEqual(["blog", "github", "notes"]);
 });
+
+function delayIcon() {
+	let finish;
+	const icon = new Promise((resolve) => {
+		finish = () => resolve(new Blob(["icon"]));
+	});
+	renderShortcutIcon.mockImplementationOnce(() => icon);
+	return finish;
+}

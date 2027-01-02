@@ -11,8 +11,9 @@ enum HomeScreenWidget {
               let icon = (options["icon"] as? String).flatMap({ Data(base64Encoded: $0) }).flatMap(visiblePart)
         else { throw FileFailure(5) }
         let pluginId = options["pluginId"] as? String
-        try PinnedApps().save(PinnedApp(id: id, title: title, link: link, icon: icon, pluginId: pluginId))
-        reload()
+        let app = PinnedApp(id: id, title: title, link: link, icon: icon, pluginId: pluginId)
+        // Plugins add their apps again each time Acode starts
+        if try PinnedApps().save(app) { reload() }
     }
 
     static func unpin(id: String) throws {

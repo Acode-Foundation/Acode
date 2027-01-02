@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const files = vi.hoisted(() => new Map());
+const stat = vi.hoisted(() => vi.fn());
 const connect = vi.hoisted(() => vi.fn());
 const createPluginPage = vi.hoisted(() => vi.fn());
 const toInternalUri = vi.hoisted(() => vi.fn());
@@ -11,6 +12,7 @@ vi.mock("fileSystem", () => ({
 	default: (url) => ({
 		exists: async () => files.has(url),
 		readFile: async () => files.get(url),
+		stat,
 	}),
 }));
 vi.mock("lib/createPluginPage", () => ({ default: createPluginPage }));
@@ -44,8 +46,10 @@ beforeEach(() => {
 	vi.stubGlobal("strings", {
 		"an error occurred": "Something failed",
 		"file has been deleted": "{file} is gone",
+		"launcher:choose-script": "Choose a script",
 		"launcher:script-failed": "{name} stopped: {error}",
 	});
+	stat.mockResolvedValue({ name: "notes.js" });
 	connect.mockResolvedValue();
 	createPluginPage.mockReturnValue({ id: "page" });
 	toInternalUri.mockImplementation(async (folder) => `internal:${folder}`);
@@ -56,6 +60,25 @@ it("gives a script the URL of its folder and a page", async () => {
 	await runScript(app);
 	expect(output).toEqual(["internal:file:///scripts/", "page"]);
 	expect(createPluginPage).toHaveBeenCalledWith("Notes", "launcher-notes");
+});
+
+it("runs only files that are scripts, whatever their label says", async () => {
+	const text = "file:///scripts/notes.txt";
+	const document = "content://media.documents/document/12";
+	for (const value of [text, document]) files.set(value, "output.push('ran')");
+	const run = (value) =>
+		runScript({ ...app, action: { ...app.action, value } });
+
+	await expect(run(text)).rejects.toThrow("Choose a script");
+	stat.mockResolvedValueOnce({ name: "notes.txt" });
+	await expect(run(document)).rejects.toThrow("Choose a script");
+	stat.mockRejectedValueOnce("Permission denied");
+	vi.spyOn(console, "warn").mockImplementationOnce(() => {});
+	await expect(run(document)).rejects.toThrow("Choose a script");
+	expect(output).toEqual([]);
+
+	await run(document);
+	expect(output).toEqual(["ran"]);
 });
 
 it("runs a script again, as it is now", async () => {
