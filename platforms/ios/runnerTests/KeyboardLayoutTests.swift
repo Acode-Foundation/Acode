@@ -42,6 +42,35 @@ final class KeyboardLayoutTests: BridgeTestCase {
         XCTAssertTrue(try bottomConstraint() === shown)
     }
 
+    func testLateHideOfTheLastKeyboardKeepsRoomForTheNextOne() async throws {
+        let webView = try await editorWebView()
+        let controller = try webViewController(for: webView)
+        let window = try XCTUnwrap(webView.window)
+        func post(_ name: Notification.Name, height: CGFloat = 0) {
+            let bounds = controller.view.bounds
+            let frame = CGRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
+            NotificationCenter.default.post(name: name, object: nil, userInfo: [
+                UIResponder.keyboardFrameEndUserInfoKey: controller.view.convert(frame, to: window.screen.coordinateSpace)
+            ])
+        }
+        func avoidsKeyboard() -> Bool {
+            controller.view.constraints.contains {
+                $0.isActive && $0.firstItem === controller.keyboardAvoidingGuide && $0.firstAttribute == .bottom
+                    && $0.secondItem === controller.view.keyboardLayoutGuide
+            }
+        }
+        defer { post(UIResponder.keyboardWillHideNotification); post(UIResponder.keyboardDidHideNotification) }
+
+        post(UIResponder.keyboardWillChangeFrameNotification, height: 300)
+        post(UIResponder.keyboardWillHideNotification)
+        post(UIResponder.keyboardWillChangeFrameNotification, height: 300)
+        post(UIResponder.keyboardDidHideNotification)
+        XCTAssertTrue(avoidsKeyboard())
+        post(UIResponder.keyboardWillHideNotification)
+        post(UIResponder.keyboardDidHideNotification)
+        XCTAssertFalse(avoidsKeyboard())
+    }
+
     func testKeyboardResizeKeepsTheEditorCaretVisible() async throws {
         let webView = try await editorWebView()
         let controller = try webViewController(for: webView)

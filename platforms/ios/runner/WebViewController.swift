@@ -220,6 +220,8 @@ final class WebViewController: UIViewController {
 
     /// iOS 26 can leave the keyboard guide above the bottom after a keyboard used over Acode.
     @objc private func keyboardDidHide(_ notification: Notification) {
+        // The next keyboard can start to show before the last one is gone
+        guard !isKeyboardVisible else { return }
         setAvoidsKeyboard(false)
     }
 
