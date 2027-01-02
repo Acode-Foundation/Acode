@@ -105,6 +105,13 @@ export default class BluetoothRemoteGATTCharacteristic extends EventTarget {
 			return Promise.reject(
 				new DOMException("The device isn't connected.", "NetworkError"),
 			);
+		if (!device.gatt.hasService(this.service))
+			return Promise.reject(
+				new DOMException(
+					"The device has reconnected, so get the characteristic again.",
+					"InvalidStateError",
+				),
+			);
 		return this.#client.call<T>(`bluetooth.${action}`, {
 			...params,
 			device: device.id,

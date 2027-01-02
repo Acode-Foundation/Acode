@@ -21,8 +21,7 @@ internal class NotificationApi(
     private val limit = NotificationLimit()
 
     override fun handle(action: String, request: PageRequest) {
-        // The app's page can lead to websites, which are on their own again
-        val app = owner?.takeIf { request.origin.host == APP_HOST }
+        val app = owner?.takeIf { it.owns(request.origin) }
         val ownerId = app?.id ?: request.origin.toString()
         when (action) {
             "permission" -> request.reply(
@@ -94,8 +93,6 @@ internal class NotificationApi(
     }
 
     companion object {
-        /** The address that Acode serves the user's apps on */
-        private const val APP_HOST = "127.0.0.1"
         private const val EXACT_TIME_OFFERED = "exactRemindersOffered"
     }
 }

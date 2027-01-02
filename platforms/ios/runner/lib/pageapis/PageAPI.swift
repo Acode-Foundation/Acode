@@ -59,6 +59,13 @@ struct PageOwner {
     let id: String
     /// Opens it
     let link: String
+    /// Where Acode serves it, such as `http://127.0.0.1:20001`
+    let origin: String
+    /// What the user calls it
+    let name: String?
+
+    /// Its page can lead to others, even on the same phone, which are on their own again.
+    func owns(_ page: WKSecurityOrigin) -> Bool { page.site == origin }
 }
 
 /// An error that pages receive as a `DOMException` of this name

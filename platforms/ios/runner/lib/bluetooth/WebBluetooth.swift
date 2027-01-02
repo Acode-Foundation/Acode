@@ -11,6 +11,8 @@ final class WebBluetooth: PageAPI {
     private var connections: [String: BluetoothConnection] = [:]
     private var onEnd: [String: () -> Void] = [:]
     private var picker: BluetoothDevicePicker?
+    /// Counts the pages, so that an answer for an earlier one doesn't show the devices to the next
+    private var pageCount = 0
 
     init(presenter: @escaping () -> UIViewController?) { self.presenter = presenter }
 
@@ -26,6 +28,7 @@ final class WebBluetooth: PageAPI {
     }
 
     func close() {
+        pageCount += 1
         endAll()
         peripherals = [:]
     }
@@ -48,8 +51,9 @@ final class WebBluetooth: PageAPI {
             request.reject(.init(name: "SyntaxError", message: "A filter has a service without a full UUID."))
             return
         }
+        let page = pageCount
         scanner.prepare { [weak self] problem in
-            guard let self else { return }
+            guard let self, self.pageCount == page else { return }
             if let problem { request.reject(problem); return }
             self.picker?.cancel()
             guard let presenter = self.presenter(), presenter.presentedViewController == nil else {

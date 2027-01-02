@@ -192,6 +192,12 @@ describe("page APIs", () => {
 		});
 		await device.gatt.connect();
 		expect(device.gatt.connected).toBe(true);
+		// Its handle may now belong to another characteristic
+		await expect(item.readValue()).rejects.toMatchObject({
+			name: "InvalidStateError",
+		});
+		const current = await getCharacteristic(device, CONTROL_POINT);
+		await expect(current.readValue()).resolves.toBeInstanceOf(DataView);
 	});
 
 	it("is disconnected as soon as the page disconnects", async () => {

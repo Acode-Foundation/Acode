@@ -52,6 +52,11 @@ export default class BluetoothRemoteGATTServer {
 		);
 	}
 
+	/** Whether a service is of this connection, as the next one numbers them anew. */
+	hasService(service: BluetoothRemoteGATTService): boolean {
+		return this.#services?.includes(service) ?? false;
+	}
+
 	receive(handle: number, value: string): void {
 		for (const service of this.#services ?? [])
 			service.findByHandle(handle)?.receive(value);

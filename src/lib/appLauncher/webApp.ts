@@ -58,6 +58,7 @@ async function showWebApp({ id, title, action }: UserApp): Promise<void> {
 		title,
 		profileName: getProfileName(id),
 		launchLink: createLauncherLink(id),
+		launchOrigin: new URL(server.url).origin,
 		allowDownloads: true,
 		geolocation: true,
 	});

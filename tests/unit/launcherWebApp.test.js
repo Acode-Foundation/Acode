@@ -67,6 +67,7 @@ it("opens the page with storage and a port of its own", async () => {
 		title: "calculator",
 		profileName: "launcher-calculator",
 		launchLink: "acode://launcher/open/calculator",
+		launchOrigin: "http://127.0.0.1:20001",
 	});
 	expect(views[0].loadURL).toHaveBeenCalledWith("http://127.0.0.1:20001/?key");
 });

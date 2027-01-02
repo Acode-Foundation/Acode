@@ -56,6 +56,18 @@ final class PageAPITests: XCTestCase {
         XCTAssertTrue(limit.count(at: start + NotificationLimit.period))
     }
 
+    func testAnAppOwnsOnlyThePagesOfItsServer() async throws {
+        let owner = PageOwner(id: "notes", link: "acode://launcher/open/notes/key", origin: "http://127.0.0.1:20001", name: "Notes")
+        for (page, isOwned) in [("http://127.0.0.1:20001/", true), ("http://127.0.0.1:8080/", false), ("http://127.0.0.1/", false)] {
+            let webView = WKWebView()
+            let origins = OriginHandler()
+            webView.configuration.userContentController.add(origins, name: "origin")
+            webView.loadHTMLString("<script>webkit.messageHandlers.origin.postMessage(1)</script>", baseURL: URL(string: page))
+            try await waitUntil { origins.last != nil }
+            XCTAssertEqual(owner.owns(try XCTUnwrap(origins.last)), isOwned, page)
+        }
+    }
+
     func testStandardBluetoothIDsAreComplete() {
         XCTAssertEqual(CBUUID(string: "180D").fullString, "0000180d-0000-1000-8000-00805f9b34fb")
         XCTAssertEqual(CBUUID(string: "12345678").fullString, "12345678-0000-1000-8000-00805f9b34fb")
@@ -109,5 +121,13 @@ final class PageAPITests: XCTestCase {
         XCTAssertEqual(describe(.userDenied), "NotAllowedError")
         XCTAssertEqual(describe(.invalidWPAPassphrase), "SyntaxError")
         XCTAssertEqual(describe(.internal), "NetworkError")
+    }
+}
+
+private final class OriginHandler: NSObject, WKScriptMessageHandler {
+    private(set) var last: WKSecurityOrigin?
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        last = message.frameInfo.securityOrigin
     }
 }

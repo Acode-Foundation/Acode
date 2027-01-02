@@ -59,6 +59,23 @@ class PageApisTest {
         assertTrue(page.answers.single().getBoolean("result"))
     }
 
+    @Test
+    fun onlyPagesOfAnAppReachItsReminders() {
+        val owner = PageOwner("notes", "acode://launcher/open/notes/key", "http://127.0.0.1:20001")
+        apis = PageApis(PagePermissions(activity), owner)
+        send("""{"id":1,"action":"notifications.schedule","reminder":"a","title":"A","at":9999999999999}""",
+            "http://127.0.0.1:20001")
+        val countFor = { origin: String ->
+            send("""{"id":2,"action":"notifications.getAll"}""", origin)
+            page.answers.last().getJSONArray("result").length()
+        }
+        assertEquals(1, countFor("http://127.0.0.1:20001"))
+        assertEquals(0, countFor("http://127.0.0.1:8080"))
+        assertEquals(0, countFor("https://127.0.0.1:20001"))
+        send("""{"id":3,"action":"notifications.permission"}""", "http://127.0.0.1:8080")
+        assertEquals("default", page.answers.last().get("result"))
+    }
+
     private fun send(message: String, origin: String = "https://example.com") = apis.onPostMessage(
         WebView(activity), WebMessageCompat(message), Uri.parse(origin), true, page)
 }

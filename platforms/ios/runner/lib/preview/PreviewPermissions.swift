@@ -20,8 +20,8 @@ extension PreviewViewController {
     }
 
     private func decide(_ access: String, for origin: WKSecurityOrigin) async -> WKPermissionDecision {
-        guard standalone, origin.isLocal, let title else { return .prompt }
-        let question = PageQuestions.Question(site: origin.site, text: "Allow \(title) to use your \(access)?")
+        guard let pageOwner, pageOwner.owns(origin), let name = pageOwner.name else { return .prompt }
+        let question = PageQuestions.Question(site: origin.site, text: "Allow \(name) to use your \(access)?")
         return await questions.ask(question) == true ? .grant : .deny
     }
 }

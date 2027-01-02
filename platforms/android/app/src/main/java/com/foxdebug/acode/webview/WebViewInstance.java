@@ -168,6 +168,12 @@ public class WebViewInstance {
     return options.title;
   }
 
+  /** The app that the page belongs to, or null if it belongs to none. */
+  PageOwner getOwner() {
+    if (options.profileName == null || options.launchLink == null || options.launchOrigin == null) return null;
+    return new PageOwner(options.profileName, options.launchLink, options.launchOrigin);
+  }
+
   boolean isFullscreen() {
     return "fullscreen".equals(options.mode);
   }
@@ -225,9 +231,7 @@ public class WebViewInstance {
     configureClients(activity);
     installBridge();
     if (activity instanceof WebViewActivity) {
-      PageOwner owner = options.launchLink == null || options.profileName == null
-        ? null : new PageOwner(options.profileName, options.launchLink);
-      pageApis = PageApis.attach(webView, ((WebViewActivity) activity).pagePermissions, owner);
+      pageApis = PageApis.attach(webView, ((WebViewActivity) activity).pagePermissions, getOwner());
     }
     applyPendingContent();
     Payload ready = data()

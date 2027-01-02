@@ -60,10 +60,7 @@ extension WKSecurityOrigin {
     var site: String { "\(self.protocol)://\(host)" + (port == 0 ? "" : ":\(port)") }
 
     /// Whether nobody could change the page on its way
-    var isSecure: Bool { ["https", "acode"].contains(self.protocol) || isLocal || host == "localhost" }
-
-    /// Whether Acode serves the page, as it does with the apps that the user makes
-    var isLocal: Bool { host == "127.0.0.1" }
+    var isSecure: Bool { ["https", "acode"].contains(self.protocol) || ["127.0.0.1", "localhost"].contains(host) }
 }
 
 /// Answers even if it goes away without the user's answer, as when the page closes.

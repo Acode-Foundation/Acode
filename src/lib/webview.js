@@ -116,6 +116,7 @@ const BEHAVIOUR_KEYS = [
 	"incognito",
 	"profileName",
 	"launchLink",
+	"launchOrigin",
 	"allowNavigation",
 	"allowDownloads",
 ];

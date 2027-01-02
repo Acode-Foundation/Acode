@@ -67,6 +67,8 @@ final class WebViewOptions {
   final String profileName;
   /** Opens the app that the page belongs to */
   final String launchLink;
+  /** Where that app is served */
+  final String launchOrigin;
   final boolean allowNavigation;
   final boolean allowDownloads;
 
@@ -81,6 +83,7 @@ final class WebViewOptions {
     boolean incognito,
     String profileName,
     String launchLink,
+    String launchOrigin,
     boolean allowNavigation,
     boolean allowDownloads,
     JSONObject values
@@ -92,6 +95,7 @@ final class WebViewOptions {
     this.incognito = incognito;
     this.profileName = profileName;
     this.launchLink = launchLink;
+    this.launchOrigin = launchOrigin;
     this.allowNavigation = allowNavigation;
     this.allowDownloads = allowDownloads;
     this.values = values;
@@ -139,6 +143,7 @@ final class WebViewOptions {
       incognito,
       profileName,
       optString(source, "launchLink"),
+      optString(source, "launchOrigin"),
       source.optBoolean("allowNavigation", true),
       source.optBoolean("allowDownloads", false),
       values

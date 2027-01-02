@@ -213,10 +213,15 @@ interface WebViewOptions extends WebViewSettings {
 	profileName?: string;
 	/**
 	 * Link that opens the app that the page belongs to, which the page's
-	 * notifications open. With it and `profileName`, a page at `127.0.0.1` can
-	 * send notifications without asking for its site too.
+	 * notifications open. It needs `profileName` and `launchOrigin` too.
 	 */
 	launchLink?: string;
+	/**
+	 * Where the app is served, such as `http://127.0.0.1:20001`. Only pages from
+	 * there can use the app's reminders, and send notifications without asking
+	 * for their site too.
+	 */
+	launchOrigin?: string;
 	/**
 	 * Allow in-WebView navigation. Defaults to true. Only http(s) targets ever
 	 * load; other schemes are always blocked for isolation.

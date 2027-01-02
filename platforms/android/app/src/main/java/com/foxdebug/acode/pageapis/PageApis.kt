@@ -18,8 +18,12 @@ import java.io.IOException
  * An app that the user made.
  * @param id Names what belongs to it, such as its reminders
  * @param link Opens it
+ * @param origin Where Acode serves it, such as `http://127.0.0.1:20001`
  */
-class PageOwner(val id: String, val link: String?)
+class PageOwner(val id: String, val link: String, private val origin: String) {
+    /** Its page can lead to others, even on the same phone, which are on their own again. */
+    fun owns(page: Uri): Boolean = "${page.scheme}://${page.authority}" == origin
+}
 
 /** Gives the pages of a WebView the APIs whose JavaScript side is `src/pageApis`. */
 class PageApis internal constructor(permissions: PagePermissions, owner: PageOwner?) :

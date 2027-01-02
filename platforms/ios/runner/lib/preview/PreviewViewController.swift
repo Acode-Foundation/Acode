@@ -110,7 +110,7 @@ final class PreviewViewController: UIViewController {
         installSwipeBack()
         if standalone { followPageColor() }
         if hasPageAPIs {
-            pageAPIs = PageAPIs(webView: webView, owner: pageOwner, ownerName: standalone ? title : nil, questions: questions)
+            pageAPIs = PageAPIs(webView: webView, owner: pageOwner, questions: questions)
         }
         load(initialURL)
     }

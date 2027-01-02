@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+import com.foxdebug.acode.pageapis.PageOwner;
 import com.foxdebug.acode.runtime.webview.PagePermissions;
 
 /**
@@ -79,9 +80,9 @@ public class WebViewActivity extends Activity {
   private String getSiteName(Uri origin) {
     WebViewPlugin plugin = WebViewPlugin.getInstance();
     WebViewInstance instance = plugin != null ? plugin.getInstance(webviewId) : null;
-    String host = origin.getHost() != null ? origin.getHost() : "";
-    boolean isOwnApp = instance != null && instance.isStandalone() && host.equals("127.0.0.1");
-    return isOwnApp && instance.getTitle() != null ? instance.getTitle() : host;
+    PageOwner owner = instance != null ? instance.getOwner() : null;
+    if (owner != null && owner.owns(origin) && instance.getTitle() != null) return instance.getTitle();
+    return origin.getHost() != null ? origin.getHost() : "";
   }
 
   @Override

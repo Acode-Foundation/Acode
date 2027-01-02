@@ -34,6 +34,9 @@ internal class WebBluetooth(private val permissions: PagePermissions) : PageApi 
     private val connections = mutableMapOf<String, GattConnection>()
     private var chooser: DeviceChooser? = null
 
+    /** Counts the pages, so that an answer for an earlier one doesn't show the devices to the next */
+    private var pageCount = 0
+
     override fun handle(action: String, request: PageRequest) {
         when (action) {
             "availability" -> request.reply(adapter != null)
@@ -48,6 +51,7 @@ internal class WebBluetooth(private val permissions: PagePermissions) : PageApi 
     }
 
     override fun close() {
+        pageCount++
         chooser?.cancel()
         connections.values.toList().forEach { it.close() }
         connections.clear()
@@ -58,7 +62,9 @@ internal class WebBluetooth(private val permissions: PagePermissions) : PageApi 
         val bluetooth = adapter
             ?: return request.reject(PageApiError.notFound("This device has no Bluetooth."))
         val filters = DeviceFilter.parse(request.params.getJSONArray("filters"))
+        val page = pageCount
         permissions.prompt.request(PERMISSIONS) {
+            if (page != pageCount) return@request request.reject(PageApiError("AbortError", "The page is gone."))
             val scanner = findScanner(bluetooth).getOrElse { return@request request.settle(Result.failure(it)) }
             chooser?.cancel()
             val shown = DeviceChooser(activity, scanner, filters) { choice ->
