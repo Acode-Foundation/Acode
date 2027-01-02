@@ -7,6 +7,7 @@ import loader from "dialogs/loader";
 import appLauncher, { isUserApp } from "lib/appLauncher";
 import { isLocalScript } from "lib/appLauncher/appFile";
 import isValidUserApp from "lib/appLauncher/isValidUserApp";
+import readFileName from "lib/appLauncher/readFileName";
 import config from "lib/config";
 import platform from "lib/platform";
 import appSettings from "lib/settings";
@@ -413,10 +414,9 @@ backupRestore.restore = async function (url) {
 			return;
 		}
 
+		const launcherApps = await getSafeApps(backup.launcherApps);
+		const scripts = await describeScripts(launcherApps);
 		loaderDialog.hide();
-		const launcherApps = Array.isArray(backup.launcherApps)
-			? backup.launcherApps.filter(isSafeToRestore)
-			: [];
 
 		// Show backup info and ask for confirmation
 		const backupInfo = backup.metadata || {};
@@ -426,7 +426,7 @@ backupRestore.restore = async function (url) {
 			`${strings["key bindings"]}: ${backup.keyBindings ? strings.yes : strings.no}<br>`,
 			`${strings.plugins}: ${backup.installedPlugins?.length || 0}<br>`,
 			`${strings["launcher:title"]}: ${launcherApps.length}<br>`,
-			describeScripts(launcherApps),
+			scripts,
 		];
 
 		if (backupInfo.createdAt) {
@@ -756,13 +756,19 @@ function isSafeToBackUp({ action }) {
 }
 
 /**
- * The name that a backup gives a script's file may hide what the file is.
- * @param {unknown} app
+ * The name that a backup gives a script's file may hide what the file is. A
+ * document that can't be read yet is checked when its script runs.
+ * @param {unknown} apps
+ * @returns {Promise<import("lib/appLauncher/types").UserApp[]>}
  */
-function isSafeToRestore(app) {
-	if (!isValidUserApp(app)) return false;
-	const { type, value } = app.action;
-	return type !== "script" || isLocalScript(value);
+async function getSafeApps(apps) {
+	const safeApps = [];
+	for (const app of Array.isArray(apps) ? apps.filter(isValidUserApp) : []) {
+		const { type, value } = app.action;
+		const fileName = type === "script" && (await readFileName(value));
+		if (!fileName || isLocalScript(value, fileName)) safeApps.push(app);
+	}
+	return safeApps;
 }
 
 /**
@@ -770,13 +776,19 @@ function isSafeToRestore(app) {
  * the user sees their files before restoring.
  * @param {import("lib/appLauncher/types").UserApp[]} apps
  */
-function describeScripts(apps) {
-	const scripts = apps
-		.filter(({ action }) => action.type === "script")
-		.map(
-			({ title, action }) =>
-				`- ${escapeHtml(title)}: <code>${escapeHtml(Uri.getVirtualAddress(action.value))}</code><br>`,
+async function describeScripts(apps) {
+	const scripts = [];
+	for (const { title, action } of apps) {
+		if (action.type !== "script") continue;
+		const address = Uri.getVirtualAddress(action.value);
+		const fileName = (await readFileName(action.value)) ?? "";
+		const file = address.endsWith(fileName)
+			? address
+			: `${fileName} (${address})`;
+		scripts.push(
+			`- ${escapeHtml(title)}: <code>${escapeHtml(file)}</code><br>`,
 		);
+	}
 	if (!scripts.length) return "";
 	return `<br><strong>${strings["launcher:run-script"]}:</strong><br>${scripts.join("")}`;
 }

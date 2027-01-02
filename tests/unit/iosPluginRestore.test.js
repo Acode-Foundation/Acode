@@ -80,6 +80,7 @@ function setup(platformId) {
 			"lib/appLauncher": {},
 			"lib/appLauncher/appFile": {},
 			"lib/appLauncher/isValidUserApp": {},
+			"lib/appLauncher/readFileName": {},
 			"utils/codeHighlight": {},
 			"lib/config": { API_BASE: "https://fixture.invalid" },
 			"lib/platform": platform,
