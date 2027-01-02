@@ -41,8 +41,8 @@ async function showWebApp({ id, title, action }: UserApp): Promise<void> {
 	await checkFileExists(action);
 
 	const port = action.port as number;
-	const stopServer = await startServer(action.value, port, title);
-	closeOpenApp = stopServer;
+	const server = await startServer(action.value, port, title);
+	closeOpenApp = server.stop;
 	const view = await webview.create({
 		mode: webview.modes.FULLSCREEN,
 		standalone: true,
@@ -53,18 +53,18 @@ async function showWebApp({ id, title, action }: UserApp): Promise<void> {
 	closeOpenApp = async () => {
 		// The user may be closing it at the same time
 		if (!view.isDestroyed) await view.destroy().catch(console.error);
-		await stopServer();
+		await server.stop();
 	};
-	view.on(webview.events.CLOSED, stopServer);
-	view.on(webview.events.RENDER_PROCESS_GONE, stopServer);
-	await view.loadURL(`http://127.0.0.1:${port}/`);
+	view.on(webview.events.CLOSED, server.stop);
+	view.on(webview.events.RENDER_PROCESS_GONE, server.stop);
+	await view.loadURL(server.url);
 }
 
 async function startServer(
 	pageUrl: string,
 	port: number,
 	title: string,
-): Promise<() => Promise<void>> {
+): ReturnType<typeof servePage> {
 	try {
 		return await servePage(pageUrl, port);
 	} catch (error) {

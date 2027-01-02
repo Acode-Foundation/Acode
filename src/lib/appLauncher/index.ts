@@ -33,6 +33,7 @@ export default {
 			throw new TypeError("A launcher app needs an onclick function.");
 		pluginApps.set(id, { id, title, icon, onclick, pluginId });
 		notify();
+		updateWidget([{ id }]);
 	},
 
 	/** Removes a plugin's app. */
@@ -73,7 +74,7 @@ export default {
 				appsById.set(app.id, withWebAppPort(app, [...appsById.values()]));
 			return [...appsById.values()];
 		});
-		if (platform.isIOS) updateWidget(saved).catch(console.error);
+		updateWidget(saved);
 	},
 
 	deleteUserApp(id: string): Promise<void> {
@@ -104,9 +105,15 @@ function notify(): void {
 	for (const listener of listeners) listener();
 }
 
-async function updateWidget(apps: UserApp[]): Promise<void> {
-	const { updateInWidget } = await import("./widget");
-	for (const app of apps) await updateInWidget(app);
+/** The widget on iOS has its own copy of the title and icon of its apps. */
+async function updateWidget(apps: Pick<LauncherApp, "id">[]): Promise<void> {
+	if (!platform.isIOS) return;
+	try {
+		const { updateInWidget } = await import("./widget");
+		for (const { id } of apps) await updateInWidget(id);
+	} catch (error) {
+		console.error(error);
+	}
 }
 
 async function readUserApps(): Promise<void> {

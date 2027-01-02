@@ -1,3 +1,5 @@
+import createRandomKey from "utils/createRandomKey";
+
 const KEY_NAME = "launcherLinkKey";
 
 /** The link that opens an app, for shortcuts that Acode makes itself */
@@ -16,10 +18,7 @@ export function isOwnLinkKey(key: string | undefined): boolean {
 function getLinkKey(): string {
 	const savedKey = localStorage.getItem(KEY_NAME);
 	if (savedKey) return savedKey;
-	const bytes = crypto.getRandomValues(new Uint8Array(16));
-	const key = [...bytes]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	const key = createRandomKey();
 	localStorage.setItem(KEY_NAME, key);
 	return key;
 }

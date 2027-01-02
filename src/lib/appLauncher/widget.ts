@@ -3,18 +3,22 @@ import toast from "components/toast";
 import alert from "dialogs/alert";
 import { waitForSlowPlugins } from "lib/loadPlugins";
 import base64 from "native/base64";
+import TaskManager from "utils/taskManager";
 import Url from "utils/Url";
 import appLauncher, { isUserApp } from "./index";
 import { createLauncherLink } from "./link";
 import renderShortcutIcon from "./shortcutIcon";
 import type { LauncherApp } from "./types";
 
+/** An icon takes a while to draw, so a later change must wait for it. */
+const changes = new TaskManager("linear");
+
 /**
  * Shows an app in Acode's home screen widget on iOS, which doesn't let an app
  * add icons there. Only the user can add the widget, so explain how if needed.
  */
 export default async function addToWidget(app: LauncherApp): Promise<void> {
-	await saveApp(app);
+	await changes.queueTask(() => saveApp(app));
 	const room = await new Promise<number>((resolve, reject) =>
 		window.system.getWidgetRoom(resolve, reject),
 	);
@@ -30,15 +34,20 @@ export default async function addToWidget(app: LauncherApp): Promise<void> {
 }
 
 export async function removeFromWidget(id: string): Promise<void> {
-	if (!(await isInWidget(id))) return;
-	await new Promise<void>((resolve, reject) =>
-		window.system.unpinWidgetApp(id, resolve, reject),
-	);
+	await changes.queueTask(async () => {
+		if (!(await isInWidget(id))) return;
+		await new Promise<void>((resolve, reject) =>
+			window.system.unpinWidgetApp(id, resolve, reject),
+		);
+	});
 }
 
 /** Shows the new title and icon of an app if it is in the widget. */
-export async function updateInWidget(app: LauncherApp): Promise<void> {
-	if (await isInWidget(app.id)) await saveApp(app);
+export async function updateInWidget(id: string): Promise<void> {
+	await changes.queueTask(async () => {
+		const app = appLauncher.get(id);
+		if (app && (await isInWidget(id))) await saveApp(app);
+	});
 }
 
 export async function isInWidget(id: string): Promise<boolean> {

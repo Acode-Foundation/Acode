@@ -1,7 +1,10 @@
+import { isLocalScript } from "lib/appLauncher/appFile";
 import isValidUserApp from "lib/appLauncher/isValidUserApp";
 import { expect, it, vi } from "vitest";
 import english from "../../src/lang/en-us.json";
 import { loadSourceModule } from "../helpers/loadSourceModule";
+
+vi.mock("utils/helpers", () => ({ default: {} }));
 
 const strings = {
 	...english,
@@ -61,6 +64,7 @@ function setup(files = new Map()) {
 				},
 				isUserApp: (app) => "action" in app,
 			},
+			"lib/appLauncher/appFile": { __esModule: true, isLocalScript },
 			"lib/appLauncher/isValidUserApp": asDefault(isValidUserApp),
 			"utils/codeHighlight": {
 				escapeHtml: (text) => text.replaceAll("<", "&lt;"),
@@ -99,6 +103,24 @@ it("moves the user's own apps to another phone", async () => {
 	const [[, question]] = phone.confirm.mock.calls;
 	expect(question).toContain("Apps: 1");
 	expect(question).not.toContain(strings["backup checksum mismatch"]);
+});
+
+it("shows the files of the scripts that a backup adds", async () => {
+	const script = (id, value) => ({
+		id,
+		title: "<b>Docs</b>",
+		action: { type: "script", value, label: "docs.js" },
+	});
+	const real = script("real", "file:///sdcard/a&b.js");
+	const planted = script("planted", "file:///sdcard/notes.txt");
+	const unnamed = script("unnamed", "content://media/document/12");
+	const launcherApps = [real, planted, unnamed];
+	const backup = JSON.stringify({ version: 2, metadata: {}, launcherApps });
+	const phone = setup(new Map([["backup", backup]]));
+	await phone.openPage.restore("backup");
+	expect(phone.saveUserApps).toHaveBeenCalledWith(real);
+	const [[, question]] = phone.confirm.mock.calls;
+	expect(question).toContain("&lt;b>Docs&lt;/b>: <code>file:///sdcard/a&b.js");
 });
 
 it.each([

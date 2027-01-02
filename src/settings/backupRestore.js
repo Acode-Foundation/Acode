@@ -5,11 +5,13 @@ import alert from "dialogs/alert";
 import confirm from "dialogs/confirm";
 import loader from "dialogs/loader";
 import appLauncher, { isUserApp } from "lib/appLauncher";
+import { isLocalScript } from "lib/appLauncher/appFile";
 import isValidUserApp from "lib/appLauncher/isValidUserApp";
 import config from "lib/config";
 import platform from "lib/platform";
 import appSettings from "lib/settings";
 import FileBrowser from "pages/fileBrowser";
+import { escapeHtml } from "utils/codeHighlight";
 import helpers from "utils/helpers";
 import Uri from "utils/Uri";
 import Url from "utils/Url";
@@ -413,7 +415,7 @@ backupRestore.restore = async function (url) {
 
 		loaderDialog.hide();
 		const launcherApps = Array.isArray(backup.launcherApps)
-			? backup.launcherApps.filter(isValidUserApp)
+			? backup.launcherApps.filter(isSafeToRestore)
 			: [];
 
 		// Show backup info and ask for confirmation
@@ -424,6 +426,7 @@ backupRestore.restore = async function (url) {
 			`${strings["key bindings"]}: ${backup.keyBindings ? strings.yes : strings.no}<br>`,
 			`${strings.plugins}: ${backup.installedPlugins?.length || 0}<br>`,
 			`${strings["launcher:title"]}: ${launcherApps.length}<br>`,
+			describeScripts(launcherApps),
 		];
 
 		if (backupInfo.createdAt) {
@@ -750,6 +753,32 @@ backupRestore.restore = async function (url) {
  */
 function isSafeToBackUp({ action }) {
 	return !/^s?ftp:/i.test(action.value);
+}
+
+/**
+ * The name that a backup gives a script's file may hide what the file is.
+ * @param {unknown} app
+ */
+function isSafeToRestore(app) {
+	if (!isValidUserApp(app)) return false;
+	const { type, value } = app.action;
+	return type !== "script" || isLocalScript(value);
+}
+
+/**
+ * Scripts can do what plugins can, and a backup may come from someone else, so
+ * the user sees their files before restoring.
+ * @param {import("lib/appLauncher/types").UserApp[]} apps
+ */
+function describeScripts(apps) {
+	const scripts = apps
+		.filter(({ action }) => action.type === "script")
+		.map(
+			({ title, action }) =>
+				`- ${escapeHtml(title)}: <code>${escapeHtml(Uri.getVirtualAddress(action.value))}</code><br>`,
+		);
+	if (!scripts.length) return "";
+	return `<br><strong>${strings["launcher:run-script"]}:</strong><br>${scripts.join("")}`;
 }
 
 export default backupRestore;

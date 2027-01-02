@@ -197,5 +197,10 @@ describe("user apps", () => {
 
 it("shows a saved app's changes in the widget", async () => {
 	await appLauncher.saveUserApps(userApp);
-	await vi.waitFor(() => expect(updateInWidget).toHaveBeenCalledWith(userApp));
+	await vi.waitFor(() => expect(updateInWidget).toHaveBeenCalledWith("blog"));
+});
+
+it("shows a plugin's new title and icon in the widget", async () => {
+	appLauncher.add({ id: "github", title: "GitHub", onclick() {} }, "plugin");
+	await vi.waitFor(() => expect(updateInWidget).toHaveBeenCalledWith("github"));
 });

@@ -24,15 +24,18 @@ struct PinnedApps {
         return try JSONDecoder().decode([PinnedApp].self, from: Data(contentsOf: file))
     }
 
-    /// Keeps the place of an app that is already there.
-    func save(_ app: PinnedApp) throws {
+    /// Keeps the place of an app that is already there, and tells whether anything changed.
+    @discardableResult
+    func save(_ app: PinnedApp) throws -> Bool {
         var apps = try load()
+        if apps.contains(app) { return false }
         if let index = apps.firstIndex(where: { $0.id == app.id }) {
             apps[index] = app
         } else {
             apps.append(app)
         }
         try write(apps)
+        return true
     }
 
     func remove(id: String) throws {

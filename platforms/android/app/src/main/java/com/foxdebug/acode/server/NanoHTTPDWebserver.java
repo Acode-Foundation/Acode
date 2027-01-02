@@ -64,7 +64,7 @@ public class NanoHTTPDWebserver extends NanoHTTPD {
     JSONObject jsonRequest = new JSONObject();
     jsonRequest.put("requestId", requestId);
     jsonRequest.put("body", this.getBodyText(session));
-    jsonRequest.put("headers", session.getHeaders());
+    jsonRequest.put("headers", new JSONObject(session.getHeaders()));
     jsonRequest.put("method", session.getMethod());
     jsonRequest.put("path", session.getUri());
     jsonRequest.put("query", session.getQueryParameterString());

@@ -9,6 +9,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,9 +36,11 @@ class StoppedServerTest {
         val port = ServerSocket(0).use { it.localPort }
         val received = CountDownLatch(1)
         var worker: Thread? = null
+        var message = ""
         val server = NanoHTTPDWebserver(port, activity)
         server.onRequestCallbackContext = object : Callback(1, activity.contentView.getChildAt(0) as AppWebView) {
             override fun sendPayload(payload: Payload) {
+                message = payload.toJSON(1, 1).toString()
                 worker = Thread.currentThread()
                 received.countDown()
             }
@@ -46,6 +50,8 @@ class StoppedServerTest {
             socket.getOutputStream().write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray())
             assertTrue(received.await(5, TimeUnit.SECONDS))
             assertTrue(worker!!.isAlive)
+            val headers = JSONObject(message).getJSONObject("data").getJSONObject("headers")
+            assertEquals("localhost", headers.getString("host"))
             server.stop()
             worker!!.join(5000)
             assertFalse(worker!!.isAlive)
