@@ -1,3 +1,4 @@
+import { foldNodeProp } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import type { Extension } from "@codemirror/state";
 import { addMode } from "./modelist";
@@ -318,4 +319,12 @@ addMode("Luau", "luau", "Luau", async () => {
 addMode("Astro", "astro", "Astro", async () => {
 	const { astro } = await import("./modes/astro");
 	return astro({ autoCloseTags: await shouldAutoCloseTags() });
+});
+
+addMode("Nim", "nim|nims|nimble", "Nim", async () => {
+	const { nim, nimLanguage } = await import("codemirror-lang-nim");
+	const language = nimLanguage.configure({
+		props: [foldNodeProp.add({ "Parens Brackets Braces Pragma": () => null })],
+	});
+	return [language, nim().support];
 });

@@ -13,7 +13,11 @@ function findIndentationFold(
 	from: number,
 ): FoldRange | null {
 	const activeLanguage = state.facet(language);
-	if (activeLanguage && !(activeLanguage instanceof StreamLanguage)) {
+	if (
+		activeLanguage &&
+		activeLanguage.name !== "nim" &&
+		!(activeLanguage instanceof StreamLanguage)
+	) {
 		return null;
 	}
 
